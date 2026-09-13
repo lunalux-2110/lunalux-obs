@@ -241,6 +241,12 @@ def main():
     parser.add_argument(
         "--settings", help="JSON to apply to the source before looking (for the SDP)"
     )
+    parser.add_argument(
+        "--rename",
+        help="rename the source to this and exit — the NMOS label must follow it "
+        "(N-03), and a rename is the one thing that cannot be done by writing the "
+        "scene collection before OBS starts",
+    )
     args = parser.parse_args()
 
     obs = Obs(args.host, args.port)
@@ -257,6 +263,12 @@ def main():
                     "overlay": True,
                 },
             )
+
+        if args.rename:
+            obs.request("SetInputName", {"inputName": args.source,
+                                         "newInputName": args.rename})
+            print(f"renamed {args.source!r} to {args.rename!r}")
+            return 0
 
         if args.expect == "alive":
             # A bad SDP must be a message, not a crash. The proof that it

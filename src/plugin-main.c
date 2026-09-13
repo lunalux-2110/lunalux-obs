@@ -15,6 +15,8 @@
 
 #include <obs-module.h>
 
+#include <unistd.h>
+
 #include "lunalux-source.h"
 #include "plugin-version.h"
 
@@ -47,12 +49,48 @@ LlEngine *lunalux_engine(void)
 	return engine;
 }
 
+/*
+ * This process's attachment to the machine's NMOS node (ADR 0022).
+ *
+ * One per module, not one per source: an attachment is "this application,
+ * on this machine", and every source registers its own resource under it.
+ * It is created whether or not anything is listening — attaching costs
+ * nothing and blocks nobody, and a LunaLux Bench started an hour from now
+ * will find these sources waiting for it.
+ *
+ * NULL only if the client itself would not start, which is a bug rather
+ * than a machine without a node; every caller checks, and a source with no
+ * attachment is a source that works from its SDP and says it has no NMOS
+ * presence.
+ */
+static LlNode *node = NULL;
+
+LlNode *lunalux_node(void)
+{
+	return node;
+}
+
 bool obs_module_load(void)
 {
 	engine = lunalux_engine_new();
 	if (!engine) {
 		blog(LOG_ERROR, "[lunalux] engine would not start: %s", lunalux_last_error());
 		return false;
+	}
+
+	/*
+	 * The pid tells two OBS processes on one machine apart. It is not
+	 * identity — a source's identity is its own OBS uuid, which is what
+	 * makes the same source next launch the same NMOS resource — so it
+	 * is free to change on every run, which is exactly what a pid does.
+	 */
+	char instance[32];
+	snprintf(instance, sizeof(instance), "%d", (int)getpid());
+	node = lunalux_node_attach("lunalux-obs", instance, 0);
+	if (!node) {
+		/* Not fatal, and deliberately so: NMOS presence is a bonus on
+		 * top of a source that works from a pasted SDP. */
+		blog(LOG_WARNING, "[lunalux] no NMOS client: %s", lunalux_last_error());
 	}
 
 	obs_register_source(&lunalux_source_info);
@@ -69,6 +107,15 @@ void obs_module_unload(void)
 	 * engine here is the belt to that braces: the ABI makes the order
 	 * safe either way, because a receiver holds its engine alive.
 	 */
+	/*
+	 * Detach before the engine, and before this module's code is
+	 * unmapped: detaching gives the lease back — so this machine's node
+	 * stops advertising these sources now rather than in thirty seconds
+	 * — and joins the client's threads, which is what must happen before
+	 * the dylib their code lives in goes away.
+	 */
+	lunalux_node_detach(node);
+	node = NULL;
 	lunalux_engine_free(engine);
 	engine = NULL;
 	blog(LOG_INFO, "[lunalux] unloaded");
