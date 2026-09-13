@@ -33,3 +33,18 @@ extern struct obs_source_info lunalux_source_info;
  * Null if the engine failed to start; every source checks.
  */
 extern LlEngine *lunalux_engine(void);
+
+/*
+ * This process's attachment to the machine's NMOS node, created once at
+ * module load (ADR 0022).
+ *
+ * One per module rather than one per source, because an attachment is this
+ * *application* on this machine: each source registers its own resource
+ * under it, keyed on the source's own OBS uuid.
+ *
+ * Null if the client would not start. A source with no attachment works
+ * exactly as it always has, from the SDP in its properties, and says it has
+ * no NMOS presence — which is also what it says on a machine where nothing
+ * is hosting the node service.
+ */
+extern LlNode *lunalux_node(void);

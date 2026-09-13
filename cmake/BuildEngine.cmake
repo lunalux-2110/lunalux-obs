@@ -34,14 +34,20 @@ function(lunalux_build_engine ENGINE_DIR OUT_LIB OUT_INCLUDE)
             "checked in; the engine checkout may predate it.")
     endif()
 
-    add_custom_command(
-        OUTPUT "${_lib}"
+    # Always run, rather than `add_custom_command(OUTPUT ...)` gated on the
+    # archive's existence. That shape built the engine once and never again:
+    # a change in `lunalux-engine` left the plugin linking yesterday's
+    # staticlib, with nothing on screen to say so — the same "a second
+    # product drifts from the first" failure R-19 and R-23 cost this project
+    # two releases over. Cargo is the right thing to ask whether a Rust
+    # build is stale, and it answers in a tenth of a second when it is not.
+    add_custom_target(lunalux-engine-ffi ALL
         COMMAND "${CARGO}" build --release -p lunalux-ffi
                 --target-dir "${_target_dir}"
         WORKING_DIRECTORY "${ENGINE_DIR}"
         COMMENT "Building lunalux-ffi (release)"
+        BYPRODUCTS "${_lib}"
         VERBATIM)
-    add_custom_target(lunalux-engine-ffi DEPENDS "${_lib}")
 
     add_library(lunalux::ffi STATIC IMPORTED GLOBAL)
     set_target_properties(lunalux::ffi PROPERTIES IMPORTED_LOCATION "${_lib}")
