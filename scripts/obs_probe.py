@@ -20,6 +20,7 @@ import argparse
 import base64
 import json
 import os
+import re
 import socket
 import struct
 import sys
@@ -229,6 +230,41 @@ def check_not_blank(width, height, pixel):
     return [] if len(seen) > 1 else ["the picture is one flat colour"]
 
 
+#: An entry in the interface picker looks like `en5 — 10.0.0.100 · MTU 1500
+#: · up`, and one that cannot carry media is marked. Both halves matter: the
+#: address is what tells an operator which network this is (N-02), and the
+#: mark is what stops them choosing a NIC that will never see a packet.
+IPV4 = re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
+
+UNUSABLE = "(not usable)"
+
+
+def check_interface_picker(items):
+    """The NIC list as the properties panel would draw it."""
+    problems = []
+    described = 0
+    for item in items:
+        label = item.get("itemName", "")
+        value = item.get("itemValue", "")
+        print(f"  {label}")
+        if value == "":
+            continue  # "Default (let the system choose)" — no NIC behind it
+        if " — " not in label:
+            problems.append(f"{value}: listed as a bare name, with nothing to choose by")
+            continue
+        has_address = bool(IPV4.search(label))
+        says_none = "no IPv4 address" in label
+        if not has_address and not says_none:
+            problems.append(f"{value}: neither an address nor a reason there is none")
+        if not has_address and UNUSABLE not in label:
+            problems.append(f"{value}: has no address but is not marked {UNUSABLE}")
+        if has_address:
+            described += 1
+    if described == 0:
+        problems.append("no interface on this machine was listed with an address")
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", default="127.0.0.1")
@@ -240,6 +276,12 @@ def main():
     parser.add_argument("--save", help="write the screenshot here as a BMP")
     parser.add_argument(
         "--settings", help="JSON to apply to the source before looking (for the SDP)"
+    )
+    parser.add_argument(
+        "--interfaces",
+        action="store_true",
+        help="check the source's NIC picker instead of its picture: every "
+        "interface listed with an address or a reason it has none (N-02)",
     )
     parser.add_argument(
         "--rename",
@@ -268,6 +310,22 @@ def main():
             obs.request("SetInputName", {"inputName": args.source,
                                          "newInputName": args.rename})
             print(f"renamed {args.source!r} to {args.rename!r}")
+            return 0
+
+        if args.interfaces:
+            listed = obs.request(
+                "GetInputPropertiesListPropertyItems",
+                {"inputName": args.source, "propertyName": "interface"},
+            )
+            items = listed.get("propertyItems", [])
+            print(f"the interface picker offers {len(items)} entries:")
+            problems = check_interface_picker(items)
+            if problems:
+                print("\nFAILED:")
+                for problem in problems:
+                    print(f"  - {problem}")
+                return 1
+            print("\nOK")
             return 0
 
         if args.expect == "alive":
