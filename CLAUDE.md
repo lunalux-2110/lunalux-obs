@@ -17,5 +17,12 @@ boundary is a repo boundary (ADR 0003).
   `lunalux-engine` (permissive), not here.
 
 ## Orientation
-- The design is `lunalux-engine/research/obs-integration.md` (O-01 recon).
-- The brief is `lunalux-meta/workflow/task-briefs/O-02-*.md`.
+- The design is `lunalux-engine/research/obs-integration.md` (O-01 recon)
+  for the source itself, and `lunalux-engine/research/nmos-shared-node.md`
+  (N-01 recon) + ADR 0022 for how it joins this machine's NMOS node.
+- The briefs are `lunalux-meta/workflow/task-briefs/O-02-*.md` (the source)
+  and `N-03-*.md` (the node service and self-registration).
+- Two acceptance scripts, both unattended and both restoring what they
+  touch: `scripts/acceptance.sh` (the pixel path) and
+  `scripts/nmos-acceptance.sh` (the NMOS path). Run them against a new OBS
+  major — libobs has no stable ABI across them.
