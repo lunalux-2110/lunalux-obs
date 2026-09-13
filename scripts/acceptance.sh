@@ -3,7 +3,8 @@
 #
 #   scripts/acceptance.sh [interface]
 #
-# The brief's four criteria, in one OBS launch of about a minute:
+# The brief's four criteria, plus N-02's picker, in one OBS launch of about
+# a minute:
 #
 #   1. A LunaLux source configured from a pasted SDP shows the stream in
 #      the OBS canvas, at the right geometry and the right colour.
@@ -14,6 +15,9 @@
 #      applying one to a live source and finding OBS still there.
 #   4. A good SDP after a bad one brings the picture back, because an
 #      operator who mistypes once should not have to rebuild the source.
+#   5. The interface picker lists every NIC with its address and its state,
+#      and marks the ones that cannot carry media (N-02) — asked of the
+#      real properties panel, because that is where the operator reads it.
 #
 # Why not just look at the screen: looking proves it once, on one machine,
 # to one person. This says *which bar* was the wrong colour, and it can be
@@ -203,12 +207,16 @@ python3 "$REPO/scripts/obs_probe.py" \
     --source "$SOURCE_NAME" --expect bars --save "$WORK/source.bmp"
 check $? "the source renders correct bars at the stream's geometry"
 
-note "6. criterion 3 — a bad SDP is a message, not a crash"
+note "6. the NIC picker says which network each interface is (N-02)"
+python3 "$REPO/scripts/obs_probe.py" --source "$SOURCE_NAME" --interfaces
+check $? "every interface is listed with an address or a reason it has none"
+
+note "7. criterion 3 — a bad SDP is a message, not a crash"
 python3 "$REPO/scripts/obs_probe.py" --source "$SOURCE_NAME" --expect alive \
     --settings '{"sdp": "this is not an SDP at all"}'
 check $? "OBS survives a bad SDP applied to a live source"
 
-note "7. criterion 4 — a good SDP after a bad one brings the picture back"
+note "8. criterion 4 — a good SDP after a bad one brings the picture back"
 python3 "$REPO/scripts/obs_probe.py" --source "$SOURCE_NAME" --expect alive \
     --settings "$(python3 -c "
 import json,sys
@@ -218,7 +226,7 @@ python3 "$REPO/scripts/obs_probe.py" \
     --source "$SOURCE_NAME" --expect bars --save "$WORK/source-recovered.bmp"
 check $? "the picture returns after a good SDP replaces the bad one"
 
-note "8. criterion 2 — newest-wins under a ${OBS_FPS}/${STREAM_RATE} mismatch"
+note "9. criterion 2 — newest-wins under a ${OBS_FPS}/${STREAM_RATE} mismatch"
 # Quitting OBS closes the source, which logs the session's counters. That
 # line is the evidence: a 30 Hz tick against a 60 Hz stream must show about
 # half the frames and collapse the rest, and must never fail to get a frame
@@ -271,13 +279,13 @@ sys.exit(1 if problems else 0)
 PY
 check $? "newest-wins collapses the excess frames, loses no packets, leaks no buffers"
 
-note "9. what OBS logged"
+note "10. what OBS logged"
 grep -i "lunalux" "$WORK/obs.log" | sed 's/^/  /' || echo "  (nothing)"
 
 note "result"
 if [ $FAILURES -eq 0 ]; then
     echo "ACCEPTANCE PASSED — artifacts in $WORK"
 else
-    echo "ACCEPTANCE FAILED ($FAILURES of 4) — artifacts in $WORK"
+    echo "ACCEPTANCE FAILED ($FAILURES of 5) — artifacts in $WORK"
 fi
 exit $FAILURES

@@ -673,8 +673,37 @@ static void lunalux_source_defaults(obs_data_t *settings)
 }
 
 /*
+ * Take the next tab-separated field off a line, NUL-terminating it and
+ * leaving *cursor on the one after it. The last field is whatever remains.
+ */
+static char *next_field(char **cursor)
+{
+	char *field = *cursor;
+	char *tab = strchr(field, '\t');
+	if (tab) {
+		*tab = '\0';
+		*cursor = tab + 1;
+	} else {
+		*cursor = field + strlen(field);
+	}
+	return field;
+}
+
+/*
  * Fill the interface list from the host's own interfaces, plus the
  * kernel's-choice entry.
+ *
+ * Every interface is listed and each is described the way Bench's Settings
+ * picker describes it — `en5 — 10.0.0.100 · MTU 9000 · up` — because `en5`
+ * on its own does not answer the question the operator is actually asking,
+ * which is which of these is the media network (N-02, and R-26 before it).
+ * The two pickers share one sentence, built in the engine; the only thing
+ * written twice is this label, and it is written the same way in both.
+ *
+ * An interface that cannot carry media — no address, no carrier, no
+ * multicast — stays in the list and is marked. Hiding it sends whoever is
+ * looking for it hunting for a NIC that "isn't there"; showing it marked
+ * answers them.
  *
  * The list is `OBS_COMBO_TYPE_EDITABLE` on purpose: an operator can type an
  * interface the enumeration did not offer, or an IPv4 address instead of a
@@ -685,23 +714,44 @@ static void fill_interfaces(obs_property_t *list)
 {
 	obs_property_list_add_string(list, obs_module_text("Interface.Default"), "");
 
-	char *names = lunalux_interface_names();
-	if (!names) {
+	char *listing = lunalux_interface_list();
+	if (!listing) {
 		blog(LOG_WARNING, "[lunalux] could not list interfaces: %s", lunalux_last_error());
 		return;
 	}
-	char *cursor = names;
+	char *cursor = listing;
 	while (*cursor) {
+		char *line = cursor;
 		char *newline = strchr(cursor, '\n');
-		if (newline)
+		if (newline) {
 			*newline = '\0';
-		if (*cursor)
-			obs_property_list_add_string(list, cursor, cursor);
-		if (!newline)
-			break;
-		cursor = newline + 1;
+			cursor = newline + 1;
+		} else {
+			cursor = line + strlen(line);
+		}
+		if (!*line)
+			continue;
+
+		/* name, usable, addresses, MTU, link, note — see lunalux.h.
+		 * The three in the middle are the same facts the note spells
+		 * out in words, and the words are what a dropdown row has
+		 * room for. */
+		char *fields = line;
+		const char *name = next_field(&fields);
+		const char *usable = next_field(&fields);
+		(void)next_field(&fields); /* addresses */
+		(void)next_field(&fields); /* MTU */
+		(void)next_field(&fields); /* link state */
+		const char *note = fields;
+		if (!*name)
+			continue;
+
+		char label[512];
+		snprintf(label, sizeof(label), "%s — %s%s", name, note,
+			 usable[0] == '1' ? "" : "  (not usable)");
+		obs_property_list_add_string(list, label, name);
 	}
-	lunalux_string_free(names);
+	lunalux_string_free(listing);
 }
 
 static bool reconnect_clicked(obs_properties_t *props, obs_property_t *property, void *data)
