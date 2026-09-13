@@ -7,6 +7,10 @@ Paste the stream's SDP, pick a network interface, and it is in your canvas.
 That is the whole of the configuration, because a LunaLux receiver's entire
 configuration *is* an SDP string.
 
+Or route a stream to it from an NMOS controller and paste nothing at all:
+the source puts itself on this machine's NMOS node, under the name it has
+in OBS.
+
 **arm64 macOS today.** See [Portability](#portability).
 
 ## What it does
@@ -20,6 +24,9 @@ configuration *is* an SDP string.
   picture, never a backlog, and the count of what was collapsed.
 - Blanks after two seconds without a frame, so a dead stream cannot sit
   there looking like a live one.
+- Advertises itself on this machine's NMOS node (IS-04), so a controller can
+  find it by its OBS name and route a stream to it (IS-05) with nobody
+  typing an address.
 
 It does **not** send. An OBS → 2110 output is a later piece of work, and it
 needs ST 2110-30 audio to be more than half a product.
@@ -43,6 +50,19 @@ To remove it, delete
 **Stream description (SDP)** is the whole configuration — address, port,
 geometry, rate and colorimetry all come from it. A Blackmagic converter
 shows one in its web UI; `lunalux-pattern` prints one at startup.
+
+**NMOS** is the line at the bottom of the panel, and it says one of two
+things.
+
+*Registered with this machine's node* means a controller anywhere on the
+plant can see this source under its OBS name and route a stream to it.
+Rename the source and the name follows within a second; the identity
+underneath does not move, so a controller's route survives the rename, a
+quit, and a crash.
+
+*Not available* means nothing on this machine is hosting its NMOS node —
+today that is LunaLux Bench, so start Bench. It is a fact about the machine,
+not a fault in the source: everything below keeps working either way.
 
 **Network interface** is which interface to join on. Naming one is
 effectively mandatory on a machine with both a media network and a
@@ -89,6 +109,7 @@ path entirely, which is where it belongs.
 | `scripts/dev-install.sh` | the above, plus install for this user |
 | `scripts/uninstall-dev.sh` | remove that install |
 | `scripts/acceptance.sh` | the end-to-end check — see below |
+| `scripts/nmos-acceptance.sh` | the same, for the NMOS half — see below |
 | `scripts/license-check.sh` | the MIT-arm audit in [NOTICE](NOTICE) |
 | `scripts/package.sh` | build the `.pkg` |
 
@@ -105,8 +126,19 @@ source actually renders, and checks the bars are the colours they should be
 reads the session counters to confirm newest-wins collapsed what it should
 have and gave every frame buffer back.
 
-It backs up and restores the OBS settings it touches, and its scene
-collection and profile are new files with names nothing else uses.
+`scripts/nmos-acceptance.sh` does the same job for the NMOS half, against a
+real LunaLux Bench and this machine's real node: a source created with an
+empty SDP box appears in the node's IS-04 under its OBS name, a rename moves
+the label and not the UUID, a controller's IS-05 patch puts pixel-verified
+colour bars in the canvas with nothing typed, quitting takes the resource
+off the node and relaunching brings the same one back, a `kill -9` loses it
+by lease expiry rather than leaving a ghost, and with Bench stopped the
+pasted-SDP path still shows the picture.
+
+Both scripts back up and restore the OBS settings they touch, and their
+scene collections and profiles are new files with names nothing else uses.
+The NMOS one writes LunaLux settings of its own too, so it never reads or
+changes yours.
 
 Looking at the canvas proves it once, to one person. This says *which bar*
 was wrong, and it is the thing to run against a new OBS major — which is not
