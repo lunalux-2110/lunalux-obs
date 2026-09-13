@@ -234,7 +234,9 @@ def main():
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=4455)
     parser.add_argument("--source", required=True, help="the source's name in OBS")
-    parser.add_argument("--expect", choices=("bars", "picture"), default="bars")
+    parser.add_argument(
+        "--expect", choices=("bars", "picture", "alive"), default="bars",
+        help="alive: only check OBS still answers, for the bad-input cases")
     parser.add_argument("--save", help="write the screenshot here as a BMP")
     parser.add_argument(
         "--settings", help="JSON to apply to the source before looking (for the SDP)"
@@ -255,6 +257,12 @@ def main():
                     "overlay": True,
                 },
             )
+
+        if args.expect == "alive":
+            # A bad SDP must be a message, not a crash. The proof that it
+            # was not a crash is that OBS is still here to answer.
+            print(f"OBS is still answering after the input under test")
+            return 0
 
         shot = obs.request(
             "GetSourceScreenshot",

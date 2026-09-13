@@ -176,10 +176,36 @@ static void set_status(struct lunalux_source *ctx, const char *fmt, ...)
 	va_end(args);
 }
 
+/*
+ * One line saying what the session did, written when it ends.
+ *
+ * The properties panel shows these numbers while a source is open; this is
+ * the same numbers where they survive the window being closed and OBS being
+ * quit. It is what a support question ("it looked fine but something was
+ * wrong") gets answered from, and it separates the three things an operator
+ * would otherwise blame on each other: the network losing packets, the tick
+ * being slower than the stream, and a frame buffer never coming back.
+ */
+static void log_session_summary(const struct lunalux_source *ctx)
+{
+	LlReceiverStats stats = {0};
+	if (lunalux_receiver_stats(ctx->receiver, &stats) != LL_OK)
+		return;
+	blog(LOG_INFO,
+	     "[lunalux] session ended: shown %" PRIu64 ", skipped by newest-wins %" PRIu64
+	     " | complete %" PRIu64 ", damaged %" PRIu64 ", dropped-consumer %" PRIu64
+	     ", dropped-no-buffer %" PRIu64 " | packets placed %" PRIu64 ", lost %" PRIu64
+	     " in %" PRIu64 " gaps",
+	     ctx->frames_out, ctx->frames_skipped, stats.frames_completed, stats.frames_damaged,
+	     stats.frames_dropped_consumer, stats.frames_dropped_no_buffer, stats.packets_placed,
+	     stats.packets_lost, stats.loss_events);
+}
+
 static void close_receiver(struct lunalux_source *ctx)
 {
 	if (!ctx->receiver)
 		return;
+	log_session_summary(ctx);
 	lunalux_receiver_free(ctx->receiver);
 	ctx->receiver = NULL;
 	ctx->path_report[0] = '\0';

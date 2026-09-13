@@ -1,14 +1,66 @@
 LunaLux OBS
 Copyright (c) 2026 the LunaLux 2110 project
 
-Licensed under the GNU General Public License v2.0 or later (see LICENSE).
+Licensed under the GNU General Public License v2.0 or later (see LICENSE),
+because this plugin links OBS Studio's libobs, which is GPLv2.
 
-This plugin incorporates the LunaLux engine crates from the lunalux-engine
-repository (st2110-core, lunalux-sdp, lunalux-net, lunalux-timebase,
-lunalux-stream and their dependency closure), which are offered under
-"MIT OR Apache-2.0". This plugin takes them under the MIT License, which
-is compatible with the GPL. The Apache-2.0 arm is NOT used, because the
-FSF considers Apache-2.0 incompatible with GPLv2.
 
-Re-verify the closure offers an MIT arm at each release:
-  cargo tree -p lunalux-stream --edges normal
+The LunaLux engine, taken under MIT
+-----------------------------------
+
+This plugin statically links `lunalux-ffi` from the lunalux-engine
+repository, and through it st2110-core, lunalux-sdp, lunalux-net,
+lunalux-timebase, lunalux-stream and their dependency closure. Those crates
+are offered under "MIT OR Apache-2.0".
+
+**This plugin takes them under the MIT License.** That choice is not
+cosmetic: the FSF does not consider Apache-2.0 compatible with GPL version 2
+(the ASF says so itself, at
+https://www.apache.org/licenses/GPL-compatibility.html), while MIT (Expat)
+is compatible with every GPL version. The Apache-2.0 arm is NOT used.
+
+`lunalux-ffi` is the only entry point — the plugin has no other door into
+the engine — so its normal-dependency closure is the whole of what is
+linked. As of 2026-09-13 that closure is seven third-party crates, every one
+of them offering an MIT arm and none of them copyleft:
+
+    libc 0.2.189             MIT OR Apache-2.0
+    socket2 0.6.5            MIT OR Apache-2.0
+    thiserror 2.0.20         MIT OR Apache-2.0
+    thiserror-impl 2.0.20    MIT OR Apache-2.0
+    proc-macro2 1.0.107      MIT OR Apache-2.0
+    quote 1.0.47             MIT OR Apache-2.0
+    syn 3.0.3                MIT OR Apache-2.0
+    unicode-ident 1.0.24     (MIT OR Apache-2.0) AND Unicode-3.0
+
+(proc-macro2, quote, syn and unicode-ident are build-time proc-macro
+dependencies and are not linked into the artifact; they are listed because
+the check does not depend on that distinction being argued correctly.)
+
+Re-verify at every release — `scripts/package.sh` will not build a .pkg
+until this passes:
+
+    scripts/license-check.sh
+
+It walks the same closure, reads each crate's own licence field from the
+exact version in the registry, and fails on anything without an MIT arm or
+anything copyleft. A licence defect shipped in a binary is the one mistake
+here that a patch release cannot fix.
+
+
+Build-time only
+---------------
+
+Neither of these is linked into the plugin or redistributed with it; both
+are fetched at configure time by cmake/.
+
+  * libobs public headers, from obs-studio (GPLv2-or-later), at the tag
+    matching the OBS being built against. Compiled against, linked against
+    the OBS the operator already installed; OBS Studio itself is NOT
+    bundled with this plugin.
+  * simde (MIT), which libobs's own public headers require on non-x86 —
+    `libobs/util/sse-intrin.h` maps SSE2 intrinsics onto the host's SIMD
+    through it, in a header `obs.h` pulls in.
+
+
+See also: lunalux-meta ADR 0003 (amended 2026-09-13).
