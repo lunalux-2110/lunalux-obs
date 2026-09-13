@@ -1,5 +1,6 @@
-/build/
-/target/
-*.o
 *.dylib
+*.o
 .DS_Store
+/build/
+/dist/
+/target/

@@ -1,20 +1,152 @@
 # LunaLux OBS
 
-An OBS Studio plugin for SMPTE ST 2110 — starting with a **source** that
-receives a 2110-20 video stream into OBS (O-02). ARM macOS first.
+An OBS Studio plugin for SMPTE ST 2110 — a **source** that receives an
+ST 2110-20 video stream into OBS.
+
+Paste the stream's SDP, pick a network interface, and it is in your canvas.
+That is the whole of the configuration, because a LunaLux receiver's entire
+configuration *is* an SDP string.
+
+**arm64 macOS today.** See [Portability](#portability).
+
+## What it does
+
+- Receives one ST 2110-20 flow — 4:2:2 10-bit, progressive — and hands its
+  frames to OBS as an async video source.
+- Reads geometry, frame rate, colorimetry and scan mode off the SDP. It
+  assumes none of them, and refuses by name anything it cannot label
+  honestly to OBS rather than showing you the wrong colour.
+- Newest-wins when your tick and the stream disagree: you get the current
+  picture, never a backlog, and the count of what was collapsed.
+- Blanks after two seconds without a frame, so a dead stream cannot sit
+  there looking like a live one.
+
+It does **not** send. An OBS → 2110 output is a later piece of work, and it
+needs ST 2110-30 audio to be more than half a product.
+
+## Install
+
+Download the `.pkg` from a release and open it. It installs into your own
+Library folder and asks for no password. **Restart OBS**, then `+` under
+Sources → **LunaLux 2110 Source**.
+
+The current releases are unsigned, so Gatekeeper blocks the first
+double-click and calls it malware. System Settings → Privacy & Security →
+**Open Anyway**, then open it again. Signing and notarization are the next
+piece of work here.
+
+To remove it, delete
+`~/Library/Application Support/obs-studio/plugins/lunalux-obs.plugin`.
+
+## Using it
+
+**Stream description (SDP)** is the whole configuration — address, port,
+geometry, rate and colorimetry all come from it. A Blackmagic converter
+shows one in its web UI; `lunalux-pattern` prints one at startup.
+
+**Network interface** is which interface to join on. Naming one is
+effectively mandatory on a machine with both a media network and a
+management network. The list is editable: type a name or an IPv4 address
+the list does not offer, because a manual path is the first-class one here,
+not the fallback.
+
+The panel says what it is receiving and what has gone wrong, and OBS's own
+log (Help → Log Files) carries the same plus a line per session when the
+source closes — frames shown, frames collapsed, packets lost. That line is
+what a support question gets answered from.
+
+### What it will refuse, and why
+
+Better a sentence than a wrong picture:
+
+| The stream declares | What happens |
+|---|---|
+| Interlaced or segmented-frame | Refused. Progressive only, today. |
+| BT.2020 | Refused. OBS has no SDR BT.2020 colorspace for an async source. |
+| BT.2100 (HDR) | Refused. OBS needs to know PQ from HLG, and LunaLux does not carry the SDP's transfer characteristic yet. |
+| No colorimetry at all | Accepted as BT.709 — what every HD 2110 device on a normal plant emits — and the panel and the log both say so. |
+
+## Building
+
+Needs a Mac with Apple Silicon, Xcode command line tools, CMake, and the
+Rust toolchain. Everything else — the libobs headers matching your OBS, and
+simde — is fetched at configure time.
+
+```sh
+git clone <this repo> lunalux-obs
+git clone https://github.com/lunalux-2110/lunalux-engine   # beside it
+cd lunalux-obs
+scripts/dev-install.sh        # build, test, install for this user
+```
+
+Then restart OBS. A locally built bundle carries no quarantine attribute, so
+it loads without Gatekeeper involvement — the dev loop stays off the `.pkg`
+path entirely, which is where it belongs.
+
+| Script | |
+|---|---|
+| `scripts/build.sh` | build the bundle and run the unit tests |
+| `scripts/dev-install.sh` | the above, plus install for this user |
+| `scripts/uninstall-dev.sh` | remove that install |
+| `scripts/acceptance.sh` | the end-to-end check — see below |
+| `scripts/license-check.sh` | the MIT-arm audit in [NOTICE](NOTICE) |
+| `scripts/package.sh` | build the `.pkg` |
+
+Point the build at a different OBS or engine checkout with
+`-DOBS_APP=/path/to/OBS.app` or `-DLUNALUX_ENGINE=/path/to/lunalux-engine`.
+
+### Testing it
+
+`scripts/acceptance.sh` is the whole thing, unattended, in about a minute:
+it sends known colour bars with `lunalux-pattern`, starts OBS with a scene
+collection and profile of its own, asks OBS over obs-websocket what the
+source actually renders, and checks the bars are the colours they should be
+— then applies a deliberately broken SDP and checks OBS is still there, and
+reads the session counters to confirm newest-wins collapsed what it should
+have and gave every frame buffer back.
+
+It backs up and restores the OBS settings it touches, and its scene
+collection and profile are new files with names nothing else uses.
+
+Looking at the canvas proves it once, to one person. This says *which bar*
+was wrong, and it is the thing to run against a new OBS major — which is not
+optional; see below.
+
+## The two costs worth knowing about
+
+**An OBS major release means a rebuild.** libobs has no stable ABI across
+major versions, and a plugin is built against a particular libobs and
+checked at load. This is permanent, not a phase — it is a CI job rather
+than a redesign, but it does not go away.
+
+**Portability.** arm64 macOS today. The receive path is the most
+Darwin-specific code in LunaLux — a `/dev/bpf` link-layer tap, and
+`SO_TIMESTAMP_MONOTONIC` — because on Darwin the ordinary socket path drops
+about half of a 1080p60 stream. Windows and Linux are not blocked on
+anything here; they are blocked on an equivalent receive path in
+`lunalux-net`, which is engine work rather than plugin work. The plugin
+itself is a few hundred lines of portable C against a C ABI, and would
+follow the day the engine could feed it.
 
 ## Licensing
 
-This plugin is **GPLv2-or-later** (`LICENSE`), because it links OBS
-Studio, which is GPLv2. It consumes the LunaLux engine crates
-(`lunalux-stream` and its closure, from the `lunalux-engine` repo) under
-the **MIT arm** of their `MIT OR Apache-2.0` offer — because Apache-2.0
-is not GPLv2-compatible and MIT is. See `NOTICE`, and lunalux-meta ADR
-0003 (amended 2026-09-13).
+This plugin is **GPLv2-or-later** ([LICENSE](LICENSE)), because it links OBS
+Studio, which is GPLv2.
+
+It consumes the LunaLux engine crates under the **MIT arm** of their
+`MIT OR Apache-2.0` offer — because Apache-2.0 is not GPLv2-compatible and
+MIT is. [NOTICE](NOTICE) records the audited closure, and
+`scripts/license-check.sh` re-checks it; `scripts/package.sh` will not build
+a `.pkg` until it passes.
+
+OBS Studio itself is **not** bundled with this plugin. It links the libobs
+you already have installed.
+
+See lunalux-meta ADR 0003 (amended 2026-09-13).
 
 ## Status
 
-Private during development. It opens to the public when the first binary
-is released — the GPL obligates source only on distribution, so a public
-binary and this repo going public happen together, never a public binary
-from a private repo.
+Private during development. It opens to the public when the first binary is
+released — the GPL obligates source only on distribution, so a public binary
+and this repo going public happen together, never a public binary from a
+private repo.

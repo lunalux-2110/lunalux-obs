@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Write an OBS scene collection holding one configured LunaLux source.
+
+Part of scripts/acceptance.sh. Writing the collection rather than clicking
+through the UI is what makes the acceptance run unattended and repeatable —
+and it is also the first proof that the source's settings survive a save and
+a reload, which is the thing an operator actually relies on every time they
+open OBS.
+
+The file is a new collection with a name nothing else uses; no existing
+collection is read or modified.
+"""
+
+import argparse
+import json
+import uuid
+
+#: The `id` the plugin registers (src/lunalux-source.c).
+SOURCE_ID = "lunalux_2110_source"
+
+#: OBS writes this into every source it saves; it is the config version the
+#: collection was written by, and OBS uses it to decide what migrations to
+#: run. Matching what a current OBS writes keeps it from treating the
+#: collection as ancient.
+PREV_VER = 537001986
+
+
+def source(name, kind, settings, extra=None):
+    entry = {
+        "prev_ver": PREV_VER,
+        "name": name,
+        "uuid": str(uuid.uuid4()),
+        "id": kind,
+        "versioned_id": kind,
+        "settings": settings,
+        "mixers": 0,
+        "sync": 0,
+        "flags": 0,
+        "volume": 1.0,
+        "balance": 0.5,
+        "enabled": True,
+        "muted": False,
+        "push-to-mute": False,
+        "push-to-mute-delay": 0,
+        "push-to-talk": False,
+        "push-to-talk-delay": 0,
+        "hotkeys": {},
+        "deinterlace_mode": 0,
+        "deinterlace_field_order": 0,
+        "monitoring_type": 0,
+        "private_settings": {},
+    }
+    entry.update(extra or {})
+    return entry
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--collection", required=True)
+    parser.add_argument("--sdp-file", required=True)
+    parser.add_argument("--interface", default="")
+    parser.add_argument("--size", default="1280x720")
+    parser.add_argument("--source-name", default="LunaLux Bars")
+    parser.add_argument("--scene-name", default="Bars")
+    args = parser.parse_args()
+
+    with open(args.sdp_file) as handle:
+        sdp = handle.read()
+
+    width, height = (int(part) for part in args.size.lower().split("x"))
+
+    lunalux = source(
+        args.source_name,
+        SOURCE_ID,
+        {"sdp": sdp, "interface": args.interface},
+    )
+    scene = source(
+        args.scene_name,
+        "scene",
+        {
+            "id_counter": 1,
+            "custom_size": False,
+            "items": [
+                {
+                    "name": args.source_name,
+                    "source_uuid": lunalux["uuid"],
+                    "visible": True,
+                    "locked": False,
+                    "rot": 0.0,
+                    "scale_ref": {"x": float(width), "y": float(height)},
+                    "pos": {"x": 0.0, "y": 0.0},
+                    "scale": {"x": 1.0, "y": 1.0},
+                    "align": 5,
+                    "bounds_type": 0,
+                    "bounds_align": 0,
+                    "bounds": {"x": 0.0, "y": 0.0},
+                    "crop_left": 0,
+                    "crop_top": 0,
+                    "crop_right": 0,
+                    "crop_bottom": 0,
+                    "id": 1,
+                    "group_item_backup": False,
+                    "scale_filter": "disable",
+                    "blend_method": "default",
+                    "blend_type": "normal",
+                    "show_transition": {"duration": 0},
+                    "hide_transition": {"duration": 0},
+                    "private_settings": {},
+                }
+            ],
+        },
+        {"hotkeys": {"OBSBasic.SelectScene": []}},
+    )
+
+    collection = {
+        "name": args.collection,
+        "sources": [lunalux, scene],
+        "groups": [],
+        "scene_order": [{"name": args.scene_name}],
+        "current_scene": args.scene_name,
+        "current_program_scene": args.scene_name,
+        "current_transition": "Fade",
+        "transition_duration": 300,
+        "transitions": [],
+        "quick_transitions": [],
+        "saved_projectors": [],
+        "preview_locked": False,
+        "scaling_enabled": False,
+        "modules": {},
+    }
+
+    with open(args.out, "w") as handle:
+        json.dump(collection, handle, indent=1)
+    print(f"scene collection: {args.out} ({args.source_name} in scene {args.scene_name})")
+
+
+if __name__ == "__main__":
+    main()

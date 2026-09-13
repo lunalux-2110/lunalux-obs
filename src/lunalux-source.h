@@ -1,0 +1,35 @@
+/*
+ * LunaLux OBS — the ST 2110-20 source.
+ * Copyright (C) 2026 the LunaLux 2110 project
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version. See LICENSE.
+ */
+
+#pragma once
+
+#include <obs-module.h>
+
+#include "lunalux.h"
+
+/* Registered by obs_module_load(). */
+extern struct obs_source_info lunalux_source_info;
+
+/*
+ * The engine every source instance opens its receiver on, created once at
+ * module load.
+ *
+ * One rather than one-per-source because sessions are already independent
+ * of each other inside the engine — each owns its thread, pools and
+ * counters — so a second engine would buy isolation that is already there,
+ * and would foreclose the one optimisation worth keeping the door open for:
+ * several receivers sharing a single Darwin BPF tap. On Darwin a tap costs
+ * the kernel work on *every* packet the interface sees, not only the ones
+ * that tap wants, so N taps for N sources is the thing to avoid if anyone
+ * ever runs four of these at once.
+ *
+ * Null if the engine failed to start; every source checks.
+ */
+extern LlEngine *lunalux_engine(void);
