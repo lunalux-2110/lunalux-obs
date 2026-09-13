@@ -1,0 +1,14 @@
+LunaLux OBS
+Copyright (c) 2026 the LunaLux 2110 project
+
+Licensed under the GNU General Public License v2.0 or later (see LICENSE).
+
+This plugin incorporates the LunaLux engine crates from the lunalux-engine
+repository (st2110-core, lunalux-sdp, lunalux-net, lunalux-timebase,
+lunalux-stream and their dependency closure), which are offered under
+"MIT OR Apache-2.0". This plugin takes them under the MIT License, which
+is compatible with the GPL. The Apache-2.0 arm is NOT used, because the
+FSF considers Apache-2.0 incompatible with GPLv2.
+
+Re-verify the closure offers an MIT arm at each release:
+  cargo tree -p lunalux-stream --edges normal
