@@ -514,6 +514,12 @@ static bool reconnect_clicked(obs_properties_t *props, obs_property_t *property,
 	UNUSED_PARAMETER(props);
 	UNUSED_PARAMETER(property);
 	struct lunalux_source *ctx = data;
+	/* `get_properties` is also reachable with no instance behind it —
+	 * `obs_get_source_properties()` builds the panel from the source *type*
+	 * to populate the add-source dialog. There is nothing to reconnect
+	 * then. */
+	if (!ctx)
+		return false;
 	open_receiver(ctx);
 	/* true redraws the panel, so the status text below shows what just
 	 * happened rather than what happened last time. */

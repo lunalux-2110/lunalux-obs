@@ -245,10 +245,6 @@ if not lines:
 # bad-SDP checks, and the final session is the one that ran to the end.
 summary = lines[-1].strip()
 print(f"  {summary}")
-fields = dict(
-    (key, int(value))
-    for key, value in re.findall(r"([a-z-]+(?:-[a-z]+)*) (\d+)", summary.split("session ended:")[1])
-)
 shown = int(re.search(r"shown (\d+)", summary).group(1))
 skipped = int(re.search(r"skipped by newest-wins (\d+)", summary).group(1))
 no_buffer = int(re.search(r"dropped-no-buffer (\d+)", summary).group(1))
