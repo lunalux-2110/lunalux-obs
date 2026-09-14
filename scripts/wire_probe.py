@@ -15,9 +15,11 @@ thing.
 
     python3 scripts/wire_probe.py --make-bars bars.png --size 1920x1080
     python3 scripts/wire_probe.py --check-bars received.png
+    python3 scripts/wire_probe.py --make-tone tone.wav --seconds 5
 """
 
 import argparse
+import math
 import os
 import struct
 import sys
@@ -149,17 +151,51 @@ def bars_rows(width, height):
     return [bytes(row)] * height
 
 
+def write_tone(path, seconds, hz=1000.0, rate=48000, channels=2):
+    """A 16-bit PCM WAV of a steady tone, for OBS to play and this output to send.
+
+    Written here rather than committed because a generated one can be any
+    length and a reader can see what it is supposed to be — the same reason
+    the bars are generated. The amplitude is deliberately short of full
+    scale: a tone at 0 dBFS would sit against the clamp at the FFI boundary
+    and turn a clipping counter into noise.
+    """
+    frames = int(seconds * rate)
+    samples = bytearray()
+    for index in range(frames):
+        value = int(0.5 * 32767 * math.sin(2.0 * math.pi * hz * index / rate))
+        for _ in range(channels):
+            samples += struct.pack("<h", value)
+
+    block_align = channels * 2
+    with open(path, "wb") as out:
+        out.write(b"RIFF")
+        out.write(struct.pack("<I", 36 + len(samples)))
+        out.write(b"WAVEfmt ")
+        out.write(struct.pack("<IHHIIHH", 16, 1, channels, rate, rate * block_align,
+                              block_align, 16))
+        out.write(b"data")
+        out.write(struct.pack("<I", len(samples)))
+        out.write(samples)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--make-bars", metavar="PATH", help="write the test picture here")
     parser.add_argument("--size", default="1920x1080", help="WIDTHxHEIGHT for --make-bars")
     parser.add_argument("--check-bars", metavar="PATH", help="check a received PNG")
+    parser.add_argument("--make-tone", metavar="PATH", help="write the test tone here")
+    parser.add_argument("--seconds", type=float, default=10.0, help="length of --make-tone")
     args = parser.parse_args()
 
     if args.make_bars:
         width, height = (int(part) for part in args.size.lower().split("x"))
         write_png(args.make_bars, width, height, bars_rows(width, height))
         print(f"wrote {args.make_bars} — {width}x{height} SMPTE bars")
+
+    if args.make_tone:
+        write_tone(args.make_tone, args.seconds)
+        print(f"wrote {args.make_tone} — {args.seconds:g} s of a 1 kHz tone at -6 dBFS")
 
     if args.check_bars:
         width, height, pixel = read_png(args.check_bars)

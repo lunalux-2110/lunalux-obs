@@ -184,6 +184,16 @@ static char *nmos_key = NULL;
  * own `<app>:<key>` namespacing and refuses a key carrying one. */
 static char *audio_nmos_key = NULL;
 
+/* Whether the audio sender is on the node right now.
+ *
+ * Kept because a *report* about a resource the node has no record of is
+ * refused — rightly — and an app that keeps reporting on one it has already
+ * taken off asks the same refused question for ever. The node service's
+ * client now drops a refused report rather than retrying it, but the honest
+ * fix is on this side: do not tell the node about an essence this output is
+ * not offering. */
+static bool audio_advertised = false;
+
 static pthread_t node_thread;
 static bool node_thread_running = false;
 static volatile bool node_thread_stop = false;
@@ -552,6 +562,8 @@ static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence e
 	if (rc != LL_OK)
 		blog(LOG_WARNING, "[lunalux] could not advertise the output's %s: %s",
 		     essence == LlEssence_Audio ? "audio" : "video", lunalux_last_error());
+	else if (essence == LlEssence_Audio)
+		audio_advertised = true;
 	if (described != sdp)
 		lunalux_string_free(described);
 }
@@ -575,8 +587,10 @@ static void advertise(obs_data_t *settings, LlSender *sender)
 		char *sdp = sender ? lunalux_sender_sdp(sender, essences[i]) : NULL;
 		if (sender && !sdp) {
 			/* Running, and carrying no such essence. */
-			if (essences[i] == LlEssence_Audio && audio_nmos_key)
+			if (essences[i] == LlEssence_Audio && audio_nmos_key && audio_advertised) {
 				lunalux_node_remove(lunalux_node(), audio_nmos_key);
+				audio_advertised = false;
+			}
 			continue;
 		}
 		advertise_essence(settings, sdp, essences[i]);
@@ -585,8 +599,11 @@ static void advertise(obs_data_t *settings, LlSender *sender)
 
 	/* Not running, and audio switched off in the settings: the sender
 	 * that would have carried it should not be on the node either. */
-	if (!sender && audio_nmos_key && !obs_data_get_bool(settings, S_AUDIO))
+	if (!sender && audio_nmos_key && audio_advertised &&
+	    !obs_data_get_bool(settings, S_AUDIO)) {
 		lunalux_node_remove(lunalux_node(), audio_nmos_key);
+		audio_advertised = false;
+	}
 }
 
 /*
@@ -858,7 +875,7 @@ static bool output_start(void *data)
 	if (lunalux_node()) {
 		if (nmos_key)
 			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
-		if (audio_nmos_key && ctx->audio_channels)
+		if (audio_nmos_key && audio_advertised && ctx->audio_channels)
 			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 1);
 	}
 	log_presence();
@@ -895,7 +912,7 @@ static void output_stop(void *data, uint64_t ts)
 	if (lunalux_node()) {
 		if (nmos_key)
 			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
-		if (audio_nmos_key)
+		if (audio_nmos_key && audio_advertised)
 			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 0);
 	}
 	ctx->audio_channels = 0;
@@ -1055,7 +1072,7 @@ static int output_dropped_frames(void *data)
 /* ------------------------------------------------------------------ */
 
 static void pump_audio_node(void);
-static void apply_settings(obs_data_t *settings);
+static void persist_settings(obs_data_t *settings);
 
 /*
  * Start the transmission. `by_controller` records who asked, which is what
@@ -1081,7 +1098,7 @@ static bool start_sending(bool by_controller)
 	if (lunalux_node()) {
 		if (nmos_key)
 			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
-		if (audio_nmos_key)
+		if (audio_nmos_key && audio_advertised)
 			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 0);
 	}
 	return false;
@@ -1182,7 +1199,7 @@ static void pump_audio_node(void)
 	blog(LOG_INFO, "[lunalux] a controller switched this machine's audio essence %s",
 	     wanted ? "on" : "off");
 	obs_data_set_bool(settings, S_AUDIO, wanted);
-	apply_settings(settings);
+	persist_settings(settings);
 
 	/*
 	 * Settings normally take effect at the next start — a live sender is
@@ -1395,7 +1412,18 @@ static obs_properties_t *output_properties(void *data)
  * who changes the destination and ticks Send in one visit gets both, in
  * that order, and a crash between them loses nothing they typed.
  */
-static void apply_settings(obs_data_t *settings)
+/*
+ * Write the settings down and hand them to the output, and nothing else.
+ *
+ * Separate from [`apply_settings`] because "what this output is" and
+ * "whether it is sending" are two questions, and only the panel asks both
+ * at once. A controller changing what the transmission *carries* must not
+ * have its change read as an answer to whether the transmission should be
+ * running — which is a real bug this had: the send setting says what the
+ * *operator* last asked for, and a transmission a controller started is
+ * running with that setting still false.
+ */
+static void persist_settings(obs_data_t *settings)
 {
 	if (!the_output)
 		return;
@@ -1407,10 +1435,18 @@ static void apply_settings(obs_data_t *settings)
 	save_settings(stored);
 	obs_data_release(stored);
 
+	obs_output_update(the_output, settings);
+}
+
+static void apply_settings(obs_data_t *settings)
+{
+	if (!the_output)
+		return;
+
 	const bool wanted = obs_data_get_bool(settings, S_SEND);
 	const bool active = obs_output_active(the_output);
 
-	obs_output_update(the_output, settings);
+	persist_settings(settings);
 
 	if (wanted && !active)
 		start_sending(false);
@@ -1624,9 +1660,10 @@ void lunalux_output_unload(void)
 	if (lunalux_node()) {
 		if (nmos_key)
 			lunalux_node_remove(lunalux_node(), nmos_key);
-		if (audio_nmos_key)
+		if (audio_nmos_key && audio_advertised)
 			lunalux_node_remove(lunalux_node(), audio_nmos_key);
 	}
+	audio_advertised = false;
 
 	obs_source_release(settings_window);
 	settings_window = NULL;
