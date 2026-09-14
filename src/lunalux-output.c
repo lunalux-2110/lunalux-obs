@@ -161,6 +161,43 @@ static char *config_file(void)
 	return obs_module_config_path("output.json");
 }
 
+/*
+ * Where the running sender's stream description is written.
+ *
+ * The far end needs an SDP, and "copy it out of the OBS log" is not a path
+ * an operator should be asked to walk. This is a file, beside the output's
+ * settings, written when the transmission starts and removed when it stops
+ * — so its presence is also the plainest possible answer to "is this
+ * machine sending?". The manual path is first-class here, not a fallback
+ * for when NMOS is missing.
+ */
+static char *sdp_file(void)
+{
+	return obs_module_config_path("program.sdp");
+}
+
+static void write_sdp_file(const char *sdp)
+{
+	char *path = sdp_file();
+	if (!path)
+		return;
+	if (!sdp) {
+		os_unlink(path);
+		bfree(path);
+		return;
+	}
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	if (os_quick_write_utf8_file(path, sdp, strlen(sdp), false))
+		blog(LOG_INFO, "[lunalux] the stream description is in %s", path);
+	else
+		blog(LOG_WARNING, "[lunalux] could not write the stream description to %s", path);
+	bfree(path);
+}
+
 static obs_data_t *load_settings(void)
 {
 	char *path = config_file();
@@ -400,6 +437,36 @@ static void advertise(obs_data_t *settings, const char *sdp)
 	lunalux_string_free(described);
 }
 
+/*
+ * Say, in the log, whether this stream is on the control plane.
+ *
+ * The properties panel says it too, but a machine in a rack has no panel
+ * open and its operator reads the log. "Not available" is a *fact about the
+ * machine*, not a failure of this output — with nothing hosting this
+ * machine's NMOS node there is no node, and an output sending to the
+ * destination in its settings is unaffected. Saying so is what stops
+ * somebody hunting for a plugin bug that is not there.
+ *
+ * Said when the output is created and each time it starts, and not on every
+ * settings keystroke: it is a sentence about the machine, not a running
+ * commentary.
+ */
+static void log_presence(void)
+{
+	if (!lunalux_node()) {
+		blog(LOG_WARNING, "[lunalux] NMOS: not available. The LunaLux node client did "
+				  "not start; this output has no control-plane presence and the "
+				  "destination in its settings is how it is reached.");
+		return;
+	}
+	int32_t attached = 0;
+	char *presence = lunalux_node_presence(lunalux_node(), &attached);
+	if (!presence)
+		return;
+	blog(attached ? LOG_INFO : LOG_WARNING, "[lunalux] %s", presence);
+	lunalux_string_free(presence);
+}
+
 /* Re-advertise from whatever the output's settings are now. */
 static void advertise_current(const char *sdp)
 {
@@ -562,12 +629,14 @@ static bool output_start(void *data)
 	     ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
 	     colorimetry_name(config.colorimetry), ctx->destination,
 	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface");
-	/* The SDP in the log, in full: it is what somebody on the other end
-	 * needs, and a log is where an operator can copy it from when there
-	 * is no controller in the building. */
-	if (ctx->sdp)
+	/* The SDP in the log, in full, and in a file beside the settings: it
+	 * is what somebody on the other end needs, and there should be
+	 * somewhere to get it that is not a log. */
+	if (ctx->sdp) {
 		blog(LOG_INFO, "[lunalux] the stream description this output is sending:\n%s",
 		     ctx->sdp);
+		write_sdp_file(ctx->sdp);
+	}
 
 	/* Re-advertised with the real description, then reported as being on
 	 * the wire — in that order, so a controller that reads the node
@@ -576,6 +645,7 @@ static bool output_start(void *data)
 	advertise_current(ctx->sdp);
 	if (nmos_key && lunalux_node())
 		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
+	log_presence();
 	return true;
 }
 
@@ -598,6 +668,7 @@ static void output_stop(void *data, uint64_t ts)
 
 	bfree(ctx->sdp);
 	ctx->sdp = NULL;
+	write_sdp_file(NULL);
 	ctx->started_by_controller = false;
 	set_status(ctx, "Not sending.");
 
@@ -1105,6 +1176,7 @@ static void frontend_event(enum obs_frontend_event event, void *unused)
 	obs_output_set_media(the_output, obs_get_video(), obs_get_audio());
 
 	advertise(settings, NULL);
+	log_presence();
 
 	node_thread_stop = false;
 	node_thread_running = pthread_create(&node_thread, NULL, node_loop, NULL) == 0;
