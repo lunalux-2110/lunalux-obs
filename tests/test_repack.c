@@ -14,6 +14,13 @@
  * pack N known pixel groups, unpack them, and require the components back
  * exactly. The round trip is the identity or the test fails.
  *
+ * O-03 added the plugin's own packer, for the OBS output. It is checked the
+ * same way and against the same longhand oracle, and then against the
+ * unpack in both orders: what the source would show of what the output
+ * sent must be what OBS handed the output. Proving the two are inverses of
+ * *each other* is not enough — they could share a mistake — so each is
+ * also checked against the RFC written out by hand below.
+ *
  * Runs in milliseconds, needs no OBS and no network: `ctest` in the build
  * directory, or `./test-repack`.
  */
@@ -174,6 +181,166 @@ static void impossible_input_is_refused(void)
 	ll_i210_free(&image);
 }
 
+
+/*
+ * The plugin's packer against the same longhand oracle, component by
+ * component.
+ *
+ * The direction the OBS output runs: libobs hands it I210 planes, and what
+ * goes on the wire must be the pixel groups RFC 4175 §4.3 describes. A
+ * swapped chroma pair or a shift off by one would still produce a picture
+ * at the far end — a slightly wrong one — which is exactly the class of
+ * mistake a test has to catch and an eye will not.
+ */
+static void the_packer_writes_what_the_rfc_says(uint32_t width, uint32_t height)
+{
+	const size_t pgroups = width / 2;
+	const size_t row_bytes = pgroups * 5;
+
+	/* The source planes, as libobs would hand them over — with a stride
+	 * deliberately wider than the samples, because that is legal and a
+	 * packer that assumed otherwise would read the wrong rows. */
+	const uint32_t luma_stride = width * 2 + 32;
+	const uint32_t chroma_stride = (uint32_t)pgroups * 2 + 16;
+	uint8_t *luma_plane = calloc(luma_stride, height);
+	uint8_t *cb_plane = calloc(chroma_stride, height);
+	uint8_t *cr_plane = calloc(chroma_stride, height);
+	uint8_t *wire = malloc(row_bytes * height);
+	uint8_t *expected = malloc(row_bytes * height);
+	CHECK(luma_plane && cb_plane && cr_plane && wire && expected, "allocation");
+	if (!luma_plane || !cb_plane || !cr_plane || !wire || !expected)
+		goto done;
+
+	for (uint32_t y = 0; y < height; y++) {
+		uint16_t *luma = (uint16_t *)(luma_plane + (size_t)y * luma_stride);
+		uint16_t *cb = (uint16_t *)(cb_plane + (size_t)y * chroma_stride);
+		uint16_t *cr = (uint16_t *)(cr_plane + (size_t)y * chroma_stride);
+		for (size_t g = 0; g < pgroups; g++) {
+			const uint32_t x = (uint32_t)g;
+			cb[g] = component(x, y, 0);
+			luma[g * 2] = component(x, y, 1);
+			cr[g] = component(x, y, 2);
+			luma[g * 2 + 1] = component(x, y, 3);
+			pack_pgroup(expected + y * row_bytes + g * 5, cb[g], luma[g * 2], cr[g],
+				    luma[g * 2 + 1]);
+		}
+	}
+
+	const uint8_t *const planes[3] = {luma_plane, cb_plane, cr_plane};
+	const uint32_t linesizes[3] = {luma_stride, chroma_stride, chroma_stride};
+	CHECK(ll_pgroups_pack_i210(wire, row_bytes * height, row_bytes, width, height, planes,
+				   linesizes),
+	      "pack %ux%u", width, height);
+	CHECK(memcmp(wire, expected, row_bytes * height) == 0,
+	      "the packed bytes are not what RFC 4175 §4.3 says at %ux%u", width, height);
+
+done:
+	free(luma_plane);
+	free(cb_plane);
+	free(cr_plane);
+	free(wire);
+	free(expected);
+}
+
+/*
+ * Out and back: what the OBS output packs is what the OBS source unpacks.
+ *
+ * The round trip a person would run on one machine — the output sends, a
+ * LunaLux receiver shows it — with the network taken out. Nothing here can
+ * pass by accident: the planes are filled with values that differ between
+ * all four components of every group.
+ */
+static void the_output_and_the_source_are_inverses(uint32_t width, uint32_t height)
+{
+	const size_t pgroups = width / 2;
+	const size_t row_bytes = pgroups * 5;
+
+	struct ll_i210 sent = {0};
+	struct ll_i210 shown = {0};
+	CHECK(ll_i210_resize(&sent, width, height), "resize");
+	CHECK(ll_i210_resize(&shown, width, height), "resize");
+	uint8_t *wire = malloc(row_bytes * height);
+	CHECK(wire != NULL, "allocation");
+	if (!wire)
+		return;
+
+	for (uint32_t y = 0; y < height; y++) {
+		uint16_t *luma = (uint16_t *)(sent.plane[0] + (size_t)y * sent.linesize[0]);
+		uint16_t *cb = (uint16_t *)(sent.plane[1] + (size_t)y * sent.linesize[1]);
+		uint16_t *cr = (uint16_t *)(sent.plane[2] + (size_t)y * sent.linesize[2]);
+		for (size_t g = 0; g < pgroups; g++) {
+			const uint32_t x = (uint32_t)g;
+			cb[g] = component(x, y, 5);
+			luma[g * 2] = component(x, y, 6);
+			cr[g] = component(x, y, 7);
+			luma[g * 2 + 1] = component(x, y, 8);
+		}
+	}
+
+	const uint8_t *const planes[3] = {sent.plane[0], sent.plane[1], sent.plane[2]};
+	CHECK(ll_pgroups_pack_i210(wire, row_bytes * height, row_bytes, width, height, planes,
+				   sent.linesize),
+	      "pack");
+	CHECK(ll_i210_unpack_pgroups(&shown, wire, row_bytes * height, row_bytes), "unpack");
+	CHECK(memcmp(sent.storage, shown.storage, sent.storage_bytes) == 0,
+	      "what the output sent is not what the source shows at %ux%u", width, height);
+
+	ll_i210_free(&sent);
+	ll_i210_free(&shown);
+	free(wire);
+}
+
+/*
+ * A sample above 1023 must not run into the next one's bits.
+ *
+ * libobs's own I210 is 10-bit in the low bits, so this should never happen
+ * — but "should never happen" is how the neighbouring component ends up
+ * wrong, and masking costs nothing on a path that is already doing shifts.
+ */
+static void a_sample_above_ten_bits_cannot_corrupt_its_neighbour(void)
+{
+	uint16_t luma[2] = {0xFFFF, 0x0000};
+	uint16_t cb[1] = {0xFFFF};
+	uint16_t cr[1] = {0x0000};
+	uint8_t wire[5] = {0};
+	uint8_t expected[5] = {0};
+	pack_pgroup(expected, 0x3FF, 0x3FF, 0x000, 0x000);
+
+	const uint8_t *const planes[3] = {(uint8_t *)luma, (uint8_t *)cb, (uint8_t *)cr};
+	const uint32_t linesizes[3] = {4, 2, 2};
+	CHECK(ll_pgroups_pack_i210(wire, sizeof(wire), 5, 2, 1, planes, linesizes), "pack");
+	CHECK(memcmp(wire, expected, sizeof(wire)) == 0, "an out-of-range sample was not masked");
+}
+
+/* The packer's refusals — each one a write or a read past the end. */
+static void impossible_pack_input_is_refused(void)
+{
+	uint8_t luma[64 * 2 * 4] = {0};
+	uint8_t cb[32 * 2 * 4] = {0};
+	uint8_t cr[32 * 2 * 4] = {0};
+	uint8_t wire[32 * 5 * 4] = {0};
+	const uint8_t *const planes[3] = {luma, cb, cr};
+	const uint8_t *const no_luma[3] = {NULL, cb, cr};
+	const uint32_t linesizes[3] = {64 * 2, 32 * 2, 32 * 2};
+	const uint32_t thin[3] = {64 * 2 - 2, 32 * 2, 32 * 2};
+	const size_t row_bytes = 32 * 5;
+
+	CHECK(!ll_pgroups_pack_i210(NULL, sizeof(wire), row_bytes, 64, 4, planes, linesizes),
+	      "null destination");
+	CHECK(!ll_pgroups_pack_i210(wire, sizeof(wire), row_bytes, 64, 4, no_luma, linesizes),
+	      "a missing plane");
+	CHECK(!ll_pgroups_pack_i210(wire, sizeof(wire), row_bytes, 65, 4, planes, linesizes),
+	      "odd width has no 4:2:2 chroma pair");
+	CHECK(!ll_pgroups_pack_i210(wire, sizeof(wire), row_bytes - 1, 64, 4, planes, linesizes),
+	      "a wire row shorter than the geometry");
+	CHECK(!ll_pgroups_pack_i210(wire, sizeof(wire) - 1, row_bytes, 64, 4, planes, linesizes),
+	      "a wire frame shorter than the geometry");
+	CHECK(!ll_pgroups_pack_i210(wire, sizeof(wire), row_bytes, 64, 4, planes, thin),
+	      "a source row shorter than the geometry");
+	CHECK(ll_pgroups_pack_i210(wire, sizeof(wire), row_bytes, 64, 4, planes, linesizes),
+	      "an exact fit");
+}
+
 int main(void)
 {
 	round_trip_is_the_identity(64, 4);
@@ -182,6 +349,13 @@ int main(void)
 	a_new_image_is_black();
 	resize_is_idempotent();
 	impossible_input_is_refused();
+	the_packer_writes_what_the_rfc_says(64, 4);
+	the_packer_writes_what_the_rfc_says(1920, 8);
+	the_packer_writes_what_the_rfc_says(2, 1);
+	the_output_and_the_source_are_inverses(64, 4);
+	the_output_and_the_source_are_inverses(1920, 8);
+	a_sample_above_ten_bits_cannot_corrupt_its_neighbour();
+	impossible_pack_input_is_refused();
 
 	if (failures) {
 		printf("\n%d check(s) failed\n", failures);
