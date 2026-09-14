@@ -316,6 +316,40 @@ static const char *label_of(obs_data_t *settings, char *scratch, size_t len)
 	return scratch;
 }
 
+/*
+ * The speaker layout OBS expresses a channel count as, or zero for a count
+ * it cannot.
+ *
+ * Not a cast, which is what this was first written as and what would have
+ * shipped a real fault: `speaker_layout` is not a channel count. Its values
+ * run 1..6 and then **jump to 8**, because OBS has no seven-channel layout,
+ * so casting 7 would name no layout at all and libobs would read it as
+ * unknown — asking for a block of a size this output would then read past.
+ * The list of counts the panel offers is this function's domain and nothing
+ * else, so the two cannot drift.
+ */
+static enum speaker_layout speakers_for(long channels)
+{
+	switch (channels) {
+	case 1:
+		return SPEAKERS_MONO;
+	case 2:
+		return SPEAKERS_STEREO;
+	case 3:
+		return SPEAKERS_2POINT1;
+	case 4:
+		return SPEAKERS_4POINT0;
+	case 5:
+		return SPEAKERS_4POINT1;
+	case 6:
+		return SPEAKERS_5POINT1;
+	case 8:
+		return SPEAKERS_7POINT1;
+	default:
+		return SPEAKERS_UNKNOWN;
+	}
+}
+
 /* ------------------------------------------------------------------ */
 /* Colour                                                              */
 /* ------------------------------------------------------------------ */
@@ -485,11 +519,12 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 		config->audio_destination = audio;
 		/* Eight is where this stops: OBS's own speaker layouts go no
 		 * wider, and a channel count libobs cannot lay out is one this
-		 * output could never fill. Anything else falls back to stereo
-		 * rather than refusing — an out-of-range number in a settings
-		 * file should not stop a program feed. */
+		 * output could never fill. A count outside that set falls back
+		 * to stereo rather than refusing — a number somebody edited
+		 * into a settings file by hand should not stop a program
+		 * feed. */
 		long channels = obs_data_get_int(settings, S_AUDIO_CHANNELS);
-		if (channels < 1 || channels > 8)
+		if (speakers_for(channels) == SPEAKERS_UNKNOWN)
 			channels = 2;
 		config->audio_channels = (uint16_t)channels;
 	} else {
@@ -777,7 +812,7 @@ static bool output_start(void *data)
 		struct audio_convert_info audio = {
 			.samples_per_sec = ctx->info.audio_sample_rate,
 			.format = AUDIO_FORMAT_FLOAT,
-			.speakers = (enum speaker_layout)ctx->audio_channels,
+			.speakers = speakers_for(ctx->audio_channels),
 			.allow_clipping = false,
 		};
 		obs_output_set_audio_conversion(ctx->output, &audio);
@@ -1369,9 +1404,22 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_set_long_description(audio_destination,
 					  obs_module_text("Output.Audio.Destination.Hint"));
 
-	obs_property_t *channels =
-		obs_properties_add_int(props, S_AUDIO_CHANNELS,
-				       obs_module_text("Output.Audio.Channels"), 1, 8, 1);
+	/* A list rather than a range, because the counts OBS can lay out are
+	 * not a range: there is no seven-channel layout. Offering one would
+	 * be offering a setting that could not work. */
+	obs_property_t *channels = obs_properties_add_list(props, S_AUDIO_CHANNELS,
+							   obs_module_text("Output.Audio.Channels"),
+							   OBS_COMBO_TYPE_LIST,
+							   OBS_COMBO_FORMAT_INT);
+	static const struct {
+		const char *label;
+		long count;
+	} layouts[] = {
+		{"1 — mono", 1},   {"2 — stereo", 2},  {"3 — 2.1", 3}, {"4 — 4.0", 4},
+		{"5 — 4.1", 5},    {"6 — 5.1", 6},     {"8 — 7.1", 8},
+	};
+	for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++)
+		obs_property_list_add_int(channels, layouts[i].label, layouts[i].count);
 	obs_property_set_long_description(channels, obs_module_text("Output.Audio.Channels.Hint"));
 
 	char summary[1024];
