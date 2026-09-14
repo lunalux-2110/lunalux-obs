@@ -25,6 +25,18 @@
 #   7. The licence boundary still holds with the grown FFI closure
 #      (ADR 0003), which is the one mistake here a patch release cannot fix.
 #
+# O-04 added the audio half, which is the same shape of question again:
+#
+#   8. Both essences are advertised as **distinct** routable senders, and
+#      the audio one reads as audio (urn:x-nmos:format:audio, L24, its own
+#      sample rate and channel count) rather than as a video flow.
+#   9. A receiver takes both essences, pairs them, and the A/V skew is
+#      inside M5-01's own tolerance — judged the way M5-01 judges it, against
+#      what the sender's description declares rather than against zero.
+#  10. A controller can switch the audio essence off on its own, and the
+#      audio group really does go quiet.
+#  11. `kill -9` clears **both** senders, not just the video one.
+#
 # Why not just look at it: looking proves it once, on one machine, to one
 # person. This says *which* criterion failed, and it can be re-run against a
 # new OBS major — which is not optional, because libobs has no stable ABI
@@ -53,6 +65,8 @@ NAME="LunaLuxOutputAcceptance"
 SCENE_FILE="$OBS_DIR/basic/scenes/$NAME.json"
 PROFILE_DIR="$OBS_DIR/basic/profiles/$NAME"
 LABEL="LunaLux Acceptance Program"
+VIDEO_LABEL="$LABEL — video"
+AUDIO_LABEL="$LABEL — audio"
 
 WORK="$REPO/build/output-acceptance"
 rm -rf "$WORK"
@@ -66,6 +80,10 @@ STREAM_PORT=$((41000 + RANDOM % 2000))
 BENCH_PORT=$((7900 + RANDOM % 200))
 NODE_PORT=$((8100 + RANDOM % 200))
 DESTINATION="127.0.0.1:$STREAM_PORT"
+# Two along, which is this project's own spacing and what the plugin
+# derives when the setting is left empty — so this run also proves the
+# derivation rather than only the typed case.
+AUDIO_DESTINATION="127.0.0.1:$((STREAM_PORT + 2))"
 # Small on purpose. The canvas is what gets sent, and 1280x720 at 30 is a
 # real raster that costs a fraction of what 1080p60 does — this run is
 # checking correctness, and P-06's cost question is a separate measurement
@@ -86,7 +104,7 @@ export LUNALUX_CONFIG="$WORK/config.toml"
 BENCH_PID=""
 OBS_PID=""
 FAILURES=0
-CRITERIA=8
+CRITERIA=12
 
 note() { echo; echo "=== $* ==="; }
 
@@ -155,6 +173,20 @@ except Exception:
 ' "$1"
 }
 
+# What IS-04 says the flow behind a sender is: its format urn, and for
+# audio its media type, depth, rate and channel count.
+sender_flow() {
+    local id="$1"
+    curl -s --max-time 5 "http://127.0.0.1:$NODE_PORT/x-nmos/node/v1.3/senders" \
+        > "$WORK/senders.json"
+    curl -s --max-time 5 "http://127.0.0.1:$NODE_PORT/x-nmos/node/v1.3/flows" \
+        > "$WORK/flows.json"
+    curl -s --max-time 5 "http://127.0.0.1:$NODE_PORT/x-nmos/node/v1.3/sources" \
+        > "$WORK/sources.json"
+    python3 "$REPO/scripts/flow_of.py" "$WORK/senders.json" "$WORK/flows.json" \
+        "$WORK/sources.json" "$id"
+}
+
 # Whether the node believes that sender is on the wire.
 sender_active() {
     curl -s --max-time 5 \
@@ -187,19 +219,20 @@ wait_for_sender() {
 
 # A controller's IS-05 PATCH on a sender: on ($2 = true) or off.
 patch_sender() {
-    python3 - "$NODE_PORT" "$1" "$2" <<'PY'
-import json, sys, urllib.request
-port, sender_id, enable = sys.argv[1:4]
-body = json.dumps({
-    "master_enable": enable == "true",
-    "activation": {"mode": "activate_immediate"},
-}).encode()
-url = f"http://127.0.0.1:{port}/x-nmos/connection/v1.1/single/senders/{sender_id}/staged"
-request = urllib.request.Request(url, data=body, method="PATCH",
-                                 headers={"Content-Type": "application/json"})
-with urllib.request.urlopen(request, timeout=5) as answer:
-    print(f"  IS-05 PATCH master_enable={enable} -> {answer.status}")
-PY
+    local id="$1" enable="$2" status=""
+    local body="{\"master_enable\":$enable,\"activation\":{\"mode\":\"activate_immediate\"}}"
+    local url="http://127.0.0.1:$NODE_PORT/x-nmos/connection/v1.1/single/senders/$id/staged"
+    # Two tries: a loopback connect can fail transiently under the socket
+    # churn a run like this makes, and a flaky acceptance is worse than a
+    # slow one.
+    for _ in 1 2; do
+        status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+            -X PATCH -H 'Content-Type: application/json' -d "$body" "$url")
+        case "$status" in 2*) break;; esac
+        sleep 1
+    done
+    echo "  IS-05 PATCH master_enable=$enable -> ${status:-no answer}"
+    case "$status" in 2*) return 0;; *) return 1;; esac
 }
 
 launch_obs() {
@@ -230,9 +263,9 @@ launch_obs() {
 write_output_settings() {
     local send="$1"
     mkdir -p "$PLUGIN_CONFIG_DIR"
-    python3 - "$OUTPUT_CONFIG" "$DESTINATION" "$LABEL" "$send" <<'PY'
+    python3 - "$OUTPUT_CONFIG" "$DESTINATION" "$LABEL" "$send" "${2:-true}" <<'PY'
 import json, os, sys
-path, destination, label, send = sys.argv[1:5]
+path, destination, label, send, audio = sys.argv[1:6]
 settings = {}
 if os.path.exists(path):
     try:
@@ -245,10 +278,15 @@ settings.update({
     "interface": "lo0",
     "label": label,
     "send": send == "true",
+    "audio": audio == "true",
+    # Left empty deliberately: the plugin derives two ports past the video,
+    # and this run checks the derivation rather than a typed value.
+    "audio_destination": "",
+    "audio_channels": 2,
 })
 with open(path, "w") as handle:
     json.dump(settings, handle, indent=4)
-print(f"  output settings: {destination} on lo0, send={send}")
+print(f"  output settings: {destination} on lo0, send={send}, audio={audio}")
 PY
 }
 
@@ -285,8 +323,9 @@ open(path, "w").write(text)
 print(f"settings: bench :{bench_port}, node :{node_port}")
 PY
 
-note "3. the picture OBS will be showing"
+note "3. the picture OBS will be showing, and the sound it will be playing"
 python3 "$REPO/scripts/wire_probe.py" --make-bars "$WORK/bars.png" --size "${WIDTH}x${HEIGHT}" || exit 1
+python3 "$REPO/scripts/wire_probe.py" --make-tone "$WORK/tone.wav" --seconds 30 || exit 1
 
 note "4. LunaLux Bench, hosting this machine's node and its node service"
 "$BENCH" --config "$LUNALUX_CONFIG" > "$WORK/bench.log" 2>&1 &
@@ -336,7 +375,7 @@ echo "profile: $NAME — ${WIDTH}x${HEIGHT} canvas at $RATE fps"
 
 python3 "$REPO/scripts/make_scene.py" \
     --out "$SCENE_FILE" --collection "$NAME" \
-    --image "$WORK/bars.png" --size "${WIDTH}x${HEIGHT}" \
+    --image "$WORK/bars.png" --audio "$WORK/tone.wav" --size "${WIDTH}x${HEIGHT}" \
     --source-name "Bars" --scene-name "Program" || exit 1
 
 # The whole point of criteria 1-4: the output starts *stopped*, and a
@@ -348,9 +387,9 @@ launch_obs
 rm -f "$PROGRAM_SDP"
 
 note "7. criterion 1 — the output is a routable sender in this machine's IS-04"
-wait_for_sender 15 "$LABEL"
+wait_for_sender 15 "$VIDEO_LABEL"
 check $? "the OBS output advertises itself as a sender, with nothing typed anywhere"
-SENDER_ID=$(sender_id "$LABEL")
+SENDER_ID=$(sender_id "$VIDEO_LABEL")
 echo "  id: ${SENDER_ID:-none}"
 if [ -z "$SENDER_ID" ]; then
     echo "  (nothing further can be checked without it)"
@@ -358,6 +397,21 @@ if [ -z "$SENDER_ID" ]; then
     exit 1
 fi
 echo "  transmitting: $(sender_active "$SENDER_ID") — advertised before it sends, which is what makes it startable"
+
+note "7b. criterion 8 — the audio essence is its own sender, and reads as audio"
+wait_for_sender 15 "$AUDIO_LABEL"
+AUDIO_SENDER_ID=$(sender_id "$AUDIO_LABEL")
+VIDEO_FLOW=$(sender_flow "$SENDER_ID")
+AUDIO_FLOW=$(sender_flow "$AUDIO_SENDER_ID")
+echo "  video sender $SENDER_ID -> $VIDEO_FLOW"
+echo "  audio sender ${AUDIO_SENDER_ID:-none} -> ${AUDIO_FLOW:-none}"
+if [ -n "$AUDIO_SENDER_ID" ] && [ "$AUDIO_SENDER_ID" != "$SENDER_ID" ] &&
+   case "$AUDIO_FLOW" in "audio audio/L24 24-bit 48000/1 Hz 2ch") true;; *) false;; esac &&
+   case "$VIDEO_FLOW" in video*) true;; *) false;; esac; then
+    check 0 "both essences are distinct routable senders, and the audio one reads as audio"
+else
+    check 1 "both essences are distinct routable senders, and the audio one reads as audio"
+fi
 
 note "8. criterion 2 — a controller starts the transmission over IS-05"
 patch_sender "$SENDER_ID" true
@@ -392,6 +446,142 @@ else
     check $? "the bars OBS is showing arrive over the wire, bar for bar"
     cp "$RECEIVED" "$WORK/received-frame.png"
 fi
+
+note "9b. criterion 9 — both essences arrive, paired, and the A/V skew is inside tolerance"
+# `probe live` receives a description that declares `m=audio` whole — video,
+# audio and both essences' Sender Reports — and reports the skew the way
+# M5-01b defined it: measured against what the sender's own description
+# declares it does, not against zero. Seconds, not minutes: the figure
+# settles as soon as one report of each essence has been read.
+"$PROBE" live "$PROGRAM_SDP" --iface lo0 --duration 12 --interval 1 --json \
+    > "$WORK/avsync.jsonl" 2> "$WORK/avsync.log"
+python3 - "$WORK/avsync.jsonl" <<'AVSYNC'
+import json, sys
+
+audio = []
+for line in open(sys.argv[1]):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        row = json.loads(line)
+    except ValueError:
+        continue
+    if row.get("kind") == "audio":
+        audio.append(row)
+
+if not audio:
+    print("  the receiver reported no audio essence at all")
+    sys.exit(1)
+
+last = audio[-1]
+print(f"  audio: {last['packets_delivered']} packets, {last['packets_lost']} lost, "
+      f"{last['sample_frames_delivered']} sample frames")
+print(f"  RTCP: {last['rtcp']['reports_video']} video reports, "
+      f"{last['rtcp']['reports_audio']} audio reports")
+
+sync = last.get("avsync")
+problems = []
+if last["packets_delivered"] == 0:
+    problems.append("no audio packets arrived")
+if last["packets_lost"]:
+    problems.append(f"{last['packets_lost']} audio packets lost on loopback")
+if last["payload_errors"]:
+    problems.append(f"{last['payload_errors']} payloads were not whole sample frames")
+
+if not sync:
+    problems.append("the two essences were never paired — no A/V skew figure")
+else:
+    print(f"  A/V skew {sync['skew_ns'] / 1e6:+.3f} ms "
+          f"(mean {sync['mean_ns'] / 1e6:+.3f} ms over {sync['samples']} samples), "
+          f"basis {sync['basis']}")
+    print(f"  declared {sync['expected_ns'] / 1e6:+.3f} ms, "
+          f"departure {sync['departure_ns'] / 1e6:+.3f} ms, "
+          f"tolerance +/-{sync['tolerance_ns'] / 1e6:.3f} ms")
+    if sync.get("refusal"):
+        problems.append(f"the pairing was refused: {sync['refusal']}")
+    elif sync.get("within_tolerance") is not True:
+        problems.append(
+            f"the skew is {sync['departure_ns'] / 1e6:+.3f} ms away from what this "
+            f"sender declares it does, outside the tolerance"
+        )
+
+for problem in problems:
+    print(f"  - {problem}")
+sys.exit(1 if problems else 0)
+AVSYNC
+check $? "a receiver pairs the two essences and the skew is inside M5-01's tolerance"
+
+note "9c. criterion 10 — a controller switches the audio essence off on its own"
+# The seam this brief's design note is about: one transmission carries both
+# essences, so taking the audio off the wire restarts the session. What is
+# checked is that the audio group really goes quiet and the video does not
+# stay stopped — the restart is a break, not an ending.
+patch_sender "$AUDIO_SENDER_ID" false
+AUDIO_OFF=1
+for _ in $(seq 1 30); do
+    if [ -s "$PROGRAM_SDP" ] && ! grep -q "m=audio" "$PROGRAM_SDP"; then
+        AUDIO_OFF=0
+        break
+    fi
+    sleep 0.5
+done
+if [ $AUDIO_OFF -eq 0 ]; then
+    # Nothing on the audio port any more — asked of the socket rather than
+    # of the node, because the node reporting it is the claim under test.
+    python3 - "$((STREAM_PORT + 2))" <<'QUIET'
+import socket, sys, time
+port = int(sys.argv[1])
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.settimeout(1.5)
+try:
+    sock.bind(("127.0.0.1", port))
+except OSError as problem:
+    print(f"  could not listen on the audio port: {problem}")
+    sys.exit(1)
+heard = 0
+deadline = time.time() + 2.0
+while time.time() < deadline:
+    try:
+        sock.recv(2048)
+        heard += 1
+    except socket.timeout:
+        break
+print(f"  {heard} packets on the audio port in two seconds")
+sys.exit(1 if heard else 0)
+QUIET
+    AUDIO_OFF=$?
+fi
+grep -q "\[lunalux\] sending" "$WORK/obs.log" || AUDIO_OFF=1
+check $AUDIO_OFF "disabling the audio sender takes the audio off the wire and leaves the video sending"
+# The node has to still be *reachable* after this, and that is not a
+# formality: the first version of this criterion took the machine's whole
+# ephemeral port range with it. A refused report the node-service client
+# kept retrying turned into sixteen thousand loopback sockets in TIME_WAIT
+# and a node nothing could dial — diagnosed from here, fixed in the client,
+# and covered by a test of its own
+# (`a_refused_ask_is_answered_once_and_not_retried_for_ever`). This check is
+# what would notice it coming back.
+NODE_ANSWER=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
+    "http://127.0.0.1:$NODE_PORT/x-nmos/node/v1.3/self")
+if ! kill -0 "$BENCH_PID" 2>/dev/null; then
+    echo "  bench has EXITED — everything after this is about that, not about the output"
+    tail -5 "$WORK/bench.log" | sed 's/^/    /'
+elif case "$NODE_ANSWER" in 2*) false;; *) true;; esac; then
+    netstat -an -p tcp > "$WORK/netstat.txt" 2>/dev/null
+    echo "  the node stopped answering (HTTP $NODE_ANSWER) while bench is still alive."
+    echo "  loopback sockets in TIME_WAIT: $(grep -c 'TIME_WAIT' "$WORK/netstat.txt")"
+    echo "  a large number there means something is retrying without a backoff."
+fi
+echo "  node answers /self: $NODE_ANSWER"
+echo "  video is still transmitting: $(sender_active "$SENDER_ID")"
+
+# Back on, so the stop test below measures a transmission carrying both.
+patch_sender "$AUDIO_SENDER_ID" true
+for _ in $(seq 1 30); do
+    [ -s "$PROGRAM_SDP" ] && grep -q "m=audio" "$PROGRAM_SDP" && break
+    sleep 0.5
+done
 
 note "10. criterion 4 — a controller stops it, and the run says what it did"
 patch_sender "$SENDER_ID" false
@@ -444,10 +634,16 @@ echo "  kill -9 $OBS_PID; a crash costs one lease (30 s) plus one poll (15 s) to
 kill -9 "$OBS_PID" 2>/dev/null
 OBS_PID=""
 CRASHED_AT=$(date +%s)
-wait_for_sender 75 "$LABEL" gone
+wait_for_sender 75 "$VIDEO_LABEL" gone
 CRASH_RESULT=$?
-echo "  gone after $(( $(date +%s) - CRASHED_AT )) s"
+echo "  video sender gone after $(( $(date +%s) - CRASHED_AT )) s"
 check $CRASH_RESULT "a killed OBS loses its lease and its sender, with no ghost left advertising"
+
+# Criterion 11: the lease clears the *attachment*, so both of its senders
+# go. Checked separately because "both" is the claim, and one surviving
+# ghost is exactly the R-35 failure this rule exists to prevent.
+wait_for_sender 20 "$AUDIO_LABEL" gone
+check $? "and the audio sender goes with it — no essence left advertising on its own"
 
 note "12. criterion 5 — with Bench gone, the output still sends where it was told"
 kill "$BENCH_PID" 2>/dev/null

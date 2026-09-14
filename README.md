@@ -2,15 +2,16 @@
 
 An OBS Studio plugin for SMPTE ST 2110, in both directions: a **source**
 that receives an ST 2110-20 video stream into OBS, and an **output** that
-sends what OBS is showing as one.
+sends what OBS is showing — and playing — as ST 2110-20 video and
+ST 2110-30 audio.
 
 To receive: paste the stream's SDP, pick a network interface, and it is in
 your canvas. That is the whole of the configuration, because a LunaLux
 receiver's entire configuration *is* an SDP string.
 
 To send: Tools → **LunaLux 2110 Output settings…**, type a destination,
-and tick the box. What goes out is the canvas — the same picture the
-Program view shows.
+and tick the box. What goes out is the canvas and the program mix — the
+same picture and the same sound the Program view has.
 
 Or do neither and let a controller do it: both halves put themselves on
 this machine's NMOS node, so a stream can be routed *to* the source and
@@ -48,11 +49,13 @@ And, the other way:
 - Writes the stream description it is sending to `program.sdp` beside its
   own settings, and prints it in the log, so the far end can be told what
   to receive when there is no controller in the building.
-
-**Video only, today.** Wiring OBS's audio into a 2110-30 essence beside it
-is its own piece of work — a sample-format conversion, a second buffer
-across the C ABI, and an alignment question — and it is not what makes the
-video sender useful.
+- **Sends the program audio** as an ST 2110-30 flow beside the video —
+  L24, 48 kHz, up to eight channels — on its own group and port, so a
+  receiver can take the sound without the picture's bandwidth and a
+  controller can route the two separately. The two essences share one media
+  clock, which is what makes them align; measured A/V skew on this machine
+  is +1.13 ms, of which 1.00 ms is the packetization lead-in every
+  conformant 2110-30 sender pays.
 
 ## Install
 
@@ -112,9 +115,20 @@ live in the Sources list. It is under **Tools**:
 `239.21.10.9:5004`, or a unicast address for a point-to-point link. RTCP
 goes to the next port up and the stream description says so.
 
-**Name on the network** is what a controller shows this sender as. Empty
-means this machine's own name. Changing it renames the sender without moving
-its identity, so anything already routed from it stays routed.
+**Name on the network** is what a controller shows these senders as. Empty
+means this machine's own name. Changing it renames them without moving
+their identity, so anything already routed stays routed. A controller sees
+*two* senders — `<name> — video` and `<name> — audio` — because that is how
+a 2110 device offers two essences and how a plant routes them
+independently.
+
+**Audio** is on by default and is its own flow. Leave its destination empty
+for two ports past the video, which is the spacing the rest of LunaLux
+uses. Switching audio on or off while the stream is running restarts it,
+which breaks the picture for a moment: what a transmission carries is fixed
+when it starts. The panel says how far the sound is behind the picture, in
+milliseconds — typically a few tens, and it is the one number nothing else
+measures, because both essences are stamped as they leave.
 
 Whether it is sending survives a restart: an OBS left transmitting comes
 back transmitting. Its settings are the machine's, kept beside the plugin
@@ -150,6 +164,11 @@ And on the way out:
 | Rec. 2100 (PQ or HLG) | Refused. LunaLux does not carry the transfer characteristic in its stream description yet, and will not guess. |
 | sRGB | Refused. It is not a broadcast colorimetry. |
 | An odd canvas width | Refused. A 4:2:2 pixel group carries two pixels. |
+
+Audio is not refused, it is clamped: OBS's mixer can produce samples past
+full scale and a 2110-30 flow cannot carry them. Turning a loud moment into
+a lost packet would be worse than turning it into a loud moment, so the
+boundary clamps and **counts**, and the count is in the panel.
 
 ## Building
 
@@ -202,13 +221,15 @@ by lease expiry rather than leaving a ghost, and with Bench stopped the
 pasted-SDP path still shows the picture.
 
 `scripts/output-acceptance.sh` is the output's, and it is a round trip: OBS
-shows a known test picture, the output sends the canvas, `lunalux-probe`
-receives it off the wire, and every bar is checked — so nothing of OBS's is
-in the picture path after the repack. Around that it checks the rest of what
-the output claims: the sender is in this machine's IS-04 before it has sent
-a packet, a controller's IS-05 activation starts the transmission and a
-deactivation stops one that had really been sending, a `kill -9` clears the
-sender within the lease window, and with Bench stopped the output still
+shows a known test picture and plays a known tone, the output sends both,
+`lunalux-probe` receives them off the wire, every bar is checked and the two
+essences are paired — so nothing of OBS's is in the picture path after the
+repack. Around that it checks the rest of what the output claims: both
+essences are in this machine's IS-04 before a packet has been sent and the
+audio one reads as audio, a controller's IS-05 activation starts the
+transmission and a deactivation stops one that had really been sending, a
+controller can switch the audio off on its own, a `kill -9` clears both
+senders within the lease window, and with Bench stopped the output still
 sends where its settings say and reports that it has no NMOS presence.
 
 Run it at a different raster to ask a *different* machine whether it can

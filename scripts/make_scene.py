@@ -59,6 +59,36 @@ def source(name, kind, settings, extra=None):
     return entry
 
 
+def item(name, uuid, ident, width, height):
+    """One scene item, at the origin and unscaled."""
+    return {
+        "name": name,
+        "source_uuid": uuid,
+        "visible": True,
+        "locked": False,
+        "rot": 0.0,
+        "scale_ref": {"x": float(width), "y": float(height)},
+        "pos": {"x": 0.0, "y": 0.0},
+        "scale": {"x": 1.0, "y": 1.0},
+        "align": 5,
+        "bounds_type": 0,
+        "bounds_align": 0,
+        "bounds": {"x": 0.0, "y": 0.0},
+        "crop_left": 0,
+        "crop_top": 0,
+        "crop_right": 0,
+        "crop_bottom": 0,
+        "id": ident,
+        "group_item_backup": False,
+        "scale_filter": "disable",
+        "blend_method": "default",
+        "blend_type": "normal",
+        "show_transition": {"duration": 0},
+        "hide_transition": {"duration": 0},
+        "private_settings": {},
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True)
@@ -68,6 +98,11 @@ def main():
         "--image",
         help="show this image file instead of a LunaLux source — the picture the "
         "OBS output is asked to send",
+    )
+    parser.add_argument(
+        "--audio",
+        help="also add a looping media source playing this file, so the scene has "
+        "sound for the OBS output to send",
     )
     parser.add_argument("--interface", default="")
     parser.add_argument("--size", default="1280x720")
@@ -90,47 +125,41 @@ def main():
             SOURCE_ID,
             {"sdp": sdp, "interface": args.interface},
         )
+    sources = [lunalux]
+    items = [item(args.source_name, lunalux["uuid"], 1, width, height)]
+
+    if args.audio:
+        # `ffmpeg_source` is OBS's media source. Looping, so a run longer
+        # than the file still has sound, and `close_when_inactive` off so it
+        # keeps playing rather than stopping between scene activations.
+        tone = source(
+            "Tone",
+            "ffmpeg_source",
+            {
+                "local_file": args.audio,
+                "looping": True,
+                "close_when_inactive": False,
+                "restart_on_activate": False,
+                "is_local_file": True,
+            },
+        )
+        sources.append(tone)
+        items.append(item("Tone", tone["uuid"], 2, width, height))
+
     scene = source(
         args.scene_name,
         "scene",
         {
-            "id_counter": 1,
+            "id_counter": len(items) + 1,
             "custom_size": False,
-            "items": [
-                {
-                    "name": args.source_name,
-                    "source_uuid": lunalux["uuid"],
-                    "visible": True,
-                    "locked": False,
-                    "rot": 0.0,
-                    "scale_ref": {"x": float(width), "y": float(height)},
-                    "pos": {"x": 0.0, "y": 0.0},
-                    "scale": {"x": 1.0, "y": 1.0},
-                    "align": 5,
-                    "bounds_type": 0,
-                    "bounds_align": 0,
-                    "bounds": {"x": 0.0, "y": 0.0},
-                    "crop_left": 0,
-                    "crop_top": 0,
-                    "crop_right": 0,
-                    "crop_bottom": 0,
-                    "id": 1,
-                    "group_item_backup": False,
-                    "scale_filter": "disable",
-                    "blend_method": "default",
-                    "blend_type": "normal",
-                    "show_transition": {"duration": 0},
-                    "hide_transition": {"duration": 0},
-                    "private_settings": {},
-                }
-            ],
+            "items": items,
         },
         {"hotkeys": {"OBSBasic.SelectScene": []}},
     )
 
     collection = {
         "name": args.collection,
-        "sources": [lunalux, scene],
+        "sources": sources + [scene],
         "groups": [],
         "scene_order": [{"name": args.scene_name}],
         "current_scene": args.scene_name,
