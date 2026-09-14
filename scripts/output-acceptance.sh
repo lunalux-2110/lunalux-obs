@@ -68,11 +68,18 @@ NODE_PORT=$((8100 + RANDOM % 200))
 DESTINATION="127.0.0.1:$STREAM_PORT"
 # Small on purpose. The canvas is what gets sent, and 1280x720 at 30 is a
 # real raster that costs a fraction of what 1080p60 does — this run is
-# checking correctness, and P-06's cost question is measured separately and
-# deliberately (see the brief's performance note).
-WIDTH=1280
-HEIGHT=720
-RATE=30
+# checking correctness, and P-06's cost question is a separate measurement
+# with a separate honesty (see the brief's performance note).
+#
+# Overridable, because the same run at 1920x1080 at 60 is exactly how you
+# ask a *different* machine whether it can hold the pacing:
+#
+#   WIDTH=1920 HEIGHT=1080 RATE=60 scripts/output-acceptance.sh
+#
+# The `late` and `blocked` counters in section 10's summary are the answer.
+WIDTH="${WIDTH:-1280}"
+HEIGHT="${HEIGHT:-720}"
+RATE="${RATE:-30}"
 
 export LUNALUX_CONFIG="$WORK/config.toml"
 

@@ -10,8 +10,9 @@ The LunaLux engine, taken under MIT
 
 This plugin statically links `lunalux-ffi` from the lunalux-engine
 repository, and through it st2110-core, lunalux-sdp, lunalux-net,
-lunalux-timebase, lunalux-stream and their dependency closure. Those crates
-are offered under "MIT OR Apache-2.0".
+lunalux-timebase, lunalux-stream, lunalux-config, lunalux-node-service and
+their dependency closure. Those crates are offered under
+"MIT OR Apache-2.0".
 
 **This plugin takes them under the MIT License.** That choice is not
 cosmetic: the FSF does not consider Apache-2.0 compatible with GPL version 2
@@ -21,13 +22,20 @@ is compatible with every GPL version. The Apache-2.0 arm is NOT used.
 
 `lunalux-ffi` is the only entry point — the plugin has no other door into
 the engine — so its normal-dependency closure is the whole of what is
-linked. As of 2026-09-13 that closure is seven third-party crates, every one
-of them offering an MIT arm and none of them copyleft:
+linked. The closure has grown since O-02 (the node service client, and with
+it a JSON parser); as re-checked on 2026-09-13 with the output's sender ABI
+in it, it is thirteen third-party crates, every one of them offering an MIT
+arm and none of them copyleft:
 
     libc 0.2.189             MIT OR Apache-2.0
     socket2 0.6.5            MIT OR Apache-2.0
     thiserror 2.0.20         MIT OR Apache-2.0
     thiserror-impl 2.0.20    MIT OR Apache-2.0
+    serde_core 1.0.229       MIT OR Apache-2.0
+    serde_json 1.0.151       MIT OR Apache-2.0
+    itoa 1.0.18              MIT OR Apache-2.0
+    memchr 2.8.3             Unlicense OR MIT
+    zmij 1.0.23              MIT
     proc-macro2 1.0.107      MIT OR Apache-2.0
     quote 1.0.47             MIT OR Apache-2.0
     syn 3.0.3                MIT OR Apache-2.0

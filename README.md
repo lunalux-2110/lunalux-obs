@@ -1,15 +1,21 @@
 # LunaLux OBS
 
-An OBS Studio plugin for SMPTE ST 2110 — a **source** that receives an
-ST 2110-20 video stream into OBS.
+An OBS Studio plugin for SMPTE ST 2110, in both directions: a **source**
+that receives an ST 2110-20 video stream into OBS, and an **output** that
+sends what OBS is showing as one.
 
-Paste the stream's SDP, pick a network interface, and it is in your canvas.
-That is the whole of the configuration, because a LunaLux receiver's entire
-configuration *is* an SDP string.
+To receive: paste the stream's SDP, pick a network interface, and it is in
+your canvas. That is the whole of the configuration, because a LunaLux
+receiver's entire configuration *is* an SDP string.
 
-Or route a stream to it from an NMOS controller and paste nothing at all:
-the source puts itself on this machine's NMOS node, under the name it has
-in OBS.
+To send: Tools → **LunaLux 2110 Output settings…**, type a destination,
+and tick the box. What goes out is the canvas — the same picture the
+Program view shows.
+
+Or do neither and let a controller do it: both halves put themselves on
+this machine's NMOS node, so a stream can be routed *to* the source and
+the output can be started *from* a controller, with nobody typing an
+address.
 
 **arm64 macOS today.** See [Portability](#portability).
 
@@ -28,8 +34,25 @@ in OBS.
   find it by its OBS name and route a stream to it (IS-05) with nobody
   typing an address.
 
-It does **not** send. An OBS → 2110 output is a later piece of work, and it
-needs ST 2110-30 audio to be more than half a product.
+And, the other way:
+
+- **Sends the canvas** as one ST 2110-20 flow — 4:2:2 10-bit, progressive —
+  at the resolution and frame rate set in Settings → Video. What is sent is
+  the program: switching scenes changes the pictures, not the stream.
+- Declares what the pixels actually are. OBS compositing in Rec. 709 or
+  Rec. 601 is sent as that; Rec. 2100 and sRGB are refused by name, with
+  what to change, rather than labelled as something they are not.
+- Advertises itself as a **sender** on this machine's NMOS node *before* it
+  sends anything, so a controller can see it in a routing grid and enable
+  it — and enabling it is what starts the transmission.
+- Writes the stream description it is sending to `program.sdp` beside its
+  own settings, and prints it in the log, so the far end can be told what
+  to receive when there is no controller in the building.
+
+**Video only, today.** Wiring OBS's audio into a 2110-30 essence beside it
+is its own piece of work — a sample-format conversion, a second buffer
+across the C ABI, and an alignment question — and it is not what makes the
+video sender useful.
 
 ## Install
 
@@ -75,6 +98,39 @@ log (Help → Log Files) carries the same plus a line per session when the
 source closes — frames shown, frames collapsed, packets lost. That line is
 what a support question gets answered from.
 
+### Sending
+
+The output is one sender for the machine, not one per scene, so it does not
+live in the Sources list. It is under **Tools**:
+
+| Tools → | |
+|---|---|
+| LunaLux 2110 Output settings… | destination, interface, the name it is advertised by, and whether it is sending |
+| Start / Stop the LunaLux 2110 Output | the same switch, one click |
+
+**Destination** is an address and a port — a multicast group like
+`239.21.10.9:5004`, or a unicast address for a point-to-point link. RTCP
+goes to the next port up and the stream description says so.
+
+**Name on the network** is what a controller shows this sender as. Empty
+means this machine's own name. Changing it renames the sender without moving
+its identity, so anything already routed from it stays routed.
+
+Whether it is sending survives a restart: an OBS left transmitting comes
+back transmitting. Its settings are the machine's, kept beside the plugin
+rather than in a scene collection, so switching scene collections changes
+nothing about where the stream goes.
+
+An NMOS controller can start and stop it too. A transmission **you** started
+is yours — a controller will not stop it — and one a controller started is
+one it may stop again. That rule is deliberate: the manual path is
+first-class here, not a fallback.
+
+The panel and the log both say what is going out and what it cost: frames
+submitted and sent, frames dropped for want of a buffer, packets late, and
+packets the kernel had no room for. Late packets are the number that matters
+— see [the two costs](#the-two-costs-worth-knowing-about).
+
 ### What it will refuse, and why
 
 Better a sentence than a wrong picture:
@@ -85,6 +141,15 @@ Better a sentence than a wrong picture:
 | BT.2020 | Refused. OBS has no SDR BT.2020 colorspace for an async source. |
 | BT.2100 (HDR) | Refused. OBS needs to know PQ from HLG, and LunaLux does not carry the SDP's transfer characteristic yet. |
 | No colorimetry at all | Accepted as BT.709 — what every HD 2110 device on a normal plant emits — and the panel and the log both say so. |
+
+And on the way out:
+
+| OBS is compositing in | What happens |
+|---|---|
+| Rec. 709 or Rec. 601 | Sent, and declared as what it is. |
+| Rec. 2100 (PQ or HLG) | Refused. LunaLux does not carry the transfer characteristic in its stream description yet, and will not guess. |
+| sRGB | Refused. It is not a broadcast colorimetry. |
+| An odd canvas width | Refused. A 4:2:2 pixel group carries two pixels. |
 
 ## Building
 
@@ -110,6 +175,7 @@ path entirely, which is where it belongs.
 | `scripts/uninstall-dev.sh` | remove that install |
 | `scripts/acceptance.sh` | the end-to-end check — see below |
 | `scripts/nmos-acceptance.sh` | the same, for the NMOS half — see below |
+| `scripts/output-acceptance.sh` | the same again, for the output — see below |
 | `scripts/license-check.sh` | the MIT-arm audit in [NOTICE](NOTICE) |
 | `scripts/package.sh` | build the `.pkg` |
 
@@ -135,10 +201,27 @@ off the node and relaunching brings the same one back, a `kill -9` loses it
 by lease expiry rather than leaving a ghost, and with Bench stopped the
 pasted-SDP path still shows the picture.
 
-Both scripts back up and restore the OBS settings they touch, and their
+`scripts/output-acceptance.sh` is the output's, and it is a round trip: OBS
+shows a known test picture, the output sends the canvas, `lunalux-probe`
+receives it off the wire, and every bar is checked — so nothing of OBS's is
+in the picture path after the repack. Around that it checks the rest of what
+the output claims: the sender is in this machine's IS-04 before it has sent
+a packet, a controller's IS-05 activation starts the transmission and a
+deactivation stops one that had really been sending, a `kill -9` clears the
+sender within the lease window, and with Bench stopped the output still
+sends where its settings say and reports that it has no NMOS presence.
+
+Run it at a different raster to ask a *different* machine whether it can
+hold the pacing — the `late` and `blocked` counters are the answer:
+
+```sh
+WIDTH=1920 HEIGHT=1080 RATE=60 scripts/output-acceptance.sh
+```
+
+All three scripts back up and restore the OBS settings they touch, and their
 scene collections and profiles are new files with names nothing else uses.
-The NMOS one writes LunaLux settings of its own too, so it never reads or
-changes yours.
+The NMOS and output ones write LunaLux settings of their own too, so they
+never read or change yours.
 
 Looking at the canvas proves it once, to one person. This says *which bar*
 was wrong, and it is the thing to run against a new OBS major — which is not
@@ -150,6 +233,16 @@ optional; see below.
 major versions, and a plugin is built against a particular libobs and
 checked at load. This is permanent, not a phase — it is a CI job rather
 than a redesign, but it does not go away.
+
+**Sending costs a core.** Measured on the dev Mac (M4), a 1080p60 canvas
+out of OBS: the OBS process goes from ~5% of one core idle to ~86% while
+sending, and holds it — 1808 frames, 7.8 M packets, **0 late**, none refused
+by the kernel, over a 30 s run. Almost all of that is the engine's own
+sender, which P-01 and P-06 measured at 65–75% of a core for the same
+stream; this plugin's repack is 0.34 ms/frame at 1080p, about 2% of a core
+at 60 Hz. A fanless Mac will hold a stream like this for a while and then
+thermal-limit — that is P-06's finding about the machine, not about this
+plugin, and the `late` counter in the panel is where it shows.
 
 **Portability.** arm64 macOS today. The receive path is the most
 Darwin-specific code in LunaLux — a `/dev/bpf` link-layer tap, and
