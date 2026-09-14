@@ -15,7 +15,8 @@
 function(lunalux_fetch_libobs OBS_VERSION OUT_INCLUDE_DIR)
     set(_root "${CMAKE_BINARY_DIR}/libobs-${OBS_VERSION}")
 
-    if(NOT EXISTS "${_root}/libobs/obs-module.h")
+    if(NOT EXISTS "${_root}/libobs/obs-module.h"
+       OR NOT EXISTS "${_root}/frontend/api/obs-frontend-api.h")
         message(STATUS "Fetching libobs ${OBS_VERSION} headers")
         file(REMOVE_RECURSE "${_root}")
         execute_process(
@@ -30,12 +31,17 @@ function(lunalux_fetch_libobs OBS_VERSION OUT_INCLUDE_DIR)
                 "this machine can reach github.com.")
         endif()
         execute_process(
-            COMMAND git sparse-checkout set libobs
+            COMMAND git sparse-checkout set libobs frontend/api
             WORKING_DIRECTORY "${_root}"
             RESULT_VARIABLE _sparse
             OUTPUT_QUIET)
         if(NOT _sparse EQUAL 0)
             message(FATAL_ERROR "Could not sparse-check-out libobs from ${_root}")
+        endif()
+        if(NOT EXISTS "${_root}/frontend/api/obs-frontend-api.h")
+            message(FATAL_ERROR
+                "No obs-frontend-api.h under ${_root}. OBS ${OBS_VERSION} may lay its "
+                "frontend API out differently; the output's Tools-menu entries need it.")
         endif()
     endif()
 
@@ -54,5 +60,10 @@ function(lunalux_fetch_libobs OBS_VERSION OUT_INCLUDE_DIR)
 #define OBS_BETA 0
 ")
 
-    set(${OUT_INCLUDE_DIR} "${_root}/libobs" "${_generated}" PARENT_SCOPE)
+    # The frontend API is a second, much smaller public header: a plugin
+    # needs it to add a Tools-menu entry, which is the only user interface
+    # OBS offers an *output* (see src/lunalux-output.h). It is Qt-free from
+    # a C plugin's side — the header is plain C.
+    set(${OUT_INCLUDE_DIR} "${_root}/libobs" "${_root}/frontend/api" "${_generated}"
+        PARENT_SCOPE)
 endfunction()

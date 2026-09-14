@@ -20,9 +20,23 @@ boundary is a repo boundary (ADR 0003).
 - The design is `lunalux-engine/research/obs-integration.md` (O-01 recon)
   for the source itself, and `lunalux-engine/research/nmos-shared-node.md`
   (N-01 recon) + ADR 0022 for how it joins this machine's NMOS node.
-- The briefs are `lunalux-meta/workflow/task-briefs/O-02-*.md` (the source)
-  and `N-03-*.md` (the node service and self-registration).
-- Two acceptance scripts, both unattended and both restoring what they
-  touch: `scripts/acceptance.sh` (the pixel path) and
-  `scripts/nmos-acceptance.sh` (the NMOS path). Run them against a new OBS
-  major — libobs has no stable ABI across them.
+- The briefs are `lunalux-meta/workflow/task-briefs/O-02-*.md` (the source),
+  `N-03-*.md` (the node service and self-registration) and `O-03-*.md` (the
+  output).
+- Three acceptance scripts, all unattended and all restoring what they
+  touch: `scripts/acceptance.sh` (the pixel path in),
+  `scripts/nmos-acceptance.sh` (the NMOS path) and
+  `scripts/output-acceptance.sh` (the pixel path out, plus IS-05 and the
+  sender's lifecycle). Run them against a new OBS major — libobs has no
+  stable ABI across them.
+
+## Two things about the output that are not obvious
+- **OBS gives an output no user interface of its own.** The settings panel
+  is a hidden *source* type whose properties are the output's, opened from
+  the Tools menu with `obs_frontend_open_source_properties`. It is the only
+  Qt-free way to get a native panel; see the comment on
+  `lunalux_output_settings_info`.
+- **`obs_output_end_data_capture` is asynchronous.** A frame can still be
+  inside `raw_video` when `stop` returns, so the sender handle is guarded by
+  a mutex. Removing it would be a use-after-free at 60 Hz that only shows up
+  under load.

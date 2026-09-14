@@ -82,3 +82,30 @@ void ll_i210_free(struct ll_i210 *image);
  */
 bool ll_i210_unpack_pgroups(struct ll_i210 *image, const uint8_t *src, size_t src_len,
 			    size_t src_row_bytes);
+
+/*
+ * The inverse: three I210 planes to RFC 4175 4:2:2 10-bit pixel groups.
+ *
+ * O-03's half of the same table, read the other way. It is still a repack
+ * and not a colour conversion — libobs hands the output I210 (it converts
+ * from whatever the compositor renders, on its own path), and I210 and
+ * 2110-20's 4:2:2 10-bit are the same samples differently packed. No
+ * matrix, no resampling, no chroma siting change.
+ *
+ * `dst` is the sender's own wire buffer: `height * dst_row_bytes` bytes,
+ * each row `(width / 2) * 5` of them. Both are passed rather than derived
+ * because the engine reports them and a producer should read them rather
+ * than recompute them.
+ *
+ * `plane` and `linesize` are libobs's, straight out of `struct video_data`
+ * — so nothing is copied on the way in either. Planes are little-endian
+ * uint16 holding the 10-bit value in the **low** bits, 0..1023; anything
+ * above 1023 would run into the next sample's bits, so values are masked
+ * rather than trusted.
+ *
+ * Returns false if the destination is too small for the geometry, or the
+ * width has no 4:2:2 chroma pairing.
+ */
+bool ll_pgroups_pack_i210(uint8_t *dst, size_t dst_len, size_t dst_row_bytes, uint32_t width,
+			  uint32_t height, const uint8_t *const plane[3],
+			  const uint32_t linesize[3]);

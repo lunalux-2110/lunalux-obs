@@ -17,6 +17,7 @@
 
 #include <unistd.h>
 
+#include "lunalux-output.h"
 #include "lunalux-source.h"
 #include "plugin-version.h"
 
@@ -94,7 +95,14 @@ bool obs_module_load(void)
 	}
 
 	obs_register_source(&lunalux_source_info);
-	blog(LOG_INFO, "[lunalux] loaded version %s (ST 2110-20 source, arm64 macOS)",
+	/*
+	 * The output registers its own two types, reads its persisted
+	 * settings and adds its Tools-menu entries here; it creates the
+	 * single output instance later, when the frontend says loading has
+	 * finished — see lunalux-output.c.
+	 */
+	lunalux_output_load();
+	blog(LOG_INFO, "[lunalux] loaded version %s (ST 2110-20 source and output, arm64 macOS)",
 	     PLUGIN_VERSION);
 	return true;
 }
@@ -114,6 +122,12 @@ void obs_module_unload(void)
 	 * — and joins the client's threads, which is what must happen before
 	 * the dylib their code lives in goes away.
 	 */
+	/*
+	 * The output first: it has a transmission to stop and a sender to
+	 * take off the node, and both of those need the node client that the
+	 * next line gives back.
+	 */
+	lunalux_output_unload();
 	lunalux_node_detach(node);
 	node = NULL;
 	lunalux_engine_free(engine);

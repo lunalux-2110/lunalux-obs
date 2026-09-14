@@ -1,0 +1,1250 @@
+/*
+ * LunaLux OBS — the ST 2110-20 output: an OBS scene becomes a 2110 sender.
+ * Copyright (C) 2026 the LunaLux 2110 project
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version. See LICENSE.
+ *
+ * The other direction from `lunalux-source.c`, and the marquee feature:
+ * what OBS is showing leaves this machine as an ST 2110-20 flow, and a
+ * controller anywhere on the plant can start and stop it over IS-05 with
+ * nobody pasting anything (ADR 0022).
+ *
+ * Five decisions are worth knowing before reading.
+ *
+ * 1. **One output for the machine, not one per scene.** A 2110 sender is a
+ *    destination group on a network — a property of this machine, not of a
+ *    scene — so there is one output instance, created at load, and its
+ *    settings live in the module's own config file rather than in a scene
+ *    collection. Switching scenes changes the pictures it sends and nothing
+ *    else, which is what a program feed is.
+ *
+ * 2. **We ask libobs for I210 and it is not a colour conversion.** The
+ *    output declares a `video_scale_info` of I210, narrow range, at the
+ *    canvas's own colorimetry, so what arrives at `raw_video` is 4:2:2
+ *    10-bit YCbCr — the same samples ST 2110-20 carries, differently
+ *    packed. The whole pixel path here is `ll_pgroups_pack_i210`, straight
+ *    from libobs's planes into the engine's own wire buffer. Nothing is
+ *    copied on either side of it and no matrix is involved. What libobs
+ *    does to get *to* I210 from whatever the compositor renders is its
+ *    business and its own cost (see `Colour`, below).
+ *
+ * 3. **The sender is advertised before it sends.** A standing sender
+ *    (`SenderRegistration::controllable`): registered with the SDP it
+ *    *would* emit, so a controller can see it in a routing grid and enable
+ *    it, and the enabling is what starts the transmission. Registering only
+ *    while sending would make it invisible exactly when somebody wants to
+ *    turn it on.
+ *
+ * 4. **The manual path wins whenever it is used**, as it does in the
+ *    source. An operator who ticks "Send this machine's program" in the
+ *    settings, or uses the Tools menu, owns the decision; a controller's
+ *    "stop" only undoes a start a *controller* made. Without that rule, the
+ *    resync every fresh attachment does — which for a sender nobody has
+ *    routed says "not transmitting" — would stop a stream the operator
+ *    started by hand.
+ *
+ * 5. **The node is polled on a thread of ours**, not on a source tick. This
+ *    output is not a source and has no tick, and the two OBS callbacks it
+ *    does get (`start`, `stop`) are the very things a controller has to be
+ *    able to cause. The thread does nothing but take a state and reconcile
+ *    to it every 100 ms; every call it makes is documented as non-blocking.
+ */
+
+#include "lunalux-output.h"
+#include "repack.h"
+#include "lunalux-source.h"
+
+#include <obs-frontend-api.h>
+#include <obs-module.h>
+#include <util/platform.h>
+#include <util/threading.h>
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#define S_DESTINATION "destination"
+#define S_INTERFACE "interface"
+#define S_LABEL "label"
+#define S_SEND "send"
+/* Not a property: the identity this machine's output keeps for ever. */
+#define S_NMOS_KEY "nmos_key"
+
+#define OUTPUT_ID "lunalux_2110_output"
+#define SETTINGS_ID "lunalux_2110_output_settings"
+
+/* How often the node is asked what a controller now wants. Far finer than a
+ * person notices, and each poll is one lock and a map lookup on the client
+ * side — the long poll that waits on the network is the client's own
+ * thread, not this one. */
+#define NODE_POLL_MS 100
+
+struct lunalux_output {
+	obs_output_t *output;
+
+	/* NULL whenever nothing is being transmitted, and guarded by
+	 * `frame_lock` because the two threads that touch it are libobs's
+	 * raw-video thread and whoever stopped the output.
+	 *
+	 * The guard is not belt and braces: `obs_output_end_data_capture` is
+	 * asynchronous — it clears the output's `data_active` flag and then
+	 * spawns a thread to disconnect the callback — so a frame already
+	 * past that check can still be inside `raw_video` when `stop`
+	 * returns. Freeing the sender under it would be a use-after-free at
+	 * 60 Hz. Uncontended, the lock costs tens of nanoseconds on a path
+	 * that is already doing a megabyte of packing. */
+	pthread_mutex_t frame_lock;
+	LlSender *sender;
+	LlSenderInfo info;
+
+	/* Owned copies of what the sender was opened with. */
+	char *destination;
+	char *iface;
+	char *label;
+
+	/* The running sender's own SDP — the authority, generated once the
+	 * sockets are open. NULL while stopped. */
+	char *sdp;
+
+	/* Whether the transmission running now was started by a controller
+	 * rather than by a person here. Load-bearing: a controller may only
+	 * undo its own start (see decision 4 above). */
+	bool started_by_controller;
+
+	/* What the settings panel shows and the log said. Always a complete
+	 * sentence; never empty once anything has happened. */
+	char status[512];
+
+	uint64_t frames_in;
+	uint64_t frames_no_buffer;
+	uint64_t frames_unpackable;
+};
+
+/* ------------------------------------------------------------------ */
+/* Module-level state: one output, one identity, one poller            */
+/* ------------------------------------------------------------------ */
+
+static obs_output_t *the_output = NULL;
+static struct lunalux_output *the_context = NULL;
+static obs_source_t *settings_window = NULL;
+
+/* This output's identity on the machine's NMOS node.
+ *
+ * An OBS *source* has `obs_source_get_uuid`, which is saved in the scene
+ * collection and is stable across renames and restarts. An output has no
+ * such thing — nothing in OBS persists an output — so this one persists its
+ * own, generated once and written beside the settings. Same contract: the
+ * same key is the same NMOS resource with the same UUID next launch, so a
+ * route a controller made survives a restart. */
+static char *nmos_key = NULL;
+
+static pthread_t node_thread;
+static bool node_thread_running = false;
+static volatile bool node_thread_stop = false;
+
+/* ------------------------------------------------------------------ */
+/* Settings, and where they live                                       */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The module's own config file.
+ *
+ * `obs_module_config_path` is the per-user directory OBS gives a plugin for
+ * exactly this. Deliberately *not* the scene collection: see decision 1.
+ */
+static char *config_file(void)
+{
+	return obs_module_config_path("output.json");
+}
+
+/*
+ * Where the running sender's stream description is written.
+ *
+ * The far end needs an SDP, and "copy it out of the OBS log" is not a path
+ * an operator should be asked to walk. This is a file, beside the output's
+ * settings, written when the transmission starts and removed when it stops
+ * — so its presence is also the plainest possible answer to "is this
+ * machine sending?". The manual path is first-class here, not a fallback
+ * for when NMOS is missing.
+ */
+static char *sdp_file(void)
+{
+	return obs_module_config_path("program.sdp");
+}
+
+static void write_sdp_file(const char *sdp)
+{
+	char *path = sdp_file();
+	if (!path)
+		return;
+	if (!sdp) {
+		os_unlink(path);
+		bfree(path);
+		return;
+	}
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	if (os_quick_write_utf8_file(path, sdp, strlen(sdp), false))
+		blog(LOG_INFO, "[lunalux] the stream description is in %s", path);
+	else
+		blog(LOG_WARNING, "[lunalux] could not write the stream description to %s", path);
+	bfree(path);
+}
+
+static obs_data_t *load_settings(void)
+{
+	char *path = config_file();
+	obs_data_t *settings = path ? obs_data_create_from_json_file_safe(path, "bak") : NULL;
+	bfree(path);
+	return settings ? settings : obs_data_create();
+}
+
+static void save_settings(obs_data_t *settings)
+{
+	char *path = config_file();
+	if (!path)
+		return;
+	char *dir = obs_module_config_path("");
+	if (dir) {
+		os_mkdirs(dir);
+		bfree(dir);
+	}
+	if (!obs_data_save_json_safe(settings, path, "tmp", "bak"))
+		blog(LOG_WARNING, "[lunalux] could not save the output settings to %s", path);
+	bfree(path);
+}
+
+static void output_defaults(obs_data_t *settings)
+{
+	/* A group from the administratively-scoped block this project uses
+	 * throughout, and the port every 2110 plant starts at. It is a
+	 * starting point to edit, not a guess at the operator's plan. */
+	obs_data_set_default_string(settings, S_DESTINATION, "239.21.10.9:5004");
+	obs_data_set_default_string(settings, S_INTERFACE, "");
+	obs_data_set_default_string(settings, S_LABEL, "");
+	obs_data_set_default_bool(settings, S_SEND, false);
+}
+
+/* The name this output is advertised by when nobody has chosen one. */
+static void default_label(char *out, size_t len)
+{
+	char host[128] = {0};
+	if (gethostname(host, sizeof(host) - 1) == 0 && host[0]) {
+		/* `prawnstar.local` reads as a machine; `prawnstar` reads as a
+		 * name. A controller's routing grid wants the second. */
+		char *domain = strchr(host, '.');
+		if (domain)
+			*domain = '\0';
+		snprintf(out, len, "%s — OBS", host);
+	} else {
+		snprintf(out, len, "OBS Program");
+	}
+}
+
+static const char *label_of(obs_data_t *settings, char *scratch, size_t len)
+{
+	const char *chosen = obs_data_get_string(settings, S_LABEL);
+	if (chosen && chosen[0])
+		return chosen;
+	default_label(scratch, len);
+	return scratch;
+}
+
+/* ------------------------------------------------------------------ */
+/* Colour                                                              */
+/* ------------------------------------------------------------------ */
+
+/*
+ * What LunaLux may honestly declare about the canvas OBS is compositing.
+ *
+ * The source's rule, from the other side: the one unacceptable outcome is
+ * pixels labelled with a colorimetry they do not have. OBS composites in
+ * one of five colorspaces; ST 2110-20 can carry the two SDR ones truthfully
+ * today. The BT.2100 pair are split by transfer function, which the SDP
+ * carries in a field (`TCS`) the engine does not surface, so declaring
+ * BT.2100 would be a claim LunaLux cannot make — and sRGB is not a
+ * broadcast colorimetry at all.
+ *
+ * Returns false and fills `why` when the canvas cannot be described.
+ */
+static bool colorimetry_for(enum video_colorspace canvas, LlColorimetry *out, char *why,
+			    size_t why_len)
+{
+	switch (canvas) {
+	case VIDEO_CS_DEFAULT:
+	case VIDEO_CS_709:
+		*out = LlColorimetry_Bt709;
+		return true;
+	case VIDEO_CS_601:
+		*out = LlColorimetry_Bt601;
+		return true;
+	case VIDEO_CS_SRGB:
+		snprintf(why, why_len,
+			 "OBS is compositing in sRGB.\n"
+			 "ST 2110-20 describes broadcast colorimetry, and sRGB is not one of "
+			 "them.\n"
+			 "Set Settings → Advanced → Color Space to Rec. 709.");
+		return false;
+	case VIDEO_CS_2100_PQ:
+	case VIDEO_CS_2100_HLG:
+		snprintf(why, why_len,
+			 "OBS is compositing in Rec. 2100 (HDR).\n"
+			 "LunaLux does not carry the transfer function in its stream "
+			 "description yet, so it will not label these pixels and will not "
+			 "guess.\n"
+			 "Set Settings → Advanced → Color Space to Rec. 709 to send this "
+			 "canvas.");
+		return false;
+	}
+	snprintf(why, why_len, "OBS is compositing in a colorspace LunaLux does not recognise.");
+	return false;
+}
+
+static const char *colorimetry_name(LlColorimetry declared)
+{
+	switch (declared) {
+	case LlColorimetry_Bt601:
+		return "BT.601";
+	case LlColorimetry_Bt709:
+		return "BT.709";
+	case LlColorimetry_Bt2020:
+		return "BT.2020";
+	case LlColorimetry_Bt2100:
+		return "BT.2100";
+	case LlColorimetry_Unspecified:
+		return "unspecified";
+	}
+	return "unknown";
+}
+
+/* ------------------------------------------------------------------ */
+/* The NMOS side                                                       */
+/* ------------------------------------------------------------------ */
+
+static void set_status(struct lunalux_output *ctx, const char *fmt, ...)
+{
+	va_list args;
+	va_start(args, fmt);
+	vsnprintf(ctx->status, sizeof(ctx->status), fmt, args);
+	va_end(args);
+}
+
+/*
+ * Fill a sender configuration from the settings and the canvas.
+ *
+ * The geometry and rate are *OBS's*, never the operator's to type: sending
+ * something other than what the canvas is would mean scaling, and a scaler
+ * in this path is a second picture and a second opinion about colour. The
+ * canvas is the program; the output carries it.
+ *
+ * Returns false and fills `why` if this canvas cannot be sent as it is.
+ */
+static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSenderConfig *config,
+			char *why, size_t why_len)
+{
+	if (!obs_get_video_info(ovi)) {
+		snprintf(why, why_len, "OBS has no video output configured yet.");
+		return false;
+	}
+	if (ovi->output_width % 2 != 0) {
+		snprintf(why, why_len,
+			 "The canvas is %u pixels wide, which is odd.\n"
+			 "ST 2110-20's 4:2:2 pixel groups carry two pixels each, so an odd "
+			 "width cannot be carried.\n"
+			 "Set an even output resolution in Settings → Video.",
+			 ovi->output_width);
+		return false;
+	}
+
+	LlColorimetry colorimetry;
+	if (!colorimetry_for(ovi->colorspace, &colorimetry, why, why_len))
+		return false;
+
+	memset(config, 0, sizeof(*config));
+	config->name = "OBS";
+	config->destination = obs_data_get_string(settings, S_DESTINATION);
+	const char *iface = obs_data_get_string(settings, S_INTERFACE);
+	config->interface = (iface && iface[0]) ? iface : NULL;
+	config->width = ovi->output_width;
+	config->height = ovi->output_height;
+	config->fps_num = ovi->fps_num;
+	config->fps_den = ovi->fps_den;
+	config->colorimetry = colorimetry;
+	config->ttl = 0;
+	config->multicast_loop = 0;
+	return true;
+}
+
+/*
+ * Tell this machine's node what this output is, and what it would send.
+ *
+ * Called at load, on every settings change, and again with the *running*
+ * sender's own SDP once it is transmitting — because that one is the
+ * authority: the address the flow leaves from and what the clock said at
+ * session start are only knowable with the sockets open.
+ *
+ * `sdp` NULL asks for the prediction instead. With no node service on this
+ * machine, all of this is written down and nothing happens, which is not an
+ * error (ADR 0022 §"Degradation").
+ */
+static void advertise(obs_data_t *settings, const char *sdp)
+{
+	if (!nmos_key || !lunalux_node())
+		return;
+
+	char scratch[160];
+	const char *label = label_of(settings, scratch, sizeof(scratch));
+	const char *iface = obs_data_get_string(settings, S_INTERFACE);
+
+	char *described = NULL;
+	if (!sdp) {
+		struct obs_video_info ovi;
+		LlSenderConfig config;
+		char why[384];
+		if (!config_from(settings, &ovi, &config, why, sizeof(why))) {
+			blog(LOG_WARNING, "[lunalux] not advertising the output: %s", why);
+			return;
+		}
+		described = lunalux_sender_describe(&config);
+		if (!described) {
+			blog(LOG_WARNING, "[lunalux] could not describe the output: %s",
+			     lunalux_last_error());
+			return;
+		}
+		sdp = described;
+	}
+
+	char description[256];
+	snprintf(description, sizeof(description),
+		 "What OBS is showing on this machine, as ST 2110-20");
+
+	int rc = lunalux_node_register_sender(lunalux_node(), nmos_key, label, description, sdp,
+					      (iface && iface[0]) ? iface : NULL,
+					      /* controllable: the whole point — a
+					       * controller enabling it is what
+					       * starts the transmission. */
+					      1);
+	if (rc != LL_OK)
+		blog(LOG_WARNING, "[lunalux] could not advertise the output: %s",
+		     lunalux_last_error());
+	lunalux_string_free(described);
+}
+
+/*
+ * Say, in the log, whether this stream is on the control plane.
+ *
+ * The properties panel says it too, but a machine in a rack has no panel
+ * open and its operator reads the log. "Not available" is a *fact about the
+ * machine*, not a failure of this output — with nothing hosting this
+ * machine's NMOS node there is no node, and an output sending to the
+ * destination in its settings is unaffected. Saying so is what stops
+ * somebody hunting for a plugin bug that is not there.
+ *
+ * Said when the output is created and each time it starts, and not on every
+ * settings keystroke: it is a sentence about the machine, not a running
+ * commentary.
+ */
+static void log_presence(void)
+{
+	if (!lunalux_node()) {
+		blog(LOG_WARNING, "[lunalux] NMOS: not available. The LunaLux node client did "
+				  "not start; this output has no control-plane presence and the "
+				  "destination in its settings is how it is reached.");
+		return;
+	}
+	int32_t attached = 0;
+	char *presence = lunalux_node_presence(lunalux_node(), &attached);
+	if (!presence)
+		return;
+	blog(attached ? LOG_INFO : LOG_WARNING, "[lunalux] %s", presence);
+	lunalux_string_free(presence);
+}
+
+/* Re-advertise from whatever the output's settings are now. */
+static void advertise_current(const char *sdp)
+{
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	if (!settings)
+		return;
+	advertise(settings, sdp);
+	obs_data_release(settings);
+}
+
+/* ------------------------------------------------------------------ */
+/* The output's lifecycle                                              */
+/* ------------------------------------------------------------------ */
+
+static const char *output_get_name(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	return obs_module_text("Output.Name");
+}
+
+static void *output_create(obs_data_t *settings, obs_output_t *output)
+{
+	struct lunalux_output *ctx = bzalloc(sizeof(struct lunalux_output));
+	pthread_mutex_init(&ctx->frame_lock, NULL);
+	ctx->output = output;
+	ctx->destination = bstrdup(obs_data_get_string(settings, S_DESTINATION));
+	ctx->iface = bstrdup(obs_data_get_string(settings, S_INTERFACE));
+	char scratch[160];
+	ctx->label = bstrdup(label_of(settings, scratch, sizeof(scratch)));
+	set_status(ctx, "Not sending.");
+	the_context = ctx;
+	return ctx;
+}
+
+/*
+ * One line saying what the transmission did, written when it ends.
+ *
+ * The same evidence the source logs, for the other direction, and it
+ * separates the three things an operator would otherwise blame on each
+ * other: OBS producing frames faster than the media clock wants them
+ * (`no-buffer`), the sender's own queue evicting one (`queue-full`), and
+ * this machine failing to hold the pacing at all (`late`, `blocked`). The
+ * last pair is P-06's question, and the reason it is printed rather than
+ * hidden: a fanless Mac holds a 1080p60 flow for a while and then does not.
+ */
+static void log_session_summary(const struct lunalux_output *ctx)
+{
+	LlSenderStats stats = {0};
+	if (!ctx->sender || lunalux_sender_stats(ctx->sender, &stats) != LL_OK)
+		return;
+	blog(LOG_INFO,
+	     "[lunalux] transmission ended: frames from OBS %" PRIu64 ", submitted %" PRIu64
+	     ", sent %" PRIu64 " | dropped no-buffer %" PRIu64 ", queue-full %" PRIu64
+	     ", slots skipped %" PRIu64 " | packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64
+	     " ns), blocked %" PRIu64,
+	     ctx->frames_in, stats.frames_submitted, stats.frames_sent, ctx->frames_no_buffer,
+	     stats.frames_dropped_queue_full, stats.slots_skipped, stats.packets_sent,
+	     stats.packets_late, stats.late_ns_max, stats.drops_send_blocked);
+}
+
+static bool output_start(void *data)
+{
+	struct lunalux_output *ctx = data;
+
+	LlEngine *engine = lunalux_engine();
+	if (!engine) {
+		set_status(ctx, "The LunaLux engine is not running. See the OBS log.");
+		obs_output_set_last_error(ctx->output, ctx->status);
+		return false;
+	}
+
+	obs_data_t *settings = obs_output_get_settings(ctx->output);
+	struct obs_video_info ovi;
+	LlSenderConfig config;
+	char why[384];
+	if (!config_from(settings, &ovi, &config, why, sizeof(why))) {
+		set_status(ctx, "%s", why);
+		obs_output_set_last_error(ctx->output, why);
+		obs_data_release(settings);
+		blog(LOG_WARNING, "[lunalux] cannot send this canvas: %s", why);
+		return false;
+	}
+
+	bfree(ctx->destination);
+	bfree(ctx->iface);
+	bfree(ctx->label);
+	ctx->destination = bstrdup(obs_data_get_string(settings, S_DESTINATION));
+	ctx->iface = bstrdup(obs_data_get_string(settings, S_INTERFACE));
+	char scratch[160];
+	ctx->label = bstrdup(label_of(settings, scratch, sizeof(scratch)));
+	obs_data_release(settings);
+
+	LlSender *sender = NULL;
+	int rc = lunalux_sender_open(engine, &config, &sender);
+	if (rc != LL_OK) {
+		set_status(ctx, "Could not start sending.\n%s", lunalux_last_error());
+		obs_output_set_last_error(ctx->output, lunalux_last_error());
+		blog(LOG_WARNING, "[lunalux] the sender would not start (%d): %s", rc,
+		     lunalux_last_error());
+		return false;
+	}
+	if (lunalux_sender_info(sender, &ctx->info) != LL_OK) {
+		lunalux_sender_free(sender);
+		set_status(ctx, "The sender started but would not describe itself.");
+		obs_output_set_last_error(ctx->output, ctx->status);
+		return false;
+	}
+
+	/*
+	 * What we want from libobs, asked before the capture begins because
+	 * that is when it is read. I210 is 4:2:2 10-bit planar — the same
+	 * samples the wire carries — so the repack below is a bit-packing
+	 * and nothing else. Narrow range, always: ST 2110-20 is.
+	 *
+	 * Width and height left zero mean "the output's own size", which is
+	 * the canvas: this output never scales.
+	 */
+	struct video_scale_info conversion = {
+		.format = VIDEO_FORMAT_I210,
+		.width = 0,
+		.height = 0,
+		.range = VIDEO_RANGE_PARTIAL,
+		.colorspace = ovi.colorspace,
+	};
+	obs_output_set_video_conversion(ctx->output, &conversion);
+
+	if (!obs_output_can_begin_data_capture(ctx->output, 0)) {
+		lunalux_sender_free(sender);
+		set_status(ctx, "OBS would not start this output. See the OBS log.");
+		obs_output_set_last_error(ctx->output, ctx->status);
+		return false;
+	}
+
+	ctx->sender = sender;
+	ctx->frames_in = 0;
+	ctx->frames_no_buffer = 0;
+	ctx->frames_unpackable = 0;
+
+	char *sdp = lunalux_sender_sdp(sender);
+	bfree(ctx->sdp);
+	ctx->sdp = sdp ? bstrdup(sdp) : NULL;
+	lunalux_string_free(sdp);
+
+	if (!obs_output_begin_data_capture(ctx->output, 0)) {
+		lunalux_sender_free(ctx->sender);
+		ctx->sender = NULL;
+		set_status(ctx, "OBS refused to hand this output its video.");
+		obs_output_set_last_error(ctx->output, ctx->status);
+		return false;
+	}
+
+	set_status(ctx,
+		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s.%s",
+		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
+		   colorimetry_name(config.colorimetry), ctx->destination,
+		   ctx->started_by_controller ? "\nStarted by a controller." : "");
+	blog(LOG_INFO,
+	     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
+	     " %s to %s on %s",
+	     ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
+	     colorimetry_name(config.colorimetry), ctx->destination,
+	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface");
+	/* The SDP in the log, in full, and in a file beside the settings: it
+	 * is what somebody on the other end needs, and there should be
+	 * somewhere to get it that is not a log. */
+	if (ctx->sdp) {
+		blog(LOG_INFO, "[lunalux] the stream description this output is sending:\n%s",
+		     ctx->sdp);
+		write_sdp_file(ctx->sdp);
+	}
+
+	/* Re-advertised with the real description, then reported as being on
+	 * the wire — in that order, so a controller that reads the node
+	 * between the two finds a sender it can route from rather than one
+	 * claiming to send something it has not described. */
+	advertise_current(ctx->sdp);
+	if (nmos_key && lunalux_node())
+		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
+	log_presence();
+	return true;
+}
+
+static void output_stop(void *data, uint64_t ts)
+{
+	UNUSED_PARAMETER(ts);
+	struct lunalux_output *ctx = data;
+
+	obs_output_end_data_capture(ctx->output);
+
+	/* The counters are read before the handle is taken away, because the
+	 * summary is the whole record of what this transmission did. */
+	log_session_summary(ctx);
+
+	pthread_mutex_lock(&ctx->frame_lock);
+	LlSender *sender = ctx->sender;
+	ctx->sender = NULL;
+	pthread_mutex_unlock(&ctx->frame_lock);
+	lunalux_sender_free(sender);
+
+	bfree(ctx->sdp);
+	ctx->sdp = NULL;
+	write_sdp_file(NULL);
+	ctx->started_by_controller = false;
+	set_status(ctx, "Not sending.");
+
+	/* The node must not go on telling controllers this machine is
+	 * transmitting. The sender stays advertised — it is still somewhere
+	 * a controller can route from, which is the whole point of a
+	 * standing sender. */
+	if (nmos_key && lunalux_node())
+		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+	advertise_current(NULL);
+}
+
+/*
+ * One frame of OBS's program, packed onto the wire.
+ *
+ * Called on libobs's own raw-video thread at the canvas rate. Everything
+ * here is bounded work on a buffer already allocated: acquire a frame from
+ * the sender's pool, pack into it, submit. No allocation, no lock, nothing
+ * that can wait — a callback that blocked here would stall OBS's whole
+ * video pipeline.
+ *
+ * `LL_AGAIN` from acquire is the pool being empty, which means this
+ * producer is ahead of the media clock. The answer is to drop *this* frame
+ * and offer the next: a sender's queue is latency, not safety, and a live
+ * program that falls behind should send the current picture rather than
+ * crawl through a backlog.
+ */
+static void output_raw_video(void *data, struct video_data *frame)
+{
+	struct lunalux_output *ctx = data;
+
+	pthread_mutex_lock(&ctx->frame_lock);
+	if (!ctx->sender) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+
+	ctx->frames_in++;
+
+	LlSenderFrame out;
+	if (lunalux_sender_acquire(ctx->sender, &out) != LL_OK) {
+		ctx->frames_no_buffer++;
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+
+	const uint8_t *const planes[3] = {frame->data[0], frame->data[1], frame->data[2]};
+	const uint32_t strides[3] = {frame->linesize[0], frame->linesize[1], frame->linesize[2]};
+	if (!ll_pgroups_pack_i210(out.data, out.len, out.row_bytes, ctx->info.width,
+				  ctx->info.height, planes, strides)) {
+		/*
+		 * The geometry changed under us, or libobs gave a format
+		 * this cannot read. Give the buffer back rather than
+		 * submitting whatever was in it: the far end would see one
+		 * frame of the previous picture, which is worse than a
+		 * skipped slot because it looks like a working stream.
+		 */
+		lunalux_sender_frame_release(&out);
+		const bool first = ctx->frames_unpackable++ == 0;
+		pthread_mutex_unlock(&ctx->frame_lock);
+		if (first)
+			blog(LOG_WARNING,
+			     "[lunalux] a frame from OBS could not be packed (%ux%u, strides "
+			     "%u/%u/%u) — restart the output after a resolution change",
+			     ctx->info.width, ctx->info.height, strides[0], strides[1], strides[2]);
+		return;
+	}
+
+	lunalux_sender_submit(ctx->sender, &out);
+	pthread_mutex_unlock(&ctx->frame_lock);
+}
+
+static void output_update(void *data, obs_data_t *settings)
+{
+	UNUSED_PARAMETER(data);
+	/* What this machine offers a controller is part of the settings, so a
+	 * change to any of it is re-advertised. A change that matters to the
+	 * transmission itself takes effect when it is next started — a live
+	 * sender is a group somebody is watching, and reopening it under them
+	 * to apply a typed character is not a kindness. */
+	advertise(settings, NULL);
+}
+
+static void output_destroy(void *data)
+{
+	struct lunalux_output *ctx = data;
+	lunalux_sender_free(ctx->sender);
+	ctx->sender = NULL;
+	pthread_mutex_destroy(&ctx->frame_lock);
+	bfree(ctx->destination);
+	bfree(ctx->iface);
+	bfree(ctx->label);
+	bfree(ctx->sdp);
+	if (the_context == ctx)
+		the_context = NULL;
+	bfree(ctx);
+}
+
+static uint64_t output_total_bytes(void *data)
+{
+	struct lunalux_output *ctx = data;
+	LlSenderStats stats = {0};
+	if (!ctx->sender || lunalux_sender_stats(ctx->sender, &stats) != LL_OK)
+		return 0;
+	return stats.payload_bytes;
+}
+
+static int output_dropped_frames(void *data)
+{
+	struct lunalux_output *ctx = data;
+	LlSenderStats stats = {0};
+	if (!ctx->sender || lunalux_sender_stats(ctx->sender, &stats) != LL_OK)
+		return (int)ctx->frames_no_buffer;
+	return (int)(ctx->frames_no_buffer + stats.frames_dropped_queue_full);
+}
+
+/* ------------------------------------------------------------------ */
+/* Starting and stopping, from all three directions                    */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Start the transmission. `by_controller` records who asked, which is what
+ * decides whether a controller may later stop it (decision 4).
+ */
+static bool start_sending(bool by_controller)
+{
+	if (!the_output || obs_output_active(the_output))
+		return true;
+	if (the_context)
+		the_context->started_by_controller = by_controller;
+	if (obs_output_start(the_output))
+		return true;
+
+	const char *problem = obs_output_get_last_error(the_output);
+	blog(LOG_WARNING, "[lunalux] the output would not start: %s",
+	     problem ? problem : "no reason given");
+	if (the_context)
+		the_context->started_by_controller = false;
+	/* The node must not be left saying this machine is transmitting
+	 * something it could not start — the sender-side twin of the
+	 * source's `receiver_closed`. */
+	if (nmos_key && lunalux_node())
+		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+	return false;
+}
+
+static void stop_sending(void)
+{
+	if (the_output && obs_output_active(the_output))
+		obs_output_stop(the_output);
+}
+
+/*
+ * Take what a controller now wants of this output, and make it so.
+ *
+ * A *state*, not an event (ADR 0022), reconciled against what this machine
+ * is actually doing — so a message lost to a Bench restart costs a resync
+ * and never a wrong send state.
+ *
+ *   transmitting      -> start, and remember a controller asked
+ *   not transmitting  -> stop, but only a transmission a controller started
+ *
+ * The second half is the rule the source learned the hard way: a fresh
+ * attachment resyncs by reading the node's own view, which for a sender
+ * nobody has routed says "not transmitting". Acting on that blindly would
+ * stop a stream the operator started by hand, which is the one thing the
+ * manual path must never suffer for the automatic one existing.
+ */
+static void pump_node(void)
+{
+	if (!nmos_key || !lunalux_node())
+		return;
+
+	LlNodeChange change;
+	if (lunalux_node_take_sender_change(lunalux_node(), nmos_key, &change) != LL_OK)
+		return;
+
+	if (change.transmitting) {
+		if (!obs_output_active(the_output)) {
+			blog(LOG_INFO, "[lunalux] a controller started this machine's output%s%s",
+			     change.group ? " to " : "", change.group ? change.group : "");
+			start_sending(true);
+		}
+	} else if (the_context && the_context->started_by_controller) {
+		blog(LOG_INFO, "[lunalux] a controller stopped this machine's output");
+		stop_sending();
+	}
+
+	lunalux_node_change_release(&change);
+}
+
+static void *node_loop(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	os_set_thread_name("lunalux-output-node");
+	while (!node_thread_stop) {
+		pump_node();
+		os_sleep_ms(NODE_POLL_MS);
+	}
+	return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Properties — the panel behind the Tools menu                        */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Take the next tab-separated field off a line, NUL-terminating it and
+ * leaving *cursor on the one after it. The last field is whatever remains.
+ */
+static char *next_field(char **cursor)
+{
+	char *field = *cursor;
+	char *tab = strchr(field, '\t');
+	if (tab) {
+		*tab = '\0';
+		*cursor = tab + 1;
+	} else {
+		*cursor = field + strlen(field);
+	}
+	return field;
+}
+
+/*
+ * The same NIC picker the source has (N-02), for the same reason: `en5` on
+ * its own does not answer the question the operator is asking, which is
+ * which of these is the media network. Editable, because manual paths are
+ * first-class here — an operator may type a name or an address the
+ * enumeration did not offer.
+ */
+static void fill_interfaces(obs_property_t *list)
+{
+	obs_property_list_add_string(list, obs_module_text("Interface.Default"), "");
+
+	char *listing = lunalux_interface_list();
+	if (!listing) {
+		blog(LOG_WARNING, "[lunalux] could not list interfaces: %s", lunalux_last_error());
+		return;
+	}
+	char *cursor = listing;
+	while (*cursor) {
+		char *line = cursor;
+		char *newline = strchr(cursor, '\n');
+		if (newline) {
+			*newline = '\0';
+			cursor = newline + 1;
+		} else {
+			cursor = line + strlen(line);
+		}
+		if (!*line)
+			continue;
+
+		char *fields = line;
+		const char *name = next_field(&fields);
+		const char *usable = next_field(&fields);
+		(void)next_field(&fields); /* addresses */
+		(void)next_field(&fields); /* MTU */
+		(void)next_field(&fields); /* link state */
+		const char *note = fields;
+		if (!*name)
+			continue;
+
+		char label[512];
+		snprintf(label, sizeof(label), "%s — %s%s", name, note,
+			 usable[0] == '1' ? "" : "  (not usable)");
+		obs_property_list_add_string(list, label, name);
+	}
+	lunalux_string_free(listing);
+}
+
+/* What the panel says about the transmission, live at the moment it opened. */
+static void summarize(char *out, size_t len)
+{
+	struct lunalux_output *ctx = the_context;
+	if (!ctx) {
+		snprintf(out, len, "The LunaLux output did not start. See the OBS log.");
+		return;
+	}
+	LlSenderStats stats = {0};
+	if (!ctx->sender || lunalux_sender_stats(ctx->sender, &stats) != LL_OK) {
+		snprintf(out, len, "%s", ctx->status);
+		return;
+	}
+	snprintf(out, len,
+		 "%s\n\n"
+		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
+		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
+		 "kernel %" PRIu64 ".",
+		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked);
+}
+
+static obs_properties_t *output_properties(void *data)
+{
+	UNUSED_PARAMETER(data);
+	obs_properties_t *props = obs_properties_create();
+
+	obs_property_t *send =
+		obs_properties_add_bool(props, S_SEND, obs_module_text("Output.Send"));
+	obs_property_set_long_description(send, obs_module_text("Output.Send.Hint"));
+
+	obs_property_t *destination = obs_properties_add_text(
+		props, S_DESTINATION, obs_module_text("Output.Destination"), OBS_TEXT_DEFAULT);
+	obs_property_set_long_description(destination, obs_module_text("Output.Destination.Hint"));
+
+	obs_property_t *iface =
+		obs_properties_add_list(props, S_INTERFACE, obs_module_text("Interface"),
+					OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
+	obs_property_set_long_description(iface, obs_module_text("Interface.Hint"));
+	fill_interfaces(iface);
+
+	obs_property_t *label = obs_properties_add_text(props, S_LABEL,
+						       obs_module_text("Output.Label"),
+						       OBS_TEXT_DEFAULT);
+	obs_property_set_long_description(label, obs_module_text("Output.Label.Hint"));
+
+	char summary[1024];
+	summarize(summary, sizeof(summary));
+	obs_property_t *status = obs_properties_add_text(props, "status", summary, OBS_TEXT_INFO);
+	obs_property_text_set_info_type(status, (the_context && the_context->sender)
+							? OBS_TEXT_INFO_NORMAL
+							: OBS_TEXT_INFO_WARNING);
+
+	/* The description this output is emitting, in a box an operator can
+	 * select and copy — the manual path for the far end, which owes
+	 * nothing to NMOS and must be there whether or not a node is. */
+	if (the_context && the_context->sdp) {
+		obs_property_t *sdp = obs_properties_add_text(props, "sdp", the_context->sdp,
+							     OBS_TEXT_INFO);
+		obs_property_set_long_description(sdp, obs_module_text("Output.Sdp.Hint"));
+	}
+
+	int32_t attached = 0;
+	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
+	obs_property_t *nmos = obs_properties_add_text(
+		props, "nmos",
+		presence ? presence
+			 : "NMOS: not available.\nThe LunaLux node client did not start; see the "
+			   "OBS log.\nThe destination above works either way.",
+		OBS_TEXT_INFO);
+	obs_property_text_set_info_type(nmos, attached ? OBS_TEXT_INFO_NORMAL
+						      : OBS_TEXT_INFO_WARNING);
+	lunalux_string_free(presence);
+
+	return props;
+}
+
+/*
+ * Apply what the panel was left showing.
+ *
+ * Persisted first, then handed to the output, then acted on: an operator
+ * who changes the destination and ticks Send in one visit gets both, in
+ * that order, and a crash between them loses nothing they typed.
+ */
+static void apply_settings(obs_data_t *settings)
+{
+	if (!the_output)
+		return;
+
+	obs_data_t *stored = obs_data_create();
+	obs_data_apply(stored, settings);
+	if (nmos_key)
+		obs_data_set_string(stored, S_NMOS_KEY, nmos_key);
+	save_settings(stored);
+	obs_data_release(stored);
+
+	const bool wanted = obs_data_get_bool(settings, S_SEND);
+	const bool active = obs_output_active(the_output);
+
+	obs_output_update(the_output, settings);
+
+	if (wanted && !active)
+		start_sending(false);
+	else if (!wanted && active)
+		stop_sending();
+}
+
+/* ------------------------------------------------------------------ */
+/* The settings source: a panel borrowed from OBS's source machinery   */
+/* ------------------------------------------------------------------ */
+
+static const char *settings_get_name(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	return obs_module_text("Output.Name");
+}
+
+static void *settings_create(obs_data_t *settings, obs_source_t *source)
+{
+	UNUSED_PARAMETER(settings);
+	UNUSED_PARAMETER(source);
+	/* Not NULL: libobs reads a null return as a failed creation. There is
+	 * nothing to keep — the settings live in the output. */
+	return bzalloc(1);
+}
+
+static void settings_destroy(void *data)
+{
+	bfree(data);
+}
+
+static void settings_update(void *data, obs_data_t *settings)
+{
+	UNUSED_PARAMETER(data);
+	apply_settings(settings);
+}
+
+static obs_properties_t *settings_properties(void *data)
+{
+	return output_properties(data);
+}
+
+struct obs_source_info lunalux_output_settings_info = {
+	.id = SETTINGS_ID,
+	.type = OBS_SOURCE_TYPE_INPUT,
+	/* No video, no audio, and never offered in the add-source list: this
+	 * source exists to have a properties window, and nothing else. */
+	.output_flags = OBS_SOURCE_CAP_DISABLED,
+	.get_name = settings_get_name,
+	.create = settings_create,
+	.destroy = settings_destroy,
+	.update = settings_update,
+	.get_defaults = output_defaults,
+	.get_properties = settings_properties,
+};
+
+struct obs_output_info lunalux_output_info = {
+	.id = OUTPUT_ID,
+	.flags = OBS_OUTPUT_VIDEO,
+	.get_name = output_get_name,
+	.create = output_create,
+	.destroy = output_destroy,
+	.start = output_start,
+	.stop = output_stop,
+	.raw_video = output_raw_video,
+	.update = output_update,
+	.get_defaults = output_defaults,
+	.get_properties = output_properties,
+	.get_total_bytes = output_total_bytes,
+	.get_dropped_frames = output_dropped_frames,
+};
+
+/* ------------------------------------------------------------------ */
+/* The Tools menu, and module load                                     */
+/* ------------------------------------------------------------------ */
+
+static void open_settings(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	if (!the_output)
+		return;
+
+	/* One window at a time: the previous source is released here rather
+	 * than when its window closed, because nothing tells a plugin that it
+	 * did. The window holds its own reference while it is open, so this
+	 * is safe even if the operator left it open. */
+	obs_source_release(settings_window);
+
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	settings_window = obs_source_create_private(SETTINGS_ID, obs_module_text("Output.Name"),
+						   settings);
+	obs_data_release(settings);
+	if (!settings_window) {
+		blog(LOG_WARNING, "[lunalux] could not open the output settings");
+		return;
+	}
+	obs_frontend_open_source_properties(settings_window);
+}
+
+static void menu_start(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	start_sending(false);
+}
+
+static void menu_stop(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	stop_sending();
+}
+
+/*
+ * Everything that needs OBS to be up rather than merely loading.
+ *
+ * The output is created here — not in `obs_module_load` — because it needs
+ * this machine's video output to exist to be attached to it, and because
+ * auto-starting a transmission before the scene collection has loaded would
+ * put a frame or two of an empty canvas on somebody's network.
+ */
+static void frontend_event(enum obs_frontend_event event, void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	if (event != OBS_FRONTEND_EVENT_FINISHED_LOADING)
+		return;
+
+	obs_data_t *settings = load_settings();
+	output_defaults(settings);
+
+	the_output = obs_output_create(OUTPUT_ID, "LunaLux 2110 Output", settings, NULL);
+	if (!the_output) {
+		blog(LOG_ERROR, "[lunalux] could not create the ST 2110 output");
+		obs_data_release(settings);
+		return;
+	}
+	obs_output_set_media(the_output, obs_get_video(), obs_get_audio());
+
+	advertise(settings, NULL);
+	log_presence();
+
+	node_thread_stop = false;
+	node_thread_running = pthread_create(&node_thread, NULL, node_loop, NULL) == 0;
+	if (!node_thread_running)
+		blog(LOG_WARNING, "[lunalux] no NMOS poller: a controller cannot start this "
+				  "machine's output");
+
+	if (obs_data_get_bool(settings, S_SEND)) {
+		blog(LOG_INFO, "[lunalux] the output was left on; starting it");
+		start_sending(false);
+	}
+	obs_data_release(settings);
+}
+
+void lunalux_output_load(void)
+{
+	obs_register_output(&lunalux_output_info);
+	obs_register_source(&lunalux_output_settings_info);
+
+	/* The identity this output keeps for ever, read back or minted once.
+	 * Done at load rather than at first use so that a machine which has
+	 * never sent anything still advertises the same resource every
+	 * launch. */
+	obs_data_t *settings = load_settings();
+	const char *stored = obs_data_get_string(settings, S_NMOS_KEY);
+	if (stored && stored[0]) {
+		nmos_key = bstrdup(stored);
+	} else {
+		char *minted = os_generate_uuid();
+		nmos_key = bstrdup(minted ? minted : "lunalux-obs-output");
+		bfree(minted);
+		obs_data_set_string(settings, S_NMOS_KEY, nmos_key);
+		save_settings(settings);
+	}
+	obs_data_release(settings);
+
+	obs_frontend_add_event_callback(frontend_event, NULL);
+	obs_frontend_add_tools_menu_item(obs_module_text("Output.Menu.Settings"), open_settings,
+					 NULL);
+	obs_frontend_add_tools_menu_item(obs_module_text("Output.Menu.Start"), menu_start, NULL);
+	obs_frontend_add_tools_menu_item(obs_module_text("Output.Menu.Stop"), menu_stop, NULL);
+}
+
+void lunalux_output_unload(void)
+{
+	obs_frontend_remove_event_callback(frontend_event, NULL);
+
+	if (node_thread_running) {
+		node_thread_stop = true;
+		pthread_join(node_thread, NULL);
+		node_thread_running = false;
+	}
+
+	stop_sending();
+
+	/*
+	 * Off the node now rather than in thirty seconds. A quit is not a
+	 * crash, and a controller should not be offered a sender that is not
+	 * there — its identity is kept, so the same machine next launch is
+	 * the same NMOS resource with the route a controller already has.
+	 */
+	if (nmos_key && lunalux_node())
+		lunalux_node_remove(lunalux_node(), nmos_key);
+
+	obs_source_release(settings_window);
+	settings_window = NULL;
+	obs_output_release(the_output);
+	the_output = NULL;
+	bfree(nmos_key);
+	nmos_key = NULL;
+}

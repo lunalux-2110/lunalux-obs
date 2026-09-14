@@ -128,3 +128,54 @@ bool ll_i210_unpack_pgroups(struct ll_i210 *image, const uint8_t *src, size_t sr
 	}
 	return true;
 }
+
+bool ll_pgroups_pack_i210(uint8_t *dst, size_t dst_len, size_t dst_row_bytes, uint32_t width,
+			  uint32_t height, const uint8_t *const plane[3],
+			  const uint32_t linesize[3])
+{
+	if (!dst || !plane || !linesize || width == 0 || height == 0)
+		return false;
+	if (width % PGROUP_PIXELS != 0)
+		return false;
+	if (!plane[0] || !plane[1] || !plane[2])
+		return false;
+
+	const size_t pgroups_per_row = width / PGROUP_PIXELS;
+	const size_t packed_row = pgroups_per_row * PGROUP_BYTES;
+
+	if (dst_row_bytes < packed_row)
+		return false;
+	if (dst_len < dst_row_bytes * (size_t)height)
+		return false;
+	/* Two luma samples and one of each chroma per pixel group, uint16
+	 * each: a row the compositor gave us shorter than that would be read
+	 * past the end. */
+	if (linesize[0] < width * 2 || linesize[1] < (uint32_t)pgroups_per_row * 2 ||
+	    linesize[2] < (uint32_t)pgroups_per_row * 2)
+		return false;
+
+	for (uint32_t y = 0; y < height; y++) {
+		const uint16_t *luma = (const uint16_t *)(plane[0] + (size_t)y * linesize[0]);
+		const uint16_t *cb = (const uint16_t *)(plane[1] + (size_t)y * linesize[1]);
+		const uint16_t *cr = (const uint16_t *)(plane[2] + (size_t)y * linesize[2]);
+		uint8_t *out = dst + (size_t)y * dst_row_bytes;
+
+		/* The same straight pointer walk the unpack uses, and for the
+		 * same reason: every offset is an increment the compiler can
+		 * see through, and the four checks above already bounded the
+		 * row at both ends. */
+		for (size_t g = 0; g < pgroups_per_row; g++, out += PGROUP_BYTES) {
+			const uint16_t u = *cb++ & 0x3FF;
+			const uint16_t y0 = *luma++ & 0x3FF;
+			const uint16_t v = *cr++ & 0x3FF;
+			const uint16_t y1 = *luma++ & 0x3FF;
+
+			out[0] = (uint8_t)(u >> 2);
+			out[1] = (uint8_t)(((u & 0x03) << 6) | (y0 >> 4));
+			out[2] = (uint8_t)(((y0 & 0x0F) << 4) | (v >> 6));
+			out[3] = (uint8_t)(((v & 0x3F) << 2) | (y1 >> 8));
+			out[4] = (uint8_t)(y1 & 0xFF);
+		}
+	}
+	return true;
+}

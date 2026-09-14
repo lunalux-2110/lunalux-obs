@@ -69,6 +69,7 @@ configure_file(src/plugin-version.h.in plugin-version.h @ONLY)
 add_library(lunalux-obs MODULE
     src/plugin-main.c
     src/lunalux-source.c
+    src/lunalux-output.c
     src/repack.c)
 
 target_include_directories(lunalux-obs PRIVATE
@@ -79,12 +80,15 @@ target_include_directories(lunalux-obs PRIVATE
 target_compile_options(lunalux-obs PRIVATE -Wall -Wextra -Werror)
 
 # `-framework libobs` records the same `@rpath/libobs.framework/...` load
-# command OBS's own bundled plugins carry, and OBS supplies the rpath — so
-# nothing here needs an install_name fixup.
+# command OBS's own bundled plugins carry, and the frontend API's dylib
+# declares itself as `@rpath/obs-frontend-api.dylib`, so linking the file by
+# path records that name rather than this machine's. OBS supplies the rpath
+# for both — nothing here needs an install_name fixup.
 target_link_libraries(lunalux-obs PRIVATE
     "${ENGINE_LIB}"
     "-F${OBS_APP}/Contents/Frameworks"
     "-framework libobs"
+    "${OBS_APP}/Contents/Frameworks/obs-frontend-api.dylib"
     "-framework CoreFoundation"
     "-framework Security")
 

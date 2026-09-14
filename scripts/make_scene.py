@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Write an OBS scene collection holding one configured LunaLux source.
+"""Write an OBS scene collection holding one configured source.
+
+By default that is a LunaLux 2110 source with an SDP in it (O-02's
+acceptance). `--image` writes an OBS `image_source` showing a file instead,
+which is what O-03's acceptance needs: a known picture on the canvas for the
+*output* to send, with nothing of LunaLux's on the receiving side of it.
 
 Part of scripts/acceptance.sh. Writing the collection rather than clicking
 through the UI is what makes the acceptance run unattended and repeatable —
@@ -58,23 +63,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True)
     parser.add_argument("--collection", required=True)
-    parser.add_argument("--sdp-file", required=True)
+    parser.add_argument("--sdp-file")
+    parser.add_argument(
+        "--image",
+        help="show this image file instead of a LunaLux source — the picture the "
+        "OBS output is asked to send",
+    )
     parser.add_argument("--interface", default="")
     parser.add_argument("--size", default="1280x720")
     parser.add_argument("--source-name", default="LunaLux Bars")
     parser.add_argument("--scene-name", default="Bars")
     args = parser.parse_args()
 
-    with open(args.sdp_file) as handle:
-        sdp = handle.read()
+    if not args.image and not args.sdp_file:
+        parser.error("one of --sdp-file or --image is required")
 
     width, height = (int(part) for part in args.size.lower().split("x"))
 
-    lunalux = source(
-        args.source_name,
-        SOURCE_ID,
-        {"sdp": sdp, "interface": args.interface},
-    )
+    if args.image:
+        lunalux = source(args.source_name, "image_source", {"file": args.image})
+    else:
+        with open(args.sdp_file) as handle:
+            sdp = handle.read()
+        lunalux = source(
+            args.source_name,
+            SOURCE_ID,
+            {"sdp": sdp, "interface": args.interface},
+        )
     scene = source(
         args.scene_name,
         "scene",
