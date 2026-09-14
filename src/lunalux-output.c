@@ -51,6 +51,28 @@
  *    does get (`start`, `stop`) are the very things a controller has to be
  *    able to cause. The thread does nothing but take a state and reconcile
  *    to it every 100 ms; every call it makes is documented as non-blocking.
+ *
+ * O-04 added a sixth, and it is the one to read before changing anything
+ * here:
+ *
+ * 6. **One transmission, two advertised senders.** OBS's program audio
+ *    leaves as an ST 2110-30 essence of the *same* sender session as the
+ *    video, because that is what makes the two RTP timelines functions of
+ *    one epoch — `lunalux-stream`'s alignment is structural, not arranged,
+ *    and two sessions would each pick their own epoch and be aligned only
+ *    by luck. NMOS, meanwhile, has no way to say "one sender, two flows",
+ *    so this machine advertises **two** IS-04 senders, each with a
+ *    single-essence transport file, exactly as a 2110 device does.
+ *
+ *    The seam between those two facts has a cost, and it is stated rather
+ *    than hidden: a controller disabling the *audio* sender has to take the
+ *    audio essence off the wire for real, and the only way to change what a
+ *    running session carries is to restart it. So it does — which
+ *    interrupts the video for the length of one restart. It is logged when
+ *    it happens. The alternative is an engine that can start two sessions
+ *    on a shared epoch, which is a bigger change than this brief, and the
+ *    alternative to *that* is pretending silence is the same as silence on
+ *    the wire, which it is not.
  */
 
 #include "lunalux-output.h"
@@ -59,6 +81,7 @@
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
+#include <util/dstr.h>
 #include <util/platform.h>
 #include <util/threading.h>
 
@@ -71,6 +94,9 @@
 #define S_INTERFACE "interface"
 #define S_LABEL "label"
 #define S_SEND "send"
+#define S_AUDIO "audio"
+#define S_AUDIO_DESTINATION "audio_destination"
+#define S_AUDIO_CHANNELS "audio_channels"
 /* Not a property: the identity this machine's output keeps for ever. */
 #define S_NMOS_KEY "nmos_key"
 
@@ -103,8 +129,12 @@ struct lunalux_output {
 
 	/* Owned copies of what the sender was opened with. */
 	char *destination;
+	char *audio_destination;
 	char *iface;
 	char *label;
+	/* Channels the running audio essence carries, or 0 if it has none —
+	 * which is also the flag `raw_audio` reads before doing anything. */
+	uint16_t audio_channels;
 
 	/* The running sender's own SDP — the authority, generated once the
 	 * sockets are open. NULL while stopped. */
@@ -122,6 +152,8 @@ struct lunalux_output {
 	uint64_t frames_in;
 	uint64_t frames_no_buffer;
 	uint64_t frames_unpackable;
+	uint64_t audio_blocks_in;
+	uint64_t audio_blocks_refused;
 };
 
 /* ------------------------------------------------------------------ */
@@ -141,6 +173,16 @@ static obs_source_t *settings_window = NULL;
  * same key is the same NMOS resource with the same UUID next launch, so a
  * route a controller made survives a restart. */
 static char *nmos_key = NULL;
+
+/* The audio essence's own identity on the node: the same minted key with a
+ * suffix, so the two senders of one output are provably one machine's and
+ * the audio one survives a restart with the route a controller gave it.
+ *
+ * A suffix rather than a second minted UUID because there is nothing to
+ * mint independently — an output has one identity and two flows — and a
+ * `-` rather than a `:` because the node service reserves the colon for its
+ * own `<app>:<key>` namespacing and refuses a key carrying one. */
+static char *audio_nmos_key = NULL;
 
 static pthread_t node_thread;
 static bool node_thread_running = false;
@@ -230,6 +272,13 @@ static void output_defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, S_INTERFACE, "");
 	obs_data_set_default_string(settings, S_LABEL, "");
 	obs_data_set_default_bool(settings, S_SEND, false);
+	/* Audio on by default: a program feed with no sound is half a
+	 * product, and a plant that wants video alone can say so. */
+	obs_data_set_default_bool(settings, S_AUDIO, true);
+	/* Empty means "two ports past the video", which is this project's own
+	 * spacing and leaves the video flow's RTCP the port in between. */
+	obs_data_set_default_string(settings, S_AUDIO_DESTINATION, "");
+	obs_data_set_default_int(settings, S_AUDIO_CHANNELS, 2);
 }
 
 /* The name this output is advertised by when nobody has chosen one. */
@@ -346,8 +395,45 @@ static void set_status(struct lunalux_output *ctx, const char *fmt, ...)
  *
  * Returns false and fills `why` if this canvas cannot be sent as it is.
  */
+/*
+ * Where the audio essence goes, given the settings.
+ *
+ * An empty setting means "two ports past the video", which is the spacing
+ * every other LunaLux sender uses and which leaves the video flow's RTCP
+ * the port in between. Writing the default out into `out` rather than
+ * leaving it implicit matters: it is what the panel, the log and the NMOS
+ * registration all quote, and an operator on the other end of the plant has
+ * to be told a port rather than a rule.
+ *
+ * Returns false if audio is switched off, or if the video destination is
+ * not something a port can be counted from.
+ */
+static bool audio_destination_of(obs_data_t *settings, char *out, size_t len)
+{
+	if (!obs_data_get_bool(settings, S_AUDIO))
+		return false;
+
+	const char *chosen = obs_data_get_string(settings, S_AUDIO_DESTINATION);
+	if (chosen && chosen[0]) {
+		snprintf(out, len, "%s", chosen);
+		return true;
+	}
+
+	const char *video = obs_data_get_string(settings, S_DESTINATION);
+	if (!video || !video[0])
+		return false;
+	const char *colon = strrchr(video, ':');
+	if (!colon)
+		return false;
+	const int port = atoi(colon + 1);
+	if (port <= 0 || port + 2 > 65535)
+		return false;
+	snprintf(out, len, "%.*s:%d", (int)(colon - video), video, port + 2);
+	return true;
+}
+
 static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSenderConfig *config,
-			char *why, size_t why_len)
+			char *audio, size_t audio_len, char *why, size_t why_len)
 {
 	if (!obs_get_video_info(ovi)) {
 		snprintf(why, why_len, "OBS has no video output configured yet.");
@@ -379,6 +465,27 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 	config->colorimetry = colorimetry;
 	config->ttl = 0;
 	config->multicast_loop = 0;
+
+	/*
+	 * The audio essence. `audio_destination` is a pointer into `audio`,
+	 * which the caller owns for as long as it uses the config — the same
+	 * borrowing rule every other string in it follows.
+	 */
+	if (audio_destination_of(settings, audio, audio_len)) {
+		config->audio_destination = audio;
+		/* Eight is where this stops: OBS's own speaker layouts go no
+		 * wider, and a channel count libobs cannot lay out is one this
+		 * output could never fill. Anything else falls back to stereo
+		 * rather than refusing — an out-of-range number in a settings
+		 * file should not stop a program feed. */
+		long channels = obs_data_get_int(settings, S_AUDIO_CHANNELS);
+		if (channels < 1 || channels > 8)
+			channels = 2;
+		config->audio_channels = (uint16_t)channels;
+	} else {
+		config->audio_destination = NULL;
+		config->audio_channels = 0;
+	}
 	return true;
 }
 
@@ -394,47 +501,92 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
  * machine, all of this is written down and nothing happens, which is not an
  * error (ADR 0022 §"Degradation").
  */
-static void advertise(obs_data_t *settings, const char *sdp)
+static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence essence)
 {
-	if (!nmos_key || !lunalux_node())
+	const char *key = essence == LlEssence_Audio ? audio_nmos_key : nmos_key;
+	if (!key || !lunalux_node())
 		return;
 
 	char scratch[160];
-	const char *label = label_of(settings, scratch, sizeof(scratch));
+	const char *name = label_of(settings, scratch, sizeof(scratch));
 	const char *iface = obs_data_get_string(settings, S_INTERFACE);
+
+	/* One device, two senders — and a controller's routing grid is a list
+	 * of labels, so each has to say which essence it is. */
+	char label[224];
+	snprintf(label, sizeof(label), "%s — %s", name,
+		 essence == LlEssence_Audio ? "audio" : "video");
+	const char *description = essence == LlEssence_Audio
+					  ? "What OBS is playing on this machine, as ST 2110-30"
+					  : "What OBS is showing on this machine, as ST 2110-20";
 
 	char *described = NULL;
 	if (!sdp) {
 		struct obs_video_info ovi;
 		LlSenderConfig config;
+		char audio[128];
 		char why[384];
-		if (!config_from(settings, &ovi, &config, why, sizeof(why))) {
+		if (!config_from(settings, &ovi, &config, audio, sizeof(audio), why, sizeof(why))) {
 			blog(LOG_WARNING, "[lunalux] not advertising the output: %s", why);
 			return;
 		}
-		described = lunalux_sender_describe(&config);
-		if (!described) {
-			blog(LOG_WARNING, "[lunalux] could not describe the output: %s",
-			     lunalux_last_error());
-			return;
-		}
-		sdp = described;
+		described = lunalux_sender_describe(&config, essence);
+	} else {
+		/* The running sender's own description, cut to one essence —
+		 * the authority, and what a controller reads to route from
+		 * this flow. */
+		described = (char *)sdp;
+	}
+	if (!described) {
+		/* An essence this output is not carrying is not a failure to
+		 * report on a timer; it is the operator's own setting. */
+		return;
 	}
 
-	char description[256];
-	snprintf(description, sizeof(description),
-		 "What OBS is showing on this machine, as ST 2110-20");
-
-	int rc = lunalux_node_register_sender(lunalux_node(), nmos_key, label, description, sdp,
+	int rc = lunalux_node_register_sender(lunalux_node(), key, label, description, described,
 					      (iface && iface[0]) ? iface : NULL,
 					      /* controllable: the whole point — a
 					       * controller enabling it is what
 					       * starts the transmission. */
 					      1);
 	if (rc != LL_OK)
-		blog(LOG_WARNING, "[lunalux] could not advertise the output: %s",
-		     lunalux_last_error());
-	lunalux_string_free(described);
+		blog(LOG_WARNING, "[lunalux] could not advertise the output's %s: %s",
+		     essence == LlEssence_Audio ? "audio" : "video", lunalux_last_error());
+	if (described != sdp)
+		lunalux_string_free(described);
+}
+
+/*
+ * Advertise both essences, or take the one that is not there off the node.
+ *
+ * `sender` non-NULL asks each essence's description of the *running*
+ * sender; NULL asks for the prediction. Either way an essence this output
+ * is not carrying is **removed** rather than left behind: a controller
+ * offered a sound sender that no longer exists is a controller about to
+ * route to nothing.
+ */
+static void advertise(obs_data_t *settings, LlSender *sender)
+{
+	if (!lunalux_node())
+		return;
+
+	const LlEssence essences[2] = {LlEssence_Video, LlEssence_Audio};
+	for (int i = 0; i < 2; i++) {
+		char *sdp = sender ? lunalux_sender_sdp(sender, essences[i]) : NULL;
+		if (sender && !sdp) {
+			/* Running, and carrying no such essence. */
+			if (essences[i] == LlEssence_Audio && audio_nmos_key)
+				lunalux_node_remove(lunalux_node(), audio_nmos_key);
+			continue;
+		}
+		advertise_essence(settings, sdp, essences[i]);
+		lunalux_string_free(sdp);
+	}
+
+	/* Not running, and audio switched off in the settings: the sender
+	 * that would have carried it should not be on the node either. */
+	if (!sender && audio_nmos_key && !obs_data_get_bool(settings, S_AUDIO))
+		lunalux_node_remove(lunalux_node(), audio_nmos_key);
 }
 
 /*
@@ -468,12 +620,12 @@ static void log_presence(void)
 }
 
 /* Re-advertise from whatever the output's settings are now. */
-static void advertise_current(const char *sdp)
+static void advertise_current(LlSender *sender)
 {
 	obs_data_t *settings = obs_output_get_settings(the_output);
 	if (!settings)
 		return;
-	advertise(settings, sdp);
+	advertise(settings, sender);
 	obs_data_release(settings);
 }
 
@@ -525,6 +677,18 @@ static void log_session_summary(const struct lunalux_output *ctx)
 	     ctx->frames_in, stats.frames_submitted, stats.frames_sent, ctx->frames_no_buffer,
 	     stats.frames_dropped_queue_full, stats.slots_skipped, stats.packets_sent,
 	     stats.packets_late, stats.late_ns_max, stats.drops_send_blocked);
+	if (stats.audio_frames_pushed || stats.audio_frames_dropped)
+		blog(LOG_INFO,
+		     "[lunalux] audio ended: sample frames from OBS %" PRIu64 ", dropped %" PRIu64
+		     ", silence %" PRIu64 ", clipped samples %" PRIu64
+		     " | buffer peak %" PRIu32 " frames (%.1f ms)",
+		     stats.audio_frames_pushed, stats.audio_frames_dropped,
+		     stats.audio_frames_silence, stats.audio_samples_clipped,
+		     stats.audio_buffer_peak_frames,
+		     ctx->info.audio_sample_rate
+			     ? (double)stats.audio_buffer_peak_frames * 1000.0 /
+				       (double)ctx->info.audio_sample_rate
+			     : 0.0);
 }
 
 static bool output_start(void *data)
@@ -541,8 +705,10 @@ static bool output_start(void *data)
 	obs_data_t *settings = obs_output_get_settings(ctx->output);
 	struct obs_video_info ovi;
 	LlSenderConfig config;
+	char audio_destination[128] = {0};
 	char why[384];
-	if (!config_from(settings, &ovi, &config, why, sizeof(why))) {
+	if (!config_from(settings, &ovi, &config, audio_destination, sizeof(audio_destination), why,
+			 sizeof(why))) {
 		set_status(ctx, "%s", why);
 		obs_output_set_last_error(ctx->output, why);
 		obs_data_release(settings);
@@ -551,9 +717,11 @@ static bool output_start(void *data)
 	}
 
 	bfree(ctx->destination);
+	bfree(ctx->audio_destination);
 	bfree(ctx->iface);
 	bfree(ctx->label);
 	ctx->destination = bstrdup(obs_data_get_string(settings, S_DESTINATION));
+	ctx->audio_destination = bstrdup(config.audio_destination ? config.audio_destination : "");
 	ctx->iface = bstrdup(obs_data_get_string(settings, S_INTERFACE));
 	char scratch[160];
 	ctx->label = bstrdup(label_of(settings, scratch, sizeof(scratch)));
@@ -573,6 +741,29 @@ static bool output_start(void *data)
 		set_status(ctx, "The sender started but would not describe itself.");
 		obs_output_set_last_error(ctx->output, ctx->status);
 		return false;
+	}
+	ctx->audio_channels = ctx->info.audio_channels;
+
+	/*
+	 * What we want from libobs's audio, asked before the capture begins
+	 * because that is when it is read. Interleaved float at the essence's
+	 * own sample rate and channel count, so this plugin neither
+	 * interleaves nor resamples: libobs's own resampler is already in
+	 * that path for every other output and is better tested than anything
+	 * written here would be.
+	 *
+	 * `allow_clipping` is left false — OBS's own limiter is a better
+	 * place to lose headroom than our clamp, which exists as a last line
+	 * and counts what it catches.
+	 */
+	if (ctx->audio_channels) {
+		struct audio_convert_info audio = {
+			.samples_per_sec = ctx->info.audio_sample_rate,
+			.format = AUDIO_FORMAT_FLOAT,
+			.speakers = (enum speaker_layout)ctx->audio_channels,
+			.allow_clipping = false,
+		};
+		obs_output_set_audio_conversion(ctx->output, &audio);
 	}
 
 	/*
@@ -604,8 +795,14 @@ static bool output_start(void *data)
 	ctx->frames_in = 0;
 	ctx->frames_no_buffer = 0;
 	ctx->frames_unpackable = 0;
+	ctx->audio_blocks_in = 0;
+	ctx->audio_blocks_refused = 0;
 
-	char *sdp = lunalux_sender_sdp(sender);
+	/* Both essences in one file: it is what a receiver wants, what
+	 * `lunalux-probe` opens, and what the operator hands the far end. The
+	 * single-essence views are NMOS's business and are cut where they are
+	 * needed. */
+	char *sdp = lunalux_sender_sdp(sender, LlEssence_All);
 	bfree(ctx->sdp);
 	ctx->sdp = sdp ? bstrdup(sdp) : NULL;
 	lunalux_string_free(sdp);
@@ -618,10 +815,20 @@ static bool output_start(void *data)
 		return false;
 	}
 
+	char sound[160];
+	if (ctx->audio_channels)
+		snprintf(sound, sizeof(sound),
+			 "\nAudio: L24 %" PRIu32 " Hz, %u channels, to %s.",
+			 ctx->info.audio_sample_rate, (unsigned)ctx->audio_channels,
+			 ctx->audio_destination);
+	else
+		snprintf(sound, sizeof(sound), "\nAudio: off — this output is sending pictures "
+						"only.");
+
 	set_status(ctx,
-		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s.%s",
+		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s.%s%s",
 		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
-		   colorimetry_name(config.colorimetry), ctx->destination,
+		   colorimetry_name(config.colorimetry), ctx->destination, sound,
 		   ctx->started_by_controller ? "\nStarted by a controller." : "");
 	blog(LOG_INFO,
 	     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
@@ -629,6 +836,11 @@ static bool output_start(void *data)
 	     ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
 	     colorimetry_name(config.colorimetry), ctx->destination,
 	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface");
+	if (ctx->audio_channels)
+		blog(LOG_INFO,
+		     "[lunalux] sending L24 %" PRIu32 " Hz, %u channels to %s",
+		     ctx->info.audio_sample_rate, (unsigned)ctx->audio_channels,
+		     ctx->audio_destination);
 	/* The SDP in the log, in full, and in a file beside the settings: it
 	 * is what somebody on the other end needs, and there should be
 	 * somewhere to get it that is not a log. */
@@ -642,9 +854,13 @@ static bool output_start(void *data)
 	 * the wire — in that order, so a controller that reads the node
 	 * between the two finds a sender it can route from rather than one
 	 * claiming to send something it has not described. */
-	advertise_current(ctx->sdp);
-	if (nmos_key && lunalux_node())
-		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
+	advertise_current(ctx->sender);
+	if (lunalux_node()) {
+		if (nmos_key)
+			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
+		if (audio_nmos_key && ctx->audio_channels)
+			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 1);
+	}
 	log_presence();
 	return true;
 }
@@ -676,8 +892,13 @@ static void output_stop(void *data, uint64_t ts)
 	 * transmitting. The sender stays advertised — it is still somewhere
 	 * a controller can route from, which is the whole point of a
 	 * standing sender. */
-	if (nmos_key && lunalux_node())
-		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+	if (lunalux_node()) {
+		if (nmos_key)
+			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+		if (audio_nmos_key)
+			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 0);
+	}
+	ctx->audio_channels = 0;
 	advertise_current(NULL);
 }
 
@@ -741,6 +962,49 @@ static void output_raw_video(void *data, struct video_data *frame)
 	pthread_mutex_unlock(&ctx->frame_lock);
 }
 
+/*
+ * One block of OBS's program audio, handed to the 2110-30 essence.
+ *
+ * Called on libobs's own audio thread, about every 21 ms. Everything here
+ * is bounded work on a buffer that already exists: the FFI's ring takes the
+ * block, converts it to wire samples on this thread, and returns. Nothing
+ * allocates, nothing waits — a callback that blocked here would stall OBS's
+ * whole audio pipeline, which is the failure this path's landmine test is
+ * named after.
+ *
+ * `LL_AGAIN` is the buffer being full, which means OBS is ahead of the
+ * media clock by a tenth of a second — a clock mismatch rather than
+ * jitter. The block is refused whole rather than half-written (half a block
+ * is a click), and the FFI's counter says what was lost.
+ */
+static void output_raw_audio(void *data, struct audio_data *frames)
+{
+	struct lunalux_output *ctx = data;
+
+	pthread_mutex_lock(&ctx->frame_lock);
+	if (!ctx->sender || !ctx->audio_channels || !frames->data[0] || !frames->frames) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+
+	ctx->audio_blocks_in++;
+	/* Interleaved float, because that is what the conversion asked libobs
+	 * for: one plane, `frames × channels` values. */
+	const int rc = lunalux_sender_audio_push(ctx->sender, (const float *)frames->data[0],
+						 frames->frames);
+	if (rc == LL_AGAIN) {
+		const bool first = ctx->audio_blocks_refused++ == 0;
+		pthread_mutex_unlock(&ctx->frame_lock);
+		if (first)
+			blog(LOG_WARNING,
+			     "[lunalux] the audio buffer is full — OBS is producing sound faster "
+			     "than the media clock takes it. The stream continues; the count is "
+			     "in the panel and in the summary when it stops.");
+		return;
+	}
+	pthread_mutex_unlock(&ctx->frame_lock);
+}
+
 static void output_update(void *data, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(data);
@@ -759,6 +1023,7 @@ static void output_destroy(void *data)
 	ctx->sender = NULL;
 	pthread_mutex_destroy(&ctx->frame_lock);
 	bfree(ctx->destination);
+	bfree(ctx->audio_destination);
 	bfree(ctx->iface);
 	bfree(ctx->label);
 	bfree(ctx->sdp);
@@ -789,6 +1054,9 @@ static int output_dropped_frames(void *data)
 /* Starting and stopping, from all three directions                    */
 /* ------------------------------------------------------------------ */
 
+static void pump_audio_node(void);
+static void apply_settings(obs_data_t *settings);
+
 /*
  * Start the transmission. `by_controller` records who asked, which is what
  * decides whether a controller may later stop it (decision 4).
@@ -810,8 +1078,12 @@ static bool start_sending(bool by_controller)
 	/* The node must not be left saying this machine is transmitting
 	 * something it could not start — the sender-side twin of the
 	 * source's `receiver_closed`. */
-	if (nmos_key && lunalux_node())
-		lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+	if (lunalux_node()) {
+		if (nmos_key)
+			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+		if (audio_nmos_key)
+			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 0);
+	}
 	return false;
 }
 
@@ -843,21 +1115,91 @@ static void pump_node(void)
 		return;
 
 	LlNodeChange change;
-	if (lunalux_node_take_sender_change(lunalux_node(), nmos_key, &change) != LL_OK)
-		return;
-
-	if (change.transmitting) {
-		if (!obs_output_active(the_output)) {
-			blog(LOG_INFO, "[lunalux] a controller started this machine's output%s%s",
-			     change.group ? " to " : "", change.group ? change.group : "");
-			start_sending(true);
+	if (lunalux_node_take_sender_change(lunalux_node(), nmos_key, &change) == LL_OK) {
+		if (change.transmitting) {
+			if (!obs_output_active(the_output)) {
+				blog(LOG_INFO,
+				     "[lunalux] a controller started this machine's output%s%s",
+				     change.group ? " to " : "", change.group ? change.group : "");
+				start_sending(true);
+			}
+		} else if (the_context && the_context->started_by_controller) {
+			blog(LOG_INFO, "[lunalux] a controller stopped this machine's output");
+			stop_sending();
 		}
-	} else if (the_context && the_context->started_by_controller) {
-		blog(LOG_INFO, "[lunalux] a controller stopped this machine's output");
-		stop_sending();
+		lunalux_node_change_release(&change);
 	}
 
+	pump_audio_node();
+}
+
+/*
+ * The audio sender's own half of the same question.
+ *
+ * A controller enabling or disabling the *audio* sender changes what the
+ * transmission carries, and the only way to change that is to restart it
+ * (decision 6 in this file's header). So this writes the operator's setting
+ * and restarts, which is honest — the audio group really does go quiet, and
+ * a controller reading `active` sees the truth — at the cost of a break in
+ * the video for the length of one restart. The break is logged when it
+ * happens, because an unexplained glitch on a program feed is the worst
+ * thing a plugin can do quietly.
+ *
+ * With nothing transmitting there is nothing to restart: the setting is
+ * written and the next start picks it up.
+ */
+static void pump_audio_node(void)
+{
+	if (!audio_nmos_key || !the_output)
+		return;
+
+	LlNodeChange change;
+	if (lunalux_node_take_sender_change(lunalux_node(), audio_nmos_key, &change) != LL_OK)
+		return;
+	const bool wanted = change.transmitting != 0;
 	lunalux_node_change_release(&change);
+
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	if (!settings)
+		return;
+	const bool carrying = the_context && the_context->audio_channels != 0;
+	const bool configured = obs_data_get_bool(settings, S_AUDIO);
+
+	/* A controller may only switch audio *off* if it is the reason it is
+	 * on — the same manual-path rule the video half follows, and the same
+	 * reason: a fresh attachment's resync says "not transmitting" about a
+	 * sender nobody has routed, and acting on that would silence an
+	 * operator's own audio. */
+	if (!wanted && !(the_context && the_context->started_by_controller)) {
+		obs_data_release(settings);
+		return;
+	}
+	if (wanted == configured && wanted == carrying) {
+		obs_data_release(settings);
+		return;
+	}
+
+	blog(LOG_INFO, "[lunalux] a controller switched this machine's audio essence %s",
+	     wanted ? "on" : "off");
+	obs_data_set_bool(settings, S_AUDIO, wanted);
+	apply_settings(settings);
+
+	/*
+	 * Settings normally take effect at the next start — a live sender is
+	 * a group somebody is watching, and reopening it to apply a typed
+	 * character is not a kindness. This one is the exception, because the
+	 * controller asked for a *state* and "it will happen next time" is
+	 * not that state. The video goes with it for the length of one
+	 * restart; that cost is decision 6, and it is said out loud.
+	 */
+	if (obs_output_active(the_output)) {
+		const bool theirs = the_context && the_context->started_by_controller;
+		blog(LOG_INFO, "[lunalux] restarting the transmission to change what it carries "
+			       "— the video will break for a moment");
+		stop_sending();
+		start_sending(theirs);
+	}
+	obs_data_release(settings);
 }
 
 static void *node_loop(void *unused)
@@ -952,13 +1294,27 @@ static void summarize(char *out, size_t len)
 		snprintf(out, len, "%s", ctx->status);
 		return;
 	}
+	char sound[320] = {0};
+	if (ctx->audio_channels && ctx->info.audio_sample_rate)
+		snprintf(sound, sizeof(sound),
+			 "\n\nAudio sample frames %" PRIu64 ", dropped %" PRIu64
+			 ", silence %" PRIu64 ", clipped samples %" PRIu64 ".\n"
+			 "Buffered %.1f ms (peak %.1f ms) — that is how far this machine's "
+			 "sound is behind its picture.",
+			 stats.audio_frames_pushed, stats.audio_frames_dropped,
+			 stats.audio_frames_silence, stats.audio_samples_clipped,
+			 (double)stats.audio_buffer_frames * 1000.0 /
+				 (double)ctx->info.audio_sample_rate,
+			 (double)stats.audio_buffer_peak_frames * 1000.0 /
+				 (double)ctx->info.audio_sample_rate);
+
 	snprintf(out, len,
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".",
+		 "kernel %" PRIu64 ".%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked);
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, sound);
 }
 
 static obs_properties_t *output_properties(void *data)
@@ -984,6 +1340,22 @@ static obs_properties_t *output_properties(void *data)
 						       obs_module_text("Output.Label"),
 						       OBS_TEXT_DEFAULT);
 	obs_property_set_long_description(label, obs_module_text("Output.Label.Hint"));
+
+	obs_property_t *audio =
+		obs_properties_add_bool(props, S_AUDIO, obs_module_text("Output.Audio"));
+	obs_property_set_long_description(audio, obs_module_text("Output.Audio.Hint"));
+
+	obs_property_t *audio_destination =
+		obs_properties_add_text(props, S_AUDIO_DESTINATION,
+					obs_module_text("Output.Audio.Destination"),
+					OBS_TEXT_DEFAULT);
+	obs_property_set_long_description(audio_destination,
+					  obs_module_text("Output.Audio.Destination.Hint"));
+
+	obs_property_t *channels =
+		obs_properties_add_int(props, S_AUDIO_CHANNELS,
+				       obs_module_text("Output.Audio.Channels"), 1, 8, 1);
+	obs_property_set_long_description(channels, obs_module_text("Output.Audio.Channels.Hint"));
 
 	char summary[1024];
 	summarize(summary, sizeof(summary));
@@ -1097,13 +1469,16 @@ struct obs_source_info lunalux_output_settings_info = {
 
 struct obs_output_info lunalux_output_info = {
 	.id = OUTPUT_ID,
-	.flags = OBS_OUTPUT_VIDEO,
+	/* Both essences, always declared. Whether a *transmission* carries
+	 * audio is a setting; what the output type can do is not. */
+	.flags = OBS_OUTPUT_AV,
 	.get_name = output_get_name,
 	.create = output_create,
 	.destroy = output_destroy,
 	.start = output_start,
 	.stop = output_stop,
 	.raw_video = output_raw_video,
+	.raw_audio = output_raw_audio,
 	.update = output_update,
 	.get_defaults = output_defaults,
 	.get_properties = output_properties,
@@ -1211,6 +1586,14 @@ void lunalux_output_load(void)
 		obs_data_set_string(settings, S_NMOS_KEY, nmos_key);
 		save_settings(settings);
 	}
+	/* Derived rather than stored: there is one identity here and two
+	 * flows, so a second minted UUID would be a second thing to keep in
+	 * step for no gain. */
+	struct dstr audio_key;
+	dstr_init_copy(&audio_key, nmos_key);
+	dstr_cat(&audio_key, "-audio");
+	audio_nmos_key = bstrdup(audio_key.array);
+	dstr_free(&audio_key);
 	obs_data_release(settings);
 
 	obs_frontend_add_event_callback(frontend_event, NULL);
@@ -1238,8 +1621,12 @@ void lunalux_output_unload(void)
 	 * there — its identity is kept, so the same machine next launch is
 	 * the same NMOS resource with the route a controller already has.
 	 */
-	if (nmos_key && lunalux_node())
-		lunalux_node_remove(lunalux_node(), nmos_key);
+	if (lunalux_node()) {
+		if (nmos_key)
+			lunalux_node_remove(lunalux_node(), nmos_key);
+		if (audio_nmos_key)
+			lunalux_node_remove(lunalux_node(), audio_nmos_key);
+	}
 
 	obs_source_release(settings_window);
 	settings_window = NULL;
@@ -1247,4 +1634,6 @@ void lunalux_output_unload(void)
 	the_output = NULL;
 	bfree(nmos_key);
 	nmos_key = NULL;
+	bfree(audio_nmos_key);
+	audio_nmos_key = NULL;
 }
