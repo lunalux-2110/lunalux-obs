@@ -11,7 +11,7 @@
 
 cmake_minimum_required(VERSION 3.24)
 
-project(lunalux-obs VERSION 0.1.0 LANGUAGES C)
+project(lunalux-obs VERSION 0.3.0 LANGUAGES C)
 
 if(NOT APPLE OR NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
     message(FATAL_ERROR
