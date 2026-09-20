@@ -91,7 +91,13 @@ target_link_libraries(lunalux-obs PRIVATE
     "-framework libobs"
     "${OBS_APP}/Contents/Frameworks/obs-frontend-api.dylib"
     "-framework CoreFoundation"
-    "-framework Security")
+    "-framework Security"
+    # `lunalux-surface` is in the engine staticlib's closure — it reaches
+    # `lunalux-ffi` through `lunalux-stream`, whether or not this plugin
+    # ever calls it — and its macOS half is IOSurface. A static archive
+    # carries no link requirements of its own, so the framework has to be
+    # named here or the bundle does not link at all.
+    "-framework IOSurface")
 
 set_target_properties(lunalux-obs PROPERTIES
     BUNDLE TRUE
