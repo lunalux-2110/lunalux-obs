@@ -128,24 +128,35 @@ stop_obs() {
     OBS_PID=""
 }
 
+# Put `$1` back at `$2` without a window where `$2` is half-written: `cp`
+# straight onto a live config is a single syscall from the reader's point of
+# view only when nothing else can see it start, and OBS or this script being
+# signalled mid-copy is exactly the case this whole function exists for.
+# `mv` within the same directory is a rename, and a rename is atomic.
+restore_file() {
+    local backup="$1" dest="$2" tmp
+    tmp="$dest.restoring.$$"
+    cp "$backup" "$tmp" && mv "$tmp" "$dest"
+}
+
 cleanup() {
     status=$?
     note "cleaning up"
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
     if [ -f "$WORK/websocket-config.bak" ]; then
-        cp "$WORK/websocket-config.bak" "$WS_CONFIG"
+        restore_file "$WORK/websocket-config.bak" "$WS_CONFIG"
         echo "restored obs-websocket config"
     fi
     if [ -f "$WORK/global.ini.bak" ]; then
-        cp "$WORK/global.ini.bak" "$GLOBAL"
+        restore_file "$WORK/global.ini.bak" "$GLOBAL"
         echo "restored global.ini"
     fi
     # The plugin's own settings: put back what was there, including the
     # identity this machine's output keeps, or remove the file if this run
     # created it.
     if [ -f "$WORK/output.json.bak" ]; then
-        cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
+        restore_file "$WORK/output.json.bak" "$OUTPUT_CONFIG"
         echo "restored the LunaLux output settings"
     else
         rm -f "$OUTPUT_CONFIG"
@@ -156,7 +167,16 @@ cleanup() {
     echo "removed the acceptance scene collection and profile"
     exit $status
 }
-trap cleanup EXIT INT TERM
+# HUP matters as much as INT/TERM here: this project's own dev machines are
+# driven over SSH (scripts/bench-remote.sh), and a dropped connection sends
+# the foreground process HUP, not INT — an unhandled HUP kills the script
+# outright and skips every line above, which is the exact "operator opens
+# OBS to find the test's settings" failure this brief reported. QUIT is the
+# same shape of gap for a local terminal. KILL cannot be added: no process
+# on any Unix system can trap or act on SIGKILL, by kernel design — a `kill
+# -9` on this script (or a lost machine) is the one interruption no trap
+# anywhere could ever soften, and is not particular to this script.
+trap cleanup EXIT INT TERM HUP QUIT
 
 # This machine's senders, as a controller reading IS-04 sees them.
 sender_id() {

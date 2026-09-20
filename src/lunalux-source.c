@@ -54,6 +54,7 @@
 
 #include "lunalux-source.h"
 #include "repack.h"
+#include "interface-name.h"
 
 #include <obs-module.h>
 #include <util/platform.h>
@@ -577,7 +578,12 @@ static void settings_to_context(struct lunalux_source *ctx, obs_data_t *settings
 	bfree(ctx->sdp);
 	bfree(ctx->iface);
 	ctx->sdp = bstrdup(obs_data_get_string(settings, S_SDP));
-	ctx->iface = bstrdup(obs_data_get_string(settings, S_INTERFACE));
+	/* The resolved kernel name, not the raw setting: the same editable
+	 * combo bug as the output (OBS-FIX-01) — a picked entry round-trips
+	 * through settings as its whole decorated label. */
+	char iface_scratch[64];
+	ctx->iface = bstrdup(lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
+							 iface_scratch, sizeof(iface_scratch)));
 }
 
 static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
@@ -634,7 +640,14 @@ static void lunalux_source_update(void *data, obs_data_t *settings)
 {
 	struct lunalux_source *ctx = data;
 	const char *sdp = obs_data_get_string(settings, S_SDP);
-	const char *iface = obs_data_get_string(settings, S_INTERFACE);
+	/* Normalized the same way `ctx->iface` is (below), or every call here
+	 * would compare a decorated label against the kernel name already
+	 * resolved into `ctx->iface` and see a "change" that never happened —
+	 * reopening the receiver, and the group with it, on every unrelated
+	 * settings update. */
+	char iface_scratch[64];
+	const char *iface = lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
+							iface_scratch, sizeof(iface_scratch));
 
 	/*
 	 * OBS calls `update` for any settings change, and reopening a
