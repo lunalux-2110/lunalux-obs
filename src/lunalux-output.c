@@ -276,10 +276,28 @@ static void save_settings(obs_data_t *settings)
 
 static void output_defaults(obs_data_t *settings)
 {
-	/* A group from the administratively-scoped block this project uses
-	 * throughout, and the port every 2110 plant starts at. It is a
-	 * starting point to edit, not a guess at the operator's plan. */
-	obs_data_set_default_string(settings, S_DESTINATION, "239.21.10.9:5004");
+	/*
+	 * OBS-FIX-02: a multicast default here needs an interface default
+	 * to go with it, or "enable the output" on a fresh install sends
+	 * into whichever NIC the kernel's routing table happens to prefer —
+	 * on a multi-homed 2110 machine, rarely the media network, and with
+	 * nothing to join the group at the far end even when it is. Loopback
+	 * needs no such pairing: 127.0.0.0/8 is routed via `lo0`
+	 * unconditionally, so it sends on *any* machine regardless of what
+	 * the interface setting says, which is exactly why the engine's own
+	 * tools (`lunalux-pattern`, Bench) reach for it as the "does this
+	 * send at all" default. The administratively-scoped `239.21.10.0/24`
+	 * block and port 5004 (this project's own starting group) are still
+	 * a starting point to type in, not a guess at the operator's plan —
+	 * they are just no longer what a fresh install sends without being
+	 * asked to.
+	 */
+	obs_data_set_default_string(settings, S_DESTINATION, "127.0.0.1:5004");
+	/* Left empty, paired with the loopback default above: an explicit
+	 * interface here would make the pairing wrong again the moment it
+	 * named a real NIC, since a socket forced onto one interface cannot
+	 * also reach 127.0.0.1. Empty is "let the kernel route", which for a
+	 * loopback destination is always `lo0`. */
 	obs_data_set_default_string(settings, S_INTERFACE, "");
 	obs_data_set_default_string(settings, S_LABEL, "");
 	obs_data_set_default_bool(settings, S_SEND, false);
