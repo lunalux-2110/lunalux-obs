@@ -70,7 +70,8 @@ add_library(lunalux-obs MODULE
     src/plugin-main.c
     src/lunalux-source.c
     src/lunalux-output.c
-    src/repack.c)
+    src/repack.c
+    src/interface-name.c)
 
 target_include_directories(lunalux-obs PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
@@ -124,3 +125,8 @@ add_executable(test-repack tests/test_repack.c src/repack.c)
 target_include_directories(test-repack PRIVATE src)
 target_compile_options(test-repack PRIVATE -Wall -Wextra -Werror)
 add_test(NAME repack COMMAND test-repack)
+
+add_executable(test-interface-name tests/test_interface_name.c src/interface-name.c)
+target_include_directories(test-interface-name PRIVATE src)
+target_compile_options(test-interface-name PRIVATE -Wall -Wextra -Werror)
+add_test(NAME interface-name COMMAND test-interface-name)
