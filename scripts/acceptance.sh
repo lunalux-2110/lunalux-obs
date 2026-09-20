@@ -112,7 +112,13 @@ cleanup() {
     echo "removed the acceptance scene collection and profile"
     exit $status
 }
-trap cleanup EXIT INT TERM
+# HUP and QUIT as well as INT/TERM: this script restores obs-websocket's
+# config and `global.ini`, and these dev machines are driven over SSH
+# (scripts/bench-remote.sh), where a dropped connection sends HUP rather
+# than INT. An unhandled HUP skips every restore above and leaves the
+# operator's OBS holding the test's settings. See output-acceptance.sh for
+# the longer version, including why KILL cannot be added.
+trap cleanup EXIT INT TERM HUP QUIT
 
 note "1. the plugin"
 if [ ! -d "$OBS_DIR/plugins/lunalux-obs.plugin" ]; then
