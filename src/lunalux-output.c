@@ -76,6 +76,7 @@
  */
 
 #include "lunalux-output.h"
+#include "audio-fan.h"
 #include "repack.h"
 #include "lunalux-source.h"
 #include "interface-name.h"
@@ -98,6 +99,27 @@
 #define S_AUDIO "audio"
 #define S_AUDIO_DESTINATION "audio_destination"
 #define S_AUDIO_CHANNELS "audio_channels"
+/*
+ * OBS-05. The audio essence's shape on the wire, which is not always the
+ * shape OBS produces.
+ *
+ * A Blackmagic converter advertises 2ch/1ms in its NMOS capabilities and
+ * answers 200 to that carve — and then silently declines to embed it,
+ * because it embeds only its native 16 channels at 125 us (bench,
+ * 2026-09-21). Receiver capabilities are advertising, not behaviour.
+ *
+ * So the wire shape is a separate choice from what OBS mixes, and `2110`
+ * — an ordinary stereo 2110-30 essence — stays the default. Nobody who
+ * wants plain stereo is given 16 channels they did not ask for
+ * (`manual-paths-are-first-class`).
+ */
+#define S_AUDIO_SHAPE "audio_shape"
+#define AUDIO_SHAPE_2110 "2110"
+#define AUDIO_SHAPE_EMBED "sdi-embed"
+
+/* The shape that converter actually embeds. */
+#define EMBED_CHANNELS 16
+#define EMBED_PACKET_TIME_US 125
 /* Not a property: the identity this machine's output keeps for ever. */
 #define S_NMOS_KEY "nmos_key"
 
@@ -133,9 +155,34 @@ struct lunalux_output {
 	char *audio_destination;
 	char *iface;
 	char *label;
-	/* Channels the running audio essence carries, or 0 if it has none —
-	 * which is also the flag `raw_audio` reads before doing anything. */
+	/* Channels the running audio essence carries **on the wire**, or 0 if
+	 * it has none — which is also the flag `raw_audio` reads before
+	 * doing anything. */
 	uint16_t audio_channels;
+	/* Channels libobs is handing this output, which is the shape the
+	 * operator chose for the mix. Equal to `audio_channels` on an
+	 * ordinary 2110-30 essence and smaller under the SDI embed shape,
+	 * where `raw_audio` fans them out (see `audio-fan.h`). */
+	uint16_t source_channels;
+	/* The interleaved 16-channel frame the fan-out writes into, sized
+	 * once at start rather than per block: `raw_audio` runs on libobs's
+	 * audio thread and must not allocate. NULL unless fanning out. */
+	float *fan_buffer;
+	size_t fan_buffer_frames;
+	/* Sample frames the fan-out could not take because the block was
+	 * bigger than the buffer. Counted rather than silently clipped. */
+	uint64_t audio_blocks_oversized;
+
+	/* The engine this transmission's media clock comes from, when it is
+	 * not the module's.
+	 *
+	 * ADR 0030 §7: every tool reads the one clock this machine's PTP
+	 * service keeps locked, and runs no follower of its own. When that
+	 * service is running, the sender is opened on an engine built over
+	 * it and its SDP declares `ts-refclk:ptp`; when it is not, this is
+	 * NULL, the module's system-clock engine is used, and the SDP says
+	 * `localmac`. Freed when the transmission stops. */
+	LlEngine *clock_engine;
 
 	/* The running sender's own SDP — the authority, generated once the
 	 * sockets are open. NULL while stopped. */
@@ -308,6 +355,10 @@ static void output_defaults(obs_data_t *settings)
 	 * spacing and leaves the video flow's RTCP the port in between. */
 	obs_data_set_default_string(settings, S_AUDIO_DESTINATION, "");
 	obs_data_set_default_int(settings, S_AUDIO_CHANNELS, 2);
+	/* An ordinary 2110-30 essence. The embed carve is a deliberate
+	 * choice for a converter, not something to hand somebody who asked
+	 * for stereo. */
+	obs_data_set_default_string(settings, S_AUDIO_SHAPE, AUDIO_SHAPE_2110);
 }
 
 /* The name this output is advertised by when nobody has chosen one. */
@@ -367,6 +418,57 @@ static enum speaker_layout speakers_for(long channels)
 	default:
 		return SPEAKERS_UNKNOWN;
 	}
+}
+
+/* ------------------------------------------------------------------ */
+/* The machine's clock, and the audio shape                            */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Whether this output is carving its audio for a converter's SDI input.
+ *
+ * Off by default and deliberately: an ordinary 2110-30 receiver wants
+ * stereo at 1 ms, and 125 us packets cost eight times the datagrams for
+ * the same sound.
+ */
+static bool embedding(obs_data_t *settings)
+{
+	const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
+	return shape && strcmp(shape, AUDIO_SHAPE_EMBED) == 0;
+}
+
+/*
+ * The engine whose media clock this output should send on.
+ *
+ * ADR 0030 §7 in one function: read this machine's PTP clock if its
+ * service is running, and otherwise the system clock. **No follower is
+ * started here under any circumstance** (§1) — a plugin that opened its
+ * own PTP port would be a second opinion of the time on a machine that
+ * has one, which is the whole thing ADR 0030 exists to end.
+ *
+ * `*owned` says whether the caller must free what it got. The module's
+ * engine is shared and outlives every output; a host-clock engine is this
+ * transmission's and is freed with it.
+ *
+ * `why` takes a sentence for the log and the panel, always — the operator
+ * should be able to tell "PTP is off on this machine" from "PTP is on and
+ * this stream is on it" without reading an SDP.
+ */
+static LlEngine *clock_engine(bool *owned, char *why, size_t why_len)
+{
+	*owned = false;
+	LlEngine *host = lunalux_engine_new_on_host_clock();
+	if (host) {
+		*owned = true;
+		snprintf(why, why_len, "this machine's PTP clock");
+		return host;
+	}
+	/* Not an error: a machine nobody has switched PTP on for is the
+	 * ordinary case, and the stream is still perfectly good — it just
+	 * says `localmac`, which is the truth. */
+	blog(LOG_INFO, "[lunalux] sending on the system clock — %s", lunalux_last_error());
+	snprintf(why, why_len, "this machine's system clock (free-running)");
+	return lunalux_engine();
 }
 
 /* ------------------------------------------------------------------ */
@@ -546,10 +648,22 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 		long channels = obs_data_get_int(settings, S_AUDIO_CHANNELS);
 		if (speakers_for(channels) == SPEAKERS_UNKNOWN)
 			channels = 2;
-		config->audio_channels = (uint16_t)channels;
+		/* The wire shape, which is not always the mix's (OBS-05).
+		 * Under the embed carve the essence is 16 channels at 125 us
+		 * whatever OBS is mixing, and `raw_audio` fans the mix into
+		 * it — libobs cannot lay out sixteen channels itself, its
+		 * widest is 7.1. */
+		if (embedding(settings)) {
+			config->audio_channels = EMBED_CHANNELS;
+			config->audio_packet_time_us = EMBED_PACKET_TIME_US;
+		} else {
+			config->audio_channels = (uint16_t)channels;
+			config->audio_packet_time_us = 0;
+		}
 	} else {
 		config->audio_destination = NULL;
 		config->audio_channels = 0;
+		config->audio_packet_time_us = 0;
 	}
 	return true;
 }
@@ -599,7 +713,17 @@ static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence e
 			blog(LOG_WARNING, "[lunalux] not advertising the output: %s", why);
 			return;
 		}
-		described = lunalux_sender_describe(&config, essence);
+		/* On the clock a sender started now would actually use, not
+		 * on a fresh system one: a standing advertisement and a
+		 * running sender deriving `ts-refclk` from two different
+		 * clocks is OBS-FIX-03's bug, and PTP-02 left a note in the
+		 * FFI predicting exactly this moment. */
+		bool owned = false;
+		char clock_why[96];
+		LlEngine *clock = clock_engine(&owned, clock_why, sizeof(clock_why));
+		described = lunalux_sender_describe(clock, &config, essence);
+		if (owned)
+			lunalux_engine_free(clock);
 	} else {
 		/* The running sender's own description, cut to one essence —
 		 * the authority, and what a controller reads to route from
@@ -773,12 +897,28 @@ static bool output_start(void *data)
 {
 	struct lunalux_output *ctx = data;
 
-	LlEngine *engine = lunalux_engine();
-	if (!engine) {
+	if (!lunalux_engine()) {
 		set_status(ctx, "The LunaLux engine is not running. See the OBS log.");
 		obs_output_set_last_error(ctx->output, ctx->status);
 		return false;
 	}
+
+	/* ADR 0030 §7: the machine's PTP clock if its service is running,
+	 * the system clock otherwise, and never a follower of our own. Held
+	 * for the transmission, because the clock is baked into the SDP at
+	 * session start and a sender must not outlive the engine it was
+	 * opened on. */
+	bool owns_clock = false;
+	char clock_why[96];
+	LlEngine *engine = clock_engine(&owns_clock, clock_why, sizeof(clock_why));
+/* Every failure path below this point has to give the clock engine back,
+ * and there are five of them. A macro rather than five copies, because
+ * five copies is how the sixth one comes to be missing. */
+#define GIVE_BACK_CLOCK()                                   \
+	do {                                                \
+		if (owns_clock)                             \
+			lunalux_engine_free(engine);        \
+	} while (0)
 
 	obs_data_t *settings = obs_output_get_settings(ctx->output);
 	struct obs_video_info ovi;
@@ -792,6 +932,7 @@ static bool output_start(void *data)
 		obs_output_set_last_error(ctx->output, why);
 		obs_data_release(settings);
 		blog(LOG_WARNING, "[lunalux] cannot send this canvas: %s", why);
+		GIVE_BACK_CLOCK();
 		return false;
 	}
 
@@ -816,15 +957,29 @@ static bool output_start(void *data)
 		obs_output_set_last_error(ctx->output, lunalux_last_error());
 		blog(LOG_WARNING, "[lunalux] the sender would not start (%d): %s", rc,
 		     lunalux_last_error());
+		GIVE_BACK_CLOCK();
 		return false;
 	}
 	if (lunalux_sender_info(sender, &ctx->info) != LL_OK) {
 		lunalux_sender_free(sender);
 		set_status(ctx, "The sender started but would not describe itself.");
 		obs_output_set_last_error(ctx->output, ctx->status);
+		GIVE_BACK_CLOCK();
 		return false;
 	}
 	ctx->audio_channels = ctx->info.audio_channels;
+	/* What OBS will be asked to mix. Equal to the wire shape on an
+	 * ordinary 2110-30 essence; under the embed carve it is whatever the
+	 * operator chose and the fan-out spreads it across sixteen. */
+	{
+		obs_data_t *shape_settings = obs_output_get_settings(ctx->output);
+		long mix = obs_data_get_int(shape_settings, S_AUDIO_CHANNELS);
+		if (speakers_for(mix) == SPEAKERS_UNKNOWN)
+			mix = 2;
+		ctx->source_channels = embedding(shape_settings) ? (uint16_t)mix
+								 : ctx->audio_channels;
+		obs_data_release(shape_settings);
+	}
 
 	/*
 	 * What we want from libobs's audio, asked before the capture begins
@@ -842,10 +997,33 @@ static bool output_start(void *data)
 		struct audio_convert_info audio = {
 			.samples_per_sec = ctx->info.audio_sample_rate,
 			.format = AUDIO_FORMAT_FLOAT,
-			.speakers = speakers_for(ctx->audio_channels),
+			/* The *mix's* layout, never the wire's: libobs has no
+			 * sixteen-channel layout — its widest is 7.1 — so
+			 * asking for one would be asking for a conversion it
+			 * cannot do. The fan-out below is what makes sixteen.
+			 */
+			.speakers = speakers_for(ctx->source_channels),
 			.allow_clipping = false,
 		};
 		obs_output_set_audio_conversion(ctx->output, &audio);
+	}
+
+	/* The frame the fan-out writes into, sized once here because
+	 * `raw_audio` runs on libobs's audio thread and must not allocate.
+	 *
+	 * libobs hands out blocks of AUDIO_OUTPUT_FRAMES; taking four times
+	 * that is a few hundred kilobytes and leaves no realistic block
+	 * unservable. One that somehow still does not fit is counted and
+	 * refused whole rather than half-written, which is the same rule
+	 * `raw_audio` already follows for a full buffer: half a block is a
+	 * click. */
+	bfree(ctx->fan_buffer);
+	ctx->fan_buffer = NULL;
+	ctx->fan_buffer_frames = 0;
+	if (ctx->audio_channels && ctx->source_channels != ctx->audio_channels) {
+		ctx->fan_buffer_frames = (size_t)AUDIO_OUTPUT_FRAMES * 4;
+		ctx->fan_buffer = bmalloc(ctx->fan_buffer_frames * ctx->audio_channels *
+					  sizeof(float));
 	}
 
 	/*
@@ -870,10 +1048,15 @@ static bool output_start(void *data)
 		lunalux_sender_free(sender);
 		set_status(ctx, "OBS would not start this output. See the OBS log.");
 		obs_output_set_last_error(ctx->output, ctx->status);
+		GIVE_BACK_CLOCK();
 		return false;
 	}
 
 	ctx->sender = sender;
+	/* The clock outlives the sender and is freed with it in `stop` — a
+	 * sender must never outlive the engine it was opened on. */
+	ctx->clock_engine = owns_clock ? engine : NULL;
+	ctx->audio_blocks_oversized = 0;
 	ctx->frames_in = 0;
 	ctx->frames_no_buffer = 0;
 	ctx->frames_unpackable = 0;
@@ -894,11 +1077,23 @@ static bool output_start(void *data)
 		ctx->sender = NULL;
 		set_status(ctx, "OBS refused to hand this output its video.");
 		obs_output_set_last_error(ctx->output, ctx->status);
+		GIVE_BACK_CLOCK();
 		return false;
 	}
 
-	char sound[160];
-	if (ctx->audio_channels)
+	char sound[320];
+	if (ctx->audio_channels && ctx->fan_buffer)
+		/* The carve an operator most needs told back to them: their
+		 * stereo mix is on the wire's first two channels and the
+		 * other fourteen are silence. */
+		snprintf(sound, sizeof(sound),
+			 "\nAudio: L24 %" PRIu32 " Hz, %u channels at 125 µs, to %s."
+			 "\nSDI embed carve: your %u-channel mix is on wire channels 1–%u; "
+			 "the rest are silent.",
+			 ctx->info.audio_sample_rate, (unsigned)ctx->audio_channels,
+			 ctx->audio_destination, (unsigned)ctx->source_channels,
+			 (unsigned)ctx->source_channels);
+	else if (ctx->audio_channels)
 		snprintf(sound, sizeof(sound),
 			 "\nAudio: L24 %" PRIu32 " Hz, %u channels, to %s.",
 			 ctx->info.audio_sample_rate, (unsigned)ctx->audio_channels,
@@ -908,9 +1103,10 @@ static bool output_start(void *data)
 						"only.");
 
 	set_status(ctx,
-		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s.%s%s",
+		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s."
+		   "\nClock: %s.%s%s",
 		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
-		   colorimetry_name(config.colorimetry), ctx->destination, sound,
+		   colorimetry_name(config.colorimetry), ctx->destination, clock_why, sound,
 		   ctx->started_by_controller ? "\nStarted by a controller." : "");
 	blog(LOG_INFO,
 	     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
@@ -961,8 +1157,20 @@ static void output_stop(void *data, uint64_t ts)
 	pthread_mutex_lock(&ctx->frame_lock);
 	LlSender *sender = ctx->sender;
 	ctx->sender = NULL;
+	/* Taken under the same lock as the sender: `raw_audio` reads it, and
+	 * it is freed only after the sender is gone. */
+	float *fan = ctx->fan_buffer;
+	ctx->fan_buffer = NULL;
+	ctx->fan_buffer_frames = 0;
 	pthread_mutex_unlock(&ctx->frame_lock);
 	lunalux_sender_free(sender);
+	bfree(fan);
+
+	/* After the sender, never before: a sender must not outlive the
+	 * engine it was opened on. NULL whenever this transmission was on
+	 * the module's shared engine, which nothing here owns. */
+	lunalux_engine_free(ctx->clock_engine);
+	ctx->clock_engine = NULL;
 
 	bfree(ctx->sdp);
 	ctx->sdp = NULL;
@@ -981,6 +1189,7 @@ static void output_stop(void *data, uint64_t ts)
 			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 0);
 	}
 	ctx->audio_channels = 0;
+	ctx->source_channels = 0;
 	advertise_current(NULL);
 }
 
@@ -1072,8 +1281,28 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 	ctx->audio_blocks_in++;
 	/* Interleaved float, because that is what the conversion asked libobs
 	 * for: one plane, `frames × channels` values. */
-	const int rc = lunalux_sender_audio_push(ctx->sender, (const float *)frames->data[0],
-						 frames->frames);
+	const float *samples = (const float *)frames->data[0];
+	if (ctx->fan_buffer) {
+		/* The embed carve: OBS mixed `source_channels` and the wire
+		 * carries sixteen, so spread them (see `audio-fan.h` for
+		 * the mapping). A block too big for the buffer is refused
+		 * whole and counted — half a block is a click. */
+		if (frames->frames > ctx->fan_buffer_frames) {
+			const bool first = ctx->audio_blocks_oversized++ == 0;
+			pthread_mutex_unlock(&ctx->frame_lock);
+			if (first)
+				blog(LOG_WARNING,
+				     "[lunalux] an audio block of %u frames is larger than this "
+				     "output's fan-out buffer (%zu) and was dropped whole. The "
+				     "count is in the panel.",
+				     (unsigned)frames->frames, ctx->fan_buffer_frames);
+			return;
+		}
+		lunalux_fan_out_audio(samples, ctx->fan_buffer, frames->frames,
+				      ctx->source_channels, ctx->audio_channels);
+		samples = ctx->fan_buffer;
+	}
+	const int rc = lunalux_sender_audio_push(ctx->sender, samples, frames->frames);
 	if (rc == LL_AGAIN) {
 		const bool first = ctx->audio_blocks_refused++ == 0;
 		pthread_mutex_unlock(&ctx->frame_lock);
@@ -1103,6 +1332,12 @@ static void output_destroy(void *data)
 	struct lunalux_output *ctx = data;
 	lunalux_sender_free(ctx->sender);
 	ctx->sender = NULL;
+	/* After the sender, for the same reason `stop` does it in that
+	 * order: a sender must not outlive the engine it was opened on. */
+	lunalux_engine_free(ctx->clock_engine);
+	ctx->clock_engine = NULL;
+	bfree(ctx->fan_buffer);
+	ctx->fan_buffer = NULL;
 	pthread_mutex_destroy(&ctx->frame_lock);
 	bfree(ctx->destination);
 	bfree(ctx->audio_destination);
@@ -1450,6 +1685,23 @@ static obs_properties_t *output_properties(void *data)
 	};
 	for (size_t i = 0; i < sizeof(layouts) / sizeof(layouts[0]); i++)
 		obs_property_list_add_int(channels, layouts[i].label, layouts[i].count);
+
+	/*
+	 * OBS-05. The shape on the wire, which is a different question from
+	 * what OBS mixes — and the answer a Blackmagic converter cares
+	 * about. It advertises 2ch/1ms, answers 200 to that carve, and then
+	 * embeds nothing; only its native 16ch/125us reaches the SDI output
+	 * (bench, 2026-09-21).
+	 */
+	obs_property_t *shape = obs_properties_add_list(props, S_AUDIO_SHAPE,
+							obs_module_text("Output.Audio.Shape"),
+							OBS_COMBO_TYPE_LIST,
+							OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(shape, obs_module_text("Output.Audio.Shape.2110"),
+				     AUDIO_SHAPE_2110);
+	obs_property_list_add_string(shape, obs_module_text("Output.Audio.Shape.Embed"),
+				     AUDIO_SHAPE_EMBED);
+	obs_property_set_long_description(shape, obs_module_text("Output.Audio.Shape.Help"));
 	obs_property_set_long_description(channels, obs_module_text("Output.Audio.Channels.Hint"));
 
 	char summary[1024];

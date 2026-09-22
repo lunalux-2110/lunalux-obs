@@ -71,6 +71,7 @@ add_library(lunalux-obs MODULE
     src/lunalux-source.c
     src/lunalux-output.c
     src/repack.c
+    src/audio-fan.c
     src/interface-name.c)
 
 target_include_directories(lunalux-obs PRIVATE
@@ -127,6 +128,11 @@ add_custom_command(TARGET lunalux-obs POST_BUILD
 # --- tests -----------------------------------------------------------------
 
 enable_testing()
+add_executable(test-audio-fan tests/test_audio_fan.c src/audio-fan.c)
+target_include_directories(test-audio-fan PRIVATE src)
+target_compile_options(test-audio-fan PRIVATE -Wall -Wextra -Werror)
+add_test(NAME audio-fan COMMAND test-audio-fan)
+
 add_executable(test-repack tests/test_repack.c src/repack.c)
 target_include_directories(test-repack PRIVATE src)
 target_compile_options(test-repack PRIVATE -Wall -Wextra -Werror)
