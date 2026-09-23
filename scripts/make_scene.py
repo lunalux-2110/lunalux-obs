@@ -142,6 +142,14 @@ def main():
                 "restart_on_activate": False,
                 "is_local_file": True,
             },
+            # OBS-06. On every audio track, as OBS's own UI saves a new
+            # source (Advanced Audio Properties -> Tracks). `source()`'s
+            # default of 0 puts it on *none*, so the tone played in the
+            # scene and never reached the mix any output reads: every run
+            # of this harness before OBS-06 sent digital silence, and
+            # nothing checked, because the checks counted packets rather
+            # than listening to them.
+            extra={"mixers": 255},
         )
         sources.append(tone)
         items.append(item("Tone", tone["uuid"], 2, width, height))

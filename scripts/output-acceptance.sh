@@ -61,6 +61,12 @@ PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
 PROGRAM_SDP="$PLUGIN_CONFIG_DIR/program.sdp"
 GLOBAL="$OBS_DIR/global.ini"
+# OBS 32 keeps the *current* scene collection and profile in user.ini, not
+# global.ini. Restoring only global.ini left every machine this ran on
+# pointing at a collection this script then deleted, so the next ordinary
+# launch of OBS rebuilt it empty — no mic, no desktop audio (OBS-06: the
+# 2026-09-23 bench's OBS sent hours of digital silence that way).
+USER_INI="$OBS_DIR/user.ini"
 NAME="LunaLuxOutputAcceptance"
 SCENE_FILE="$OBS_DIR/basic/scenes/$NAME.json"
 PROFILE_DIR="$OBS_DIR/basic/profiles/$NAME"
@@ -151,6 +157,10 @@ cleanup() {
     if [ -f "$WORK/global.ini.bak" ]; then
         restore_file "$WORK/global.ini.bak" "$GLOBAL"
         echo "restored global.ini"
+    fi
+    if [ -f "$WORK/user.ini.bak" ]; then
+        restore_file "$WORK/user.ini.bak" "$USER_INI"
+        echo "restored user.ini"
     fi
     # The plugin's own settings: put back what was there, including the
     # identity this machine's output keeps, or remove the file if this run
@@ -303,6 +313,11 @@ settings.update({
     # and this run checks the derivation rather than a typed value.
     "audio_destination": "",
     "audio_channels": 2,
+    # Pinned, because these settings are *merged* into whatever the
+    # machine's own output was left on: an owner who last chose the SDI
+    # embed carve (OBS-05) made this run advertise 16 channels and fail
+    # criterion 8 for a reason that had nothing to do with it (OBS-06).
+    "audio_shape": "2110",
 })
 with open(path, "w") as handle:
     json.dump(settings, handle, indent=4)
@@ -364,6 +379,7 @@ grep -E "nmos node|node service" "$WORK/bench.log" | sed 's/^/  /'
 note "5. OBS configuration (backed up, restored on exit)"
 cp "$WS_CONFIG" "$WORK/websocket-config.bak"
 cp "$GLOBAL" "$WORK/global.ini.bak"
+[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
 [ -f "$OUTPUT_CONFIG" ] && cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
