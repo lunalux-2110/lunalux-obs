@@ -179,8 +179,17 @@ sed 's/^/  /' "$WORK/advertised.sdp"
 
 grep -q "^a=ts-refclk:" "$WORK/advertised.sdp"
 check $? "it declares a reference clock (a=ts-refclk) — OBS-FIX-03"
-grep -q "^a=ts-refclk:localmac=" "$WORK/advertised.sdp"
-check $? "and declares it as localmac, which is what a free-running sender can back"
+
+# What that clock is depends on the machine, and either answer is correct:
+# a sender following this machine's PTP service declares
+# `ptp=<version>:<grandmaster>[:<domain>]` (OBS-05, ADR 0030), a
+# free-running one `localmac=<mac>` (RFC 7273). So this checks the line is
+# well-formed, not which clock it names — it used to demand localmac and
+# printed FAIL against OBS-05's correct `ts-refclk:ptp`, which is a
+# misleading thing to read in the middle of a real diagnosis (TOOL-01).
+REFCLK="$(grep -m1 "^a=ts-refclk:" "$WORK/advertised.sdp" | tr -d "\r")"
+printf '%s\n' "$REFCLK" | grep -Eq '^a=ts-refclk:(ptp=(traceable|[A-Za-z0-9.-]+:[0-9A-Fa-f]{2}([-:][0-9A-Fa-f]{2})+(:[0-9]{1,3})?)|localmac=[0-9A-Fa-f]{2}([-:][0-9A-Fa-f]{2}){5})$'
+check $? "and the clock it names is well-formed: ${REFCLK:-(none)}"
 
 # The same file with that one line taken out — the control.
 grep -v "^a=ts-refclk:" "$WORK/advertised.sdp" > "$WORK/no-refclk.sdp"
