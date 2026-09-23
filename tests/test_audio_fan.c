@@ -15,7 +15,9 @@
  * wrong output and wonders why.
  *
  * So the mapping in `audio-fan.h` is pinned here: OBS channel n to wire
- * channel n, silence above the mix, and nothing anywhere else.
+ * channel n, silence above the mix, and nothing anywhere else. OBS-06
+ * added the second carve (the mix on every pair, whole copies only) and
+ * the peak that tells sound from silence; both are pinned below it.
  */
 
 #include "audio-fan.h"
@@ -162,6 +164,104 @@ static void nulls_are_refused_quietly(void)
 	CHECK(out[0] == 0.0f, "nothing was written");
 }
 
+/* ------------------------------------------------------------------ */
+/* OBS-06: the every-pair carve                                        */
+/* ------------------------------------------------------------------ */
+
+/*
+ * The case the carve exists for: stereo on all eight pairs, left on every
+ * odd wire channel and right on every even one, so wherever a converter
+ * embeds, it embeds the programme — and L/R are never swapped by it.
+ */
+static void stereo_is_on_every_pair(void)
+{
+	const size_t frames = 3;
+	float in[3 * 2];
+	float out[3 * WIRE];
+	for (size_t frame = 0; frame < frames; frame++) {
+		in[frame * 2 + 0] = 0.1f * (float)(frame + 1);
+		in[frame * 2 + 1] = -0.2f * (float)(frame + 1);
+	}
+	memset(out, 0x7f, sizeof(out));
+
+	lunalux_replicate_audio(in, out, frames, 2, WIRE);
+
+	for (size_t frame = 0; frame < frames; frame++) {
+		const float *wire = out + frame * WIRE;
+		for (int ch = 0; ch < WIRE; ch += 2) {
+			CHECK(wire[ch] == in[frame * 2 + 0], "left is on every odd wire channel");
+			CHECK(wire[ch + 1] == in[frame * 2 + 1],
+			      "right is on every even wire channel");
+		}
+	}
+}
+
+/* Mono fills all sixteen: one channel of programme, everywhere. */
+static void mono_is_on_every_channel(void)
+{
+	float in[2] = {0.5f, -0.25f};
+	float out[2 * WIRE];
+	memset(out, 0x7f, sizeof(out));
+
+	lunalux_replicate_audio(in, out, 2, 1, WIRE);
+
+	for (int ch = 0; ch < WIRE; ch++) {
+		CHECK(out[ch] == 0.5f, "mono is on every wire channel");
+		CHECK(out[WIRE + ch] == -0.25f, "on the second frame too");
+	}
+}
+
+/*
+ * A layout that does not divide sixteen gets whole copies and silence
+ * above them — 5.1 twice, then four silent channels, never a partial
+ * third copy that would read as a broken layout on a meter.
+ */
+static void a_layout_that_does_not_divide_gets_whole_copies(void)
+{
+	float in[6] = {1, 2, 3, 4, 5, 6};
+	float out[WIRE];
+	memset(out, 0x7f, sizeof(out));
+
+	lunalux_replicate_audio(in, out, 1, 6, WIRE);
+
+	for (int ch = 0; ch < 12; ch++)
+		CHECK(out[ch] == in[ch % 6], "two whole copies of 5.1, in order");
+	for (int ch = 12; ch < WIRE; ch++)
+		CHECK(out[ch] == 0.0f, "and the leftover four are silent");
+}
+
+static void replicate_refuses_nulls_quietly(void)
+{
+	float out[WIRE];
+	memset(out, 0, sizeof(out));
+	lunalux_replicate_audio(NULL, out, 1, 2, WIRE);
+	lunalux_replicate_audio(out, NULL, 1, 2, WIRE);
+	lunalux_replicate_audio(out, out, 1, 0, WIRE);
+	lunalux_replicate_audio(out, out, 1, 2, 0);
+	CHECK(out[0] == 0.0f, "nothing was written");
+}
+
+/* ------------------------------------------------------------------ */
+/* OBS-06: telling sound from silence                                  */
+/* ------------------------------------------------------------------ */
+
+static void the_peak_is_the_largest_magnitude(void)
+{
+	const float block[5] = {0.1f, -0.7f, 0.3f, 0.0f, 0.65f};
+	CHECK(lunalux_audio_peak(block, 5) == 0.7f, "a negative sample counts by magnitude");
+	CHECK(lunalux_audio_peak(block, 1) == 0.1f, "only `count` samples are read");
+}
+
+/* What the bench's OBS actually produced: a block of exact zeros. */
+static void digital_silence_peaks_at_zero(void)
+{
+	float block[64];
+	memset(block, 0, sizeof(block));
+	CHECK(lunalux_audio_peak(block, 64) == 0.0f, "zeros peak at zero");
+	CHECK(lunalux_audio_peak(NULL, 64) == 0.0f, "no block peaks at zero");
+	CHECK(lunalux_audio_peak(block, 0) == 0.0f, "an empty block peaks at zero");
+}
+
 int main(void)
 {
 	a_stereo_mix_lands_on_the_first_pair();
@@ -170,6 +270,12 @@ int main(void)
 	equal_widths_are_a_copy();
 	a_mix_wider_than_the_wire_copies_what_fits();
 	nulls_are_refused_quietly();
+	stereo_is_on_every_pair();
+	mono_is_on_every_channel();
+	a_layout_that_does_not_divide_gets_whole_copies();
+	replicate_refuses_nulls_quietly();
+	the_peak_is_the_largest_magnitude();
+	digital_silence_peaks_at_zero();
 
 	if (failures) {
 		printf("%d check(s) failed\n", failures);

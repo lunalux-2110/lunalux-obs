@@ -30,3 +30,39 @@ void lunalux_fan_out_audio(const float *in, float *out, size_t frames, uint16_t 
 			dst[ch] = src[ch];
 	}
 }
+
+void lunalux_replicate_audio(const float *in, float *out, size_t frames, uint16_t in_channels,
+			     uint16_t out_channels)
+{
+	if (!in || !out || !out_channels || !in_channels)
+		return;
+	if (in_channels >= out_channels) {
+		lunalux_fan_out_audio(in, out, frames, in_channels, out_channels);
+		return;
+	}
+	/* Silence first, for the same reason as above: the leftover top
+	 * channels of a layout that does not divide sixteen are silent by
+	 * construction. */
+	memset(out, 0, frames * out_channels * sizeof(float));
+	const uint16_t copies = out_channels / in_channels;
+	for (size_t frame = 0; frame < frames; frame++) {
+		const float *src = in + frame * in_channels;
+		float *dst = out + frame * out_channels;
+		for (uint16_t copy = 0; copy < copies; copy++)
+			for (uint16_t ch = 0; ch < in_channels; ch++)
+				dst[copy * in_channels + ch] = src[ch];
+	}
+}
+
+float lunalux_audio_peak(const float *samples, size_t count)
+{
+	float peak = 0.0f;
+	if (!samples)
+		return peak;
+	for (size_t i = 0; i < count; i++) {
+		const float magnitude = samples[i] < 0.0f ? -samples[i] : samples[i];
+		if (magnitude > peak)
+			peak = magnitude;
+	}
+	return peak;
+}

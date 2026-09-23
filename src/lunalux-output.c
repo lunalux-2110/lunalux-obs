@@ -88,6 +88,7 @@
 #include <util/threading.h>
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -116,10 +117,23 @@
 #define S_AUDIO_SHAPE "audio_shape"
 #define AUDIO_SHAPE_2110 "2110"
 #define AUDIO_SHAPE_EMBED "sdi-embed"
+/*
+ * OBS-06. The same 16ch/125 us carve with the mix on **every** pair
+ * instead of the first (see `lunalux_replicate_audio`). A second named
+ * option rather than a change to the first, as OBS-05 said it should be:
+ * "carry my programme" and "put it everywhere" are different intents.
+ */
+#define AUDIO_SHAPE_EMBED_ALL "sdi-embed-every-pair"
 
 /* The shape that converter actually embeds. */
 #define EMBED_CHANNELS 16
 #define EMBED_PACKET_TIME_US 125
+
+/* How long the programme may be digital silence before the log and the
+ * panel say so. Long enough that a pause between cues is not an alarm;
+ * short enough that somebody at a monitor hears about it before they have
+ * finished checking cables. */
+#define SILENCE_REPORT_SECONDS 10
 /* Not a property: the identity this machine's output keeps for ever. */
 #define S_NMOS_KEY "nmos_key"
 
@@ -172,6 +186,29 @@ struct lunalux_output {
 	/* Sample frames the fan-out could not take because the block was
 	 * bigger than the buffer. Counted rather than silently clipped. */
 	uint64_t audio_blocks_oversized;
+	/* Under the embed carve: the mix on every pair rather than the first
+	 * (OBS-06, `lunalux_replicate_audio`). */
+	bool replicate;
+
+	/* OBS-06: whether the programme is making any sound at all.
+	 *
+	 * The 2026-09-23 bench put the right shape on the wire, on the right
+	 * clock, for hours — and every sample was zero, because the OBS it
+	 * ran had no audio source in its scene. Nothing said so; the output
+	 * looked exactly like a working one. These make it say so. Written on
+	 * libobs's audio thread under `frame_lock`. */
+	float audio_peak;             /* since this transmission started */
+	uint64_t audio_silent_frames; /* consecutive, at the mix's rate */
+	bool audio_silence_reported;
+
+	/* What the running transmission's audio was started with, so the
+	 * panel can say when the settings have moved on from it — a shape
+	 * change takes effect at the next start, and an operator who does not
+	 * know that reads the old shape on the wire as the new one not
+	 * working. */
+	char running_shape[32];
+	long running_mix;
+	bool running_audio;
 
 	/* The engine this transmission's media clock comes from, when it is
 	 * not the module's.
@@ -195,7 +232,7 @@ struct lunalux_output {
 
 	/* What the settings panel shows and the log said. Always a complete
 	 * sentence; never empty once anything has happened. */
-	char status[512];
+	char status[768];
 
 	uint64_t frames_in;
 	uint64_t frames_no_buffer;
@@ -434,7 +471,42 @@ static enum speaker_layout speakers_for(long channels)
 static bool embedding(obs_data_t *settings)
 {
 	const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
-	return shape && strcmp(shape, AUDIO_SHAPE_EMBED) == 0;
+	return shape && (strcmp(shape, AUDIO_SHAPE_EMBED) == 0 ||
+			 strcmp(shape, AUDIO_SHAPE_EMBED_ALL) == 0);
+}
+
+/* The embed carve with the mix on every pair (OBS-06). */
+static bool replicating(obs_data_t *settings)
+{
+	const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
+	return shape && strcmp(shape, AUDIO_SHAPE_EMBED_ALL) == 0;
+}
+
+/* The mix channel count the settings ask for, as `config_from` reads it. */
+static long mix_channels(obs_data_t *settings)
+{
+	long channels = obs_data_get_int(settings, S_AUDIO_CHANNELS);
+	return speakers_for(channels) == SPEAKERS_UNKNOWN ? 2 : channels;
+}
+
+/* A sample peak as dBFS, for people. */
+static double peak_dbfs(float peak)
+{
+	return peak > 0.0f ? 20.0 * log10((double)peak) : -INFINITY;
+}
+
+/*
+ * The one frame rate a Blackmagic 2110 converter has been measured to
+ * refuse. It answers the IS-05 patch with a bare `400` ("SDP format
+ * refused") at 720p and 1080p alike, and takes the same stream at 60
+ * (NMOS-FIX-01, 2026-09-21; again at the 2026-09-23 bench). That 400 goes
+ * to whoever sent the patch, never to OBS — so this output can only say it
+ * in advance. Only the measured rate: guessing at 25 or 29.97 would be
+ * warning about something nobody has seen.
+ */
+static bool converter_refuses_rate(uint32_t fps_num, uint32_t fps_den)
+{
+	return fps_den != 0 && fps_num == 30 * fps_den;
 }
 
 /*
@@ -645,9 +717,7 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 		 * to stereo rather than refusing — a number somebody edited
 		 * into a settings file by hand should not stop a program
 		 * feed. */
-		long channels = obs_data_get_int(settings, S_AUDIO_CHANNELS);
-		if (speakers_for(channels) == SPEAKERS_UNKNOWN)
-			channels = 2;
+		const long channels = mix_channels(settings);
 		/* The wire shape, which is not always the mix's (OBS-05).
 		 * Under the embed carve the essence is 16 channels at 125 us
 		 * whatever OBS is mixing, and `raw_audio` fans the mix into
@@ -879,18 +949,27 @@ static void log_session_summary(const struct lunalux_output *ctx)
 	     ctx->frames_in, stats.frames_submitted, stats.frames_sent, ctx->frames_no_buffer,
 	     stats.frames_dropped_queue_full, stats.slots_skipped, stats.packets_sent,
 	     stats.packets_late, stats.late_ns_max, stats.drops_send_blocked);
-	if (stats.audio_frames_pushed || stats.audio_frames_dropped)
+	if (stats.audio_frames_pushed || stats.audio_frames_dropped) {
+		/* A word rather than "-inf dBFS" for the one case this number
+		 * exists to catch. */
+		char level[64];
+		if (ctx->audio_peak > 0.0f)
+			snprintf(level, sizeof(level), "%.1f dBFS", peak_dbfs(ctx->audio_peak));
+		else
+			snprintf(level, sizeof(level), "silent — OBS sent only zeros");
 		blog(LOG_INFO,
 		     "[lunalux] audio ended: sample frames from OBS %" PRIu64 ", dropped %" PRIu64
 		     ", silence %" PRIu64 ", clipped samples %" PRIu64
-		     " | buffer peak %" PRIu32 " frames (%.1f ms)",
+		     " | buffer peak %" PRIu32 " frames (%.1f ms) | programme peak %s",
 		     stats.audio_frames_pushed, stats.audio_frames_dropped,
 		     stats.audio_frames_silence, stats.audio_samples_clipped,
 		     stats.audio_buffer_peak_frames,
 		     ctx->info.audio_sample_rate
 			     ? (double)stats.audio_buffer_peak_frames * 1000.0 /
 				       (double)ctx->info.audio_sample_rate
-			     : 0.0);
+			     : 0.0,
+		     level);
+	}
 }
 
 static bool output_start(void *data)
@@ -973,13 +1052,38 @@ static bool output_start(void *data)
 	 * operator chose and the fan-out spreads it across sixteen. */
 	{
 		obs_data_t *shape_settings = obs_output_get_settings(ctx->output);
-		long mix = obs_data_get_int(shape_settings, S_AUDIO_CHANNELS);
-		if (speakers_for(mix) == SPEAKERS_UNKNOWN)
-			mix = 2;
+		const long mix = mix_channels(shape_settings);
 		ctx->source_channels = embedding(shape_settings) ? (uint16_t)mix
 								 : ctx->audio_channels;
+		ctx->replicate = ctx->audio_channels && replicating(shape_settings);
+		const char *shape = obs_data_get_string(shape_settings, S_AUDIO_SHAPE);
+		snprintf(ctx->running_shape, sizeof(ctx->running_shape), "%s",
+			 shape ? shape : "");
+		ctx->running_mix = mix;
+		ctx->running_audio = obs_data_get_bool(shape_settings, S_AUDIO);
 		obs_data_release(shape_settings);
 	}
+
+	/*
+	 * OBS-06: bind to the video and audio OBS has *now*, on every start.
+	 *
+	 * `obs_reset_video` — which is what changing the canvas resolution or
+	 * frame rate in Settings -> Video does — frees the main mix, its
+	 * `video_t` with it, and builds new ones (`obs_free_canvas_mixes` +
+	 * `obs_free_video` in libobs's `obs.c`). An output keeps the pointer it
+	 * was given by `obs_output_set_media`, and this one was given it once,
+	 * at load. So after the first resolution change every start connected
+	 * to a `video_t` that no longer existed: `start_raw_video` found no mix
+	 * for it, `video_input_init` read a stale format and logged "Bad scale
+	 * conversion type", and not one frame arrived — until a whole-OBS
+	 * restart made a new output against the new video (bench, 2026-09-23:
+	 * 720p30 -> 1080p60). OBS's own raw outputs rebind the same way.
+	 *
+	 * Safe here and only here: libobs refuses to reset the video while any
+	 * raw output is connected, so the video cannot change under a running
+	 * transmission — only between one and the next.
+	 */
+	obs_output_set_media(ctx->output, obs_get_video(), obs_get_audio());
 
 	/*
 	 * What we want from libobs's audio, asked before the capture begins
@@ -1032,13 +1136,16 @@ static bool output_start(void *data)
 	 * samples the wire carries — so the repack below is a bit-packing
 	 * and nothing else. Narrow range, always: ST 2110-20 is.
 	 *
-	 * Width and height left zero mean "the output's own size", which is
-	 * the canvas: this output never scales.
+	 * The size is the canvas's, stated rather than left zero. Zero means
+	 * "the output's own size" — but libobs resolves it by *writing* that
+	 * size into the stored conversion the first time it is read, from the
+	 * `video_t` the output is bound to. Stated, it cannot be a size from
+	 * some earlier canvas. This output never scales either way.
 	 */
 	struct video_scale_info conversion = {
 		.format = VIDEO_FORMAT_I210,
-		.width = 0,
-		.height = 0,
+		.width = ovi.output_width,
+		.height = ovi.output_height,
 		.range = VIDEO_RANGE_PARTIAL,
 		.colorspace = ovi.colorspace,
 	};
@@ -1057,6 +1164,9 @@ static bool output_start(void *data)
 	 * sender must never outlive the engine it was opened on. */
 	ctx->clock_engine = owns_clock ? engine : NULL;
 	ctx->audio_blocks_oversized = 0;
+	ctx->audio_peak = 0.0f;
+	ctx->audio_silent_frames = 0;
+	ctx->audio_silence_reported = false;
 	ctx->frames_in = 0;
 	ctx->frames_no_buffer = 0;
 	ctx->frames_unpackable = 0;
@@ -1082,7 +1192,16 @@ static bool output_start(void *data)
 	}
 
 	char sound[320];
-	if (ctx->audio_channels && ctx->fan_buffer)
+	if (ctx->audio_channels && ctx->fan_buffer && ctx->replicate)
+		snprintf(sound, sizeof(sound),
+			 "\nAudio: L24 %" PRIu32 " Hz, %u channels at 125 µs, to %s."
+			 "\nSDI embed carve, every pair: your %u-channel mix is repeated "
+			 "across all %u wire channels.",
+			 ctx->info.audio_sample_rate, (unsigned)ctx->audio_channels,
+			 ctx->audio_destination, (unsigned)ctx->source_channels,
+			 (unsigned)(ctx->audio_channels / ctx->source_channels *
+				    ctx->source_channels));
+	else if (ctx->audio_channels && ctx->fan_buffer)
 		/* The carve an operator most needs told back to them: their
 		 * stereo mix is on the wire's first two channels and the
 		 * other fourteen are silence. */
@@ -1102,12 +1221,24 @@ static bool output_start(void *data)
 		snprintf(sound, sizeof(sound), "\nAudio: off — this output is sending pictures "
 						"only.");
 
+	/* Said before anybody patches a converter to it, because the
+	 * converter's refusal will not reach this panel. */
+	const bool rate_refused = converter_refuses_rate(ctx->info.fps_num, ctx->info.fps_den);
 	set_status(ctx,
 		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s."
-		   "\nClock: %s.%s%s",
+		   "\nClock: %s.%s%s%s",
 		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
 		   colorimetry_name(config.colorimetry), ctx->destination, clock_why, sound,
+		   rate_refused ? "\n\n30 fps: a Blackmagic 2110 converter refuses this rate."
+				  "\nIts patch fails with 400 \"SDP format refused\"."
+				  "\nFor a converter, set Settings → Video → FPS to 60."
+				: "",
 		   ctx->started_by_controller ? "\nStarted by a controller." : "");
+	if (rate_refused)
+		blog(LOG_WARNING,
+		     "[lunalux] the canvas is 30 fps. Blackmagic 2110 converters refuse 30 fps "
+		     "(a patch answers 400 \"SDP format refused\") and take 60 — set Settings -> "
+		     "Video -> FPS to 60 if a converter is receiving this output.");
 	blog(LOG_INFO,
 	     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
 	     " %s to %s on %s",
@@ -1244,7 +1375,7 @@ static void output_raw_video(void *data, struct video_data *frame)
 		if (first)
 			blog(LOG_WARNING,
 			     "[lunalux] a frame from OBS could not be packed (%ux%u, strides "
-			     "%u/%u/%u) — restart the output after a resolution change",
+			     "%u/%u/%u) — stop and start the output",
 			     ctx->info.width, ctx->info.height, strides[0], strides[1], strides[2]);
 		return;
 	}
@@ -1282,6 +1413,31 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 	/* Interleaved float, because that is what the conversion asked libobs
 	 * for: one plane, `frames × channels` values. */
 	const float *samples = (const float *)frames->data[0];
+
+	/* OBS-06: is the programme making any sound? Measured on the mix as
+	 * OBS handed it over, before any carve, because the question is about
+	 * OBS's scene rather than about the wire. Exact zero is the test —
+	 * that is what libobs mixes when no source is producing anything, and
+	 * a quiet-but-live source is not this warning's business. */
+	const float block_peak =
+		lunalux_audio_peak(samples, (size_t)frames->frames * ctx->source_channels);
+	if (block_peak > ctx->audio_peak)
+		ctx->audio_peak = block_peak;
+	bool say_silent = false, say_back = false;
+	if (block_peak == 0.0f) {
+		ctx->audio_silent_frames += frames->frames;
+		if (!ctx->audio_silence_reported &&
+		    ctx->audio_silent_frames >=
+			    (uint64_t)SILENCE_REPORT_SECONDS * ctx->info.audio_sample_rate) {
+			ctx->audio_silence_reported = true;
+			say_silent = true;
+		}
+	} else {
+		say_back = ctx->audio_silence_reported;
+		ctx->audio_silent_frames = 0;
+		ctx->audio_silence_reported = false;
+	}
+
 	if (ctx->fan_buffer) {
 		/* The embed carve: OBS mixed `source_channels` and the wire
 		 * carries sixteen, so spread them (see `audio-fan.h` for
@@ -1298,22 +1454,32 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 				     (unsigned)frames->frames, ctx->fan_buffer_frames);
 			return;
 		}
-		lunalux_fan_out_audio(samples, ctx->fan_buffer, frames->frames,
-				      ctx->source_channels, ctx->audio_channels);
+		if (ctx->replicate)
+			lunalux_replicate_audio(samples, ctx->fan_buffer, frames->frames,
+						ctx->source_channels, ctx->audio_channels);
+		else
+			lunalux_fan_out_audio(samples, ctx->fan_buffer, frames->frames,
+					      ctx->source_channels, ctx->audio_channels);
 		samples = ctx->fan_buffer;
 	}
 	const int rc = lunalux_sender_audio_push(ctx->sender, samples, frames->frames);
-	if (rc == LL_AGAIN) {
-		const bool first = ctx->audio_blocks_refused++ == 0;
-		pthread_mutex_unlock(&ctx->frame_lock);
-		if (first)
-			blog(LOG_WARNING,
-			     "[lunalux] the audio buffer is full — OBS is producing sound faster "
-			     "than the media clock takes it. The stream continues; the count is "
-			     "in the panel and in the summary when it stops.");
-		return;
-	}
+	const bool first_refusal = rc == LL_AGAIN && ctx->audio_blocks_refused++ == 0;
 	pthread_mutex_unlock(&ctx->frame_lock);
+
+	if (first_refusal)
+		blog(LOG_WARNING,
+		     "[lunalux] the audio buffer is full — OBS is producing sound faster "
+		     "than the media clock takes it. The stream continues; the count is "
+		     "in the panel and in the summary when it stops.");
+	if (say_silent)
+		blog(LOG_WARNING,
+		     "[lunalux] OBS's programme audio has been digital silence for %d s. "
+		     "The audio flow is running and carrying nothing: no source in this "
+		     "scene collection is making sound, or every one is muted. Check the "
+		     "Audio Mixer.",
+		     SILENCE_REPORT_SECONDS);
+	if (say_back)
+		blog(LOG_INFO, "[lunalux] OBS's programme audio has sound again.");
 }
 
 static void output_update(void *data, obs_data_t *settings)
@@ -1611,27 +1777,60 @@ static void summarize(char *out, size_t len)
 		snprintf(out, len, "%s", ctx->status);
 		return;
 	}
-	char sound[320] = {0};
+	/* OBS-06: whether there is any sound in it — the first question at a
+	 * silent monitor, and one the counters above cannot answer. */
+	char level[256] = {0};
+	if (ctx->audio_channels && ctx->audio_silence_reported)
+		snprintf(level, sizeof(level),
+			 "\nProgramme audio: SILENT.\n"
+			 "OBS is sending digital silence — nothing in this scene is making "
+			 "sound, or every source is muted.\nCheck the Audio Mixer.");
+	else if (ctx->audio_channels && ctx->audio_peak > 0.0f)
+		snprintf(level, sizeof(level), "\nProgramme audio: peak %.1f dBFS since this started.",
+			 peak_dbfs(ctx->audio_peak));
+	else if (ctx->audio_channels)
+		snprintf(level, sizeof(level),
+			 "\nProgramme audio: no sound yet since this started.");
+
+	char sound[640] = {0};
 	if (ctx->audio_channels && ctx->info.audio_sample_rate)
 		snprintf(sound, sizeof(sound),
 			 "\n\nAudio sample frames %" PRIu64 ", dropped %" PRIu64
 			 ", silence %" PRIu64 ", clipped samples %" PRIu64 ".\n"
 			 "Buffered %.1f ms (peak %.1f ms) — that is how far this machine's "
-			 "sound is behind its picture.",
+			 "sound is behind its picture.%s",
 			 stats.audio_frames_pushed, stats.audio_frames_dropped,
 			 stats.audio_frames_silence, stats.audio_samples_clipped,
 			 (double)stats.audio_buffer_frames * 1000.0 /
 				 (double)ctx->info.audio_sample_rate,
 			 (double)stats.audio_buffer_peak_frames * 1000.0 /
-				 (double)ctx->info.audio_sample_rate);
+				 (double)ctx->info.audio_sample_rate,
+			 level);
+
+	/* OBS-06: the settings have moved on from what is running. An audio
+	 * change takes effect at the next start (a live sender is a group
+	 * somebody is watching), and an operator who is not told so reads the
+	 * old shape on the wire as the new one not working. */
+	char pending[192] = {0};
+	obs_data_t *settings = the_output ? obs_output_get_settings(the_output) : NULL;
+	if (settings) {
+		const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
+		if (obs_data_get_bool(settings, S_AUDIO) != ctx->running_audio ||
+		    strcmp(shape ? shape : "", ctx->running_shape) != 0 ||
+		    mix_channels(settings) != ctx->running_mix)
+			snprintf(pending, sizeof(pending),
+				 "\n\nThe audio settings have changed since this started.\n"
+				 "Stop and start the output to send them.");
+		obs_data_release(settings);
+	}
 
 	snprintf(out, len,
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s",
+		 "kernel %" PRIu64 ".%s%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, sound);
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, sound, pending);
 }
 
 static obs_properties_t *output_properties(void *data)
@@ -1701,10 +1900,12 @@ static obs_properties_t *output_properties(void *data)
 				     AUDIO_SHAPE_2110);
 	obs_property_list_add_string(shape, obs_module_text("Output.Audio.Shape.Embed"),
 				     AUDIO_SHAPE_EMBED);
+	obs_property_list_add_string(shape, obs_module_text("Output.Audio.Shape.EmbedAll"),
+				     AUDIO_SHAPE_EMBED_ALL);
 	obs_property_set_long_description(shape, obs_module_text("Output.Audio.Shape.Help"));
 	obs_property_set_long_description(channels, obs_module_text("Output.Audio.Channels.Hint"));
 
-	char summary[1024];
+	char summary[2048];
 	summarize(summary, sizeof(summary));
 	obs_property_t *status = obs_properties_add_text(props, "status", summary, OBS_TEXT_INFO);
 	obs_property_text_set_info_type(status, (the_context && the_context->sender)

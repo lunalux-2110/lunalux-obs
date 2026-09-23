@@ -56,6 +56,13 @@ And, the other way:
   clock, which is what makes them align; measured A/V skew on this machine
   is +1.13 ms, of which 1.00 ms is the packetization lead-in every
   conformant 2110-30 sender pays.
+- **Carves the audio for an SDI converter** when asked: 16 channels at
+  125 µs, the only shape a Blackmagic 2110 converter embeds. Your mix goes
+  on the first pair, or on every pair. It is stamped with this machine's
+  PTP clock when LunaLux's PTP service is on.
+- Says so when the programme is **silent**. Ten seconds of digital silence
+  is a warning in the log and the panel, not a stream that looks fine and
+  carries nothing.
 
 ## Install
 
