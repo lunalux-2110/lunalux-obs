@@ -35,6 +35,12 @@ PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
 PROGRAM_SDP="$PLUGIN_CONFIG_DIR/program.sdp"
 GLOBAL="$OBS_DIR/global.ini"
+# OBS 32 keeps the *current* scene collection and profile in user.ini, not
+# global.ini. Restoring only global.ini left every machine this ran on
+# pointing at a collection this script then deleted, so the next ordinary
+# launch of OBS rebuilt it empty — no mic, no desktop audio (OBS-06: the
+# 2026-09-23 bench's OBS sent hours of digital silence that way).
+USER_INI="$OBS_DIR/user.ini"
 NAME="LunaLuxEmbedAcceptance"
 SCENE_FILE="$OBS_DIR/basic/scenes/$NAME.json"
 PROFILE_DIR="$OBS_DIR/basic/profiles/$NAME"
@@ -76,6 +82,7 @@ cleanup() {
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
+    [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
     rm -f "$HOME/Library/Caches/LunaLux/ptp-clock.v1"
 }
 trap cleanup EXIT INT TERM
@@ -116,6 +123,7 @@ echo "evidence: $OUT"
 # ------------------------------------------------------------ OBS's setup
 [ -f "$OUTPUT_CONFIG" ] && { SAVED_CONFIG="$WORK/output.json.bak"; cp "$OUTPUT_CONFIG" "$SAVED_CONFIG"; }
 [ -f "$GLOBAL" ] && cp "$GLOBAL" "$WORK/global.ini.bak"
+[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
 mkdir -p "$OBS_DIR/basic/scenes" "$PROFILE_DIR" "$PLUGIN_CONFIG_DIR"
 # A silent still on the canvas: this run looks at what the SDP says, not at
 # pixels or sound, so the scene only has to exist and be loadable.

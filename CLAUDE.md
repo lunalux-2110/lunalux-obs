@@ -23,14 +23,22 @@ boundary is a repo boundary (ADR 0003).
 - The briefs are `lunalux-meta/workflow/task-briefs/O-02-*.md` (the source),
   `N-03-*.md` (the node service and self-registration) and `O-03-*.md` (the
   output).
-- Three acceptance scripts, all unattended and all restoring what they
+- Three core acceptance scripts, all unattended and all restoring what they
   touch: `scripts/acceptance.sh` (the pixel path in),
   `scripts/nmos-acceptance.sh` (the NMOS path) and
   `scripts/output-acceptance.sh` (the pixel and audio paths out, plus IS-05
   on both essences and the senders' lifecycle). Run them against a new OBS
   major — libobs has no stable ABI across them.
+- `scripts/obs06-acceptance.sh` checks what is *in* the audio essence (a
+  capture, per wire channel), and that the output survives a canvas change.
+  `scripts/obs06-embed-check.sh` is the owner's run-and-hold at a converter.
+- **OBS 32 keeps the current scene collection in `user.ini`**, not
+  `global.ini`. Any script that launches OBS on its own collection must back
+  up and restore both, or the user's next OBS opens an empty collection.
+- **`make_scene.py` sources need `mixers` set to be heard.** A source saved
+  with `mixers: 0` is on no audio track, and no output hears it.
 
-## Three things about the output that are not obvious
+## Four things about the output that are not obvious
 - **OBS gives an output no user interface of its own.** The settings panel
   is a hidden *source* type whose properties are the output's, opened from
   the Tools menu with `obs_frontend_open_source_properties`. It is the only
@@ -46,3 +54,9 @@ boundary is a repo boundary (ADR 0003).
   with a single-essence transport file each. The cost is that changing what
   the transmission carries means restarting it, video included. See
   decision 6 in `src/lunalux-output.c`.
+- **The output rebinds to OBS's video and audio on every start**
+  (`obs_output_set_media` in `output_start`). Changing the canvas in Settings
+  -> Video frees the old `video_t` and makes a new one. An output bound once,
+  at load, then starts against freed memory: 0 frames, sometimes "Bad scale
+  conversion type", until OBS restarts (OBS-06). The call looks redundant.
+  It is not.

@@ -1,0 +1,20 @@
+/Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/A-audio.pcap: expecting the first-pair carve
+  16000 packets, 288 B payload, timestamp step 6, 5506 packets/s
+  wire  1:   silent         0 Hz
+  wire  2:   silent         0 Hz
+  wire  3:   silent         0 Hz
+  wire  4:   silent         0 Hz
+  wire  5:   silent         0 Hz
+  wire  6:   silent         0 Hz
+  wire  7:   silent         0 Hz
+  wire  8:   silent         0 Hz
+  wire  9:   silent         0 Hz
+  wire 10:   silent         0 Hz
+  wire 11:   silent         0 Hz
+  wire 12:   silent         0 Hz
+  wire 13:   silent         0 Hz
+  wire 14:   silent         0 Hz
+  wire 15:   silent         0 Hz
+  wire 16:   silent         0 Hz
+  - wire 1 is not the left tone (0 Hz)
+  - wire 2 is not the right tone (0 Hz)

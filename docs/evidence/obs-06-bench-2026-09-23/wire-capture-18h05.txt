@@ -1,0 +1,20 @@
+/private/tmp/claude-501/-Users-engineer-Desktop-Project-2110/c3cdd9b9-6aa7-4f05-ba2e-a01bdd0e2dd3/scratchpad/obs-audio-now.pcap: expecting the first-pair carve
+  15998 packets, 288 B payload, timestamp step 6, 8000 packets/s
+  wire  1:   silent  
+  wire  2:   silent  
+  wire  3:   silent  
+  wire  4:   silent  
+  wire  5:   silent  
+  wire  6:   silent  
+  wire  7:   silent  
+  wire  8:   silent  
+  wire  9:   silent  
+  wire 10:   silent  
+  wire 11:   silent  
+  wire 12:   silent  
+  wire 13:   silent  
+  wire 14:   silent  
+  wire 15:   silent  
+  wire 16:   silent  
+  - wire 1 is not the 500 Hz left tone
+  - wire 2 is not the 1000 Hz right tone

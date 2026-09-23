@@ -41,6 +41,12 @@ IFACE="${1:-lo0}"
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 GLOBAL="$OBS_DIR/global.ini"
+# OBS 32 keeps the *current* scene collection and profile in user.ini, not
+# global.ini. Restoring only global.ini left every machine this ran on
+# pointing at a collection this script then deleted, so the next ordinary
+# launch of OBS rebuilt it empty — no mic, no desktop audio (OBS-06: the
+# 2026-09-23 bench's OBS sent hours of digital silence that way).
+USER_INI="$OBS_DIR/user.ini"
 NAME="LunaLuxAcceptance"
 SCENE_FILE="$OBS_DIR/basic/scenes/$NAME.json"
 PROFILE_DIR="$OBS_DIR/basic/profiles/$NAME"
@@ -107,6 +113,10 @@ cleanup() {
         cp "$WORK/global.ini.bak" "$GLOBAL"
         echo "restored global.ini"
     fi
+    if [ -f "$WORK/user.ini.bak" ]; then
+        cp "$WORK/user.ini.bak" "$USER_INI"
+        echo "restored user.ini"
+    fi
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     echo "removed the acceptance scene collection and profile"
@@ -148,6 +158,7 @@ sed 's/^/  /' "$WORK/stream.sdp"
 note "3. OBS configuration (backed up, restored on exit)"
 cp "$WS_CONFIG" "$WORK/websocket-config.bak"
 cp "$GLOBAL" "$WORK/global.ini.bak"
+[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
 
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys

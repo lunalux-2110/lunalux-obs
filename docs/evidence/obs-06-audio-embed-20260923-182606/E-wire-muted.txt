@@ -1,0 +1,22 @@
+/Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/E-audio.pcap: expecting the every-pair carve
+  8000 packets, 288 B payload, timestamp step 12, 4459 packets/s
+  5900 gaps in the RTP timeline (packets the capture missed or the sender skipped) — each sample is measured at its own timestamp, so they cost precision, not correctness
+  wire  1:   silent  
+  wire  2:   silent  
+  wire  3:   silent  
+  wire  4:   silent  
+  wire  5:   silent  
+  wire  6:   silent  
+  wire  7:   silent  
+  wire  8:   silent  
+  wire  9:   silent  
+  wire 10:   silent  
+  wire 11:   silent  
+  wire 12:   silent  
+  wire 13:   silent  
+  wire 14:   silent  
+  wire 15:   silent  
+  wire 16:   silent  
+  - not 16ch at 125 µs: 288 B payload, step 12
+  - wire 1 is not the 500 Hz left tone
+  - wire 2 is not the 1000 Hz right tone

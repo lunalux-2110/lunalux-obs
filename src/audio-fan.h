@@ -49,7 +49,9 @@
  * broadcast does, but it is a different intent from "carry my programme",
  * and guessing between them by putting a mix somewhere the operator did
  * not ask for is how audio ends up where it should not be. Silence above
- * the mix is the honest carve, and the settings panel says so.
+ * the mix is the honest carve, and the settings panel says so. The slate
+ * intent now exists as its own named option (OBS-06,
+ * `lunalux_replicate_audio` below), and this mapping is unchanged by it.
  *
  * # Constraints
  *
@@ -61,3 +63,50 @@
  */
 void lunalux_fan_out_audio(const float *in, float *out, size_t frames, uint16_t in_channels,
 			   uint16_t out_channels);
+
+/*
+ * The same mix on every pair: `in_channels` repeated across `out_channels`
+ * in **whole copies**, and whatever is left over at the top silent.
+ *
+ * # Why a second carve exists (OBS-06)
+ *
+ * The first carve puts a stereo mix on wire channels 1 and 2 and nowhere
+ * else. At the 2026-09-23 bench, the *pattern* generator's channel ident
+ * was never heard on SDI channels 1–2 of the converter — only from 3
+ * upwards — and whether that is an offset or a drop could not be told by
+ * ear. A programme on 1–2 alone is exactly the sound that bench cannot
+ * hear. This carve is the slate-feed intent OBS-05 named and deliberately
+ * did not guess at: the same programme on all eight pairs, so wherever
+ * the converter embeds, it embeds sound.
+ *
+ * | mix | wire | copies |
+ * |---|---|---|
+ * | stereo (L R)  | L R L R … L R        | 8, every pair |
+ * | mono          | M on all sixteen     | 16 |
+ * | 4.0           | 1 2 3 4 1 2 3 4 …    | 4 |
+ * | 5.1           | 1–6, 1–6, then 13–16 silent | 2 |
+ * | 7.1           | 1–8, 1–8             | 2 |
+ *
+ * Whole copies only: a partial copy of a 5.1 mix in the top four channels
+ * would read as a different, broken layout to anybody looking at a meter.
+ *
+ * Same constraints as `lunalux_fan_out_audio`: no allocation, bounded, and
+ * `out` holds `frames * out_channels` floats. A mix wider than the wire
+ * degrades to that function's copy-what-fits.
+ */
+void lunalux_replicate_audio(const float *in, float *out, size_t frames, uint16_t in_channels,
+			     uint16_t out_channels);
+
+/*
+ * The largest absolute sample in `samples` floats, 0 for none.
+ *
+ * What lets the output say "you are sending silence" instead of leaving an
+ * operator at a monitor to wonder whether the path or the programme is at
+ * fault — which is the question the 2026-09-23 bench could not answer: the
+ * wire carried the right shape, the right clock, and nothing but zeros,
+ * because the OBS it was running had no audio source in its scene.
+ *
+ * Bounded: one pass over a block libobs already handed us. Not a meter —
+ * no ballistics, no weighting — just enough to tell sound from none.
+ */
+float lunalux_audio_peak(const float *samples, size_t count);

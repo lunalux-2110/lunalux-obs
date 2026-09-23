@@ -1,0 +1,13 @@
+lunalux-bench: ptp following domain 127 on en5 — the whole machine sends on this clock
+LunaLux Bench
+  settings  /Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/lunalux.toml
+  device    not set yet — name one in Settings
+  interface en5
+  results   /Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/results
+  ptp       following domain 127 on en5
+  nmos node 10.0.0.100:7841 — advertised as "LunaLux (10.0.0.100)"
+
+  open http://127.0.0.1:7840
+
+No device control address is set — sending, receiving, and loopback all still work.
+lunalux-bench: lunalux-obs (4921) stopped renewing its lease on this machine's node service, so its 0 resource(s) have been taken off the node. Its identities are kept, so the same resources come back with the same ids when it returns.
