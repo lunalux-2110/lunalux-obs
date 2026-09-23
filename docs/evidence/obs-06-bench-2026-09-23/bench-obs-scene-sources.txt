@@ -1,0 +1,6 @@
+The scene collection the bench OBS was running (LunaLuxOutputAcceptance, rebuilt empty by OBS):
+  screen_capture   'macOS Screen Capture'       mixers=255
+  scene            'Scene'                      mixers=0
+  DesktopAudioDevice1: none
+  DesktopAudioDevice2: none
+  AuxAudioDevice1: none

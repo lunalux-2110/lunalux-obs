@@ -3,6 +3,12 @@
 #
 #   bash scripts/obs05-embed-check.sh [group] [iface]
 #
+# SUPERSEDED by scripts/obs06-embed-check.sh (OBS-06). This one listens to
+# whatever the running OBS is playing, and at the 2026-09-23 bench that was
+# nothing — so it could not tell a broken path from a silent programme.
+# The OBS-06 check brings its own tone and answers the channel-map
+# question too. Kept for its history; use the other one.
+#
 # The machine half is `scripts/obs05-embed-acceptance.sh`: it checks the
 # SDP says the two things a Blackmagic converter needs before it will
 # embed anything — a locked `ts-refclk:ptp` clock (PTP-02, 2026-09-20) and

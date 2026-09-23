@@ -1,0 +1,87 @@
+
+==> 0. what this run needs
+set aside a stale PTP region (no Bench is running); restored on exit
+plugin:   Sep 22 02:19:50 2026
+evidence: docs/evidence/obs-06-audio-embed-20260923-181833
+    wrote /Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/tone.wav — 60 s of 500 Hz left, 1000 Hz right at -6 dBFS
+
+==> the machine's PTP service
+    PASS  locked on en5, domain 127
+
+==> A. SDI embed: the programme on wire 1-2, silence on 3-16
+    output settings: 127.0.0.1:5204 on lo0, shape=sdi-embed
+    PASS  the SDP says L24/48000/16 at 125 µs
+    PASS  on the machine's PTP clock (ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127)
+    /Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/A-audio.pcap: expecting the first-pair carve
+      16000 packets, 288 B payload, timestamp step 6, 5506 packets/s
+      wire  1:   silent         0 Hz
+      wire  2:   silent         0 Hz
+      wire  3:   silent         0 Hz
+      wire  4:   silent         0 Hz
+      wire  5:   silent         0 Hz
+      wire  6:   silent         0 Hz
+      wire  7:   silent         0 Hz
+      wire  8:   silent         0 Hz
+      wire  9:   silent         0 Hz
+      wire 10:   silent         0 Hz
+      wire 11:   silent         0 Hz
+      wire 12:   silent         0 Hz
+      wire 13:   silent         0 Hz
+      wire 14:   silent         0 Hz
+      wire 15:   silent         0 Hz
+      wire 16:   silent         0 Hz
+      - wire 1 is not the left tone (0 Hz)
+      - wire 2 is not the right tone (0 Hz)
+    FAIL  captured: the first-pair carve is not what is on the wire
+
+==> C. the 30 fps canvas is named before a converter refuses it
+    FAIL  nothing in the log says a converter refuses 30 fps
+
+==> B. SDI embed, every pair: left on every odd channel, right on every even
+    output settings: 127.0.0.1:5204 on lo0, shape=sdi-embed-every-pair
+    /Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/B-audio.pcap: expecting the every-pair carve
+      2017 packets, 288 B payload, timestamp step 96, 504 packets/s
+      wire  1:   silent         0 Hz
+      wire  2:   silent         0 Hz
+      wire  3:   silent         0 Hz
+      wire  4:   silent         0 Hz
+      wire  5:   silent         0 Hz
+      wire  6:   silent         0 Hz
+      wire  7:   silent         0 Hz
+      wire  8:   silent         0 Hz
+      wire  9:   silent         0 Hz
+      wire 10:   silent         0 Hz
+      wire 11:   silent         0 Hz
+      wire 12:   silent         0 Hz
+      wire 13:   silent         0 Hz
+      wire 14:   silent         0 Hz
+      wire 15:   silent         0 Hz
+      wire 16:   silent         0 Hz
+      - not 16ch at 125 µs: 288 B payload, step 96
+      - wire 1 is not the left tone (0 Hz)
+      - wire 2 is not the right tone (0 Hz)
+    FAIL  captured: the every-pair carve is not what is on the wire
+
+==> D. a resolution change, 720p30 -> 1080p60, and the output survives it
+    PASS  the canvas is now 1920x1080 at 60 — OBS rebuilt its video
+    info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 127.0.0.1:5204 on lo0
+    info: [lunalux] sending L24 48000 Hz, 2 channels to 127.0.0.1:5206
+    PASS  no "Bad scale conversion type"
+    PASS  the output restarted at 1920x1080 @ 60
+    FAIL  only 0 video packets on the wire in 3 s — the output is not sending
+    PASS  no 30 fps warning at 60
+
+==> E. silence is said out loud
+    muted the tone; waiting out the 10 s the warning allows a pause
+    PASS  captured: the wire really is silent
+    FAIL  nothing said the programme went silent
+    FAIL  nothing said the sound came back
+    info: [lunalux] audio ended: sample frames from OBS 354304, dropped 0, silence 4000, clipped samples 0 | buffer peak 2816 frames (58.7 ms)
+    info: [lunalux] transmission ended: frames from OBS 0, submitted 0, sent 0 | dropped no-buffer 0, queue-full 0, slots skipped 0 | packets 0, late 0 (worst 0 ns), blocked 0
+    FAIL  the post-change transmission took no frames from OBS
+scripts/obs06-acceptance.sh: line 75:  2351 Killed: 9               /Applications/OBS.app/Contents/MacOS/OBS --collection "$NAME" --profile "$NAME" --scene "Program" --disable-updater --disable-shutdown-check >> "$WORK/obs.log" 2>&1
+
+OBS-06 machine half: FAILURES above  (evidence: docs/evidence/obs-06-audio-embed-20260923-181833)
+
+restored OBS's configuration (websocket, global.ini, user.ini, output settings)
+exit 1

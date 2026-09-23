@@ -1,0 +1,20 @@
+/Users/engineer/Desktop/Project 2110/lunalux-obs-obs06/build/obs06-acceptance/B-audio.pcap: expecting the every-pair carve
+  16000 packets, 288 B payload, timestamp step 6, 4669 packets/s
+  7565 gaps in the RTP timeline (packets the capture missed or the sender skipped) — each sample is measured at its own timestamp, so they cost precision, not correctness
+  wire  1:   -6.0 dBFS     500 Hz tone (1.08)
+  wire  2:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire  3:   -6.0 dBFS     500 Hz tone (1.08)
+  wire  4:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire  5:   -6.0 dBFS     500 Hz tone (1.08)
+  wire  6:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire  7:   -6.0 dBFS     500 Hz tone (1.08)
+  wire  8:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire  9:   -6.0 dBFS     500 Hz tone (1.08)
+  wire 10:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire 11:   -6.0 dBFS     500 Hz tone (1.08)
+  wire 12:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire 13:   -6.0 dBFS     500 Hz tone (1.08)
+  wire 14:   -6.0 dBFS    1000 Hz tone (1.04)
+  wire 15:   -6.0 dBFS     500 Hz tone (1.08)
+  wire 16:   -6.0 dBFS    1000 Hz tone (1.04)
+  the programme is on the wire, where the carve says it is

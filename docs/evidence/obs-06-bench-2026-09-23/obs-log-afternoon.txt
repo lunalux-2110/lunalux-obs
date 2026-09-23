@@ -1,0 +1,33 @@
+08:58:28.772: [lunalux] loaded version 0.3.0 (ST 2110-20 source and output, arm64 macOS)
+08:58:28.772:     lunalux-obs
+08:58:29.035: [lunalux] NMOS: registered with this machine's node.
+08:58:29.035: [lunalux] the output was left on; starting it
+08:58:29.040: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.10.100:42335 on en5
+08:58:29.040: [lunalux] sending L24 48000 Hz, 2 channels to 239.41.1.2:42336
+08:58:29.040: [lunalux] the stream description this output is sending:
+08:58:29.040: a=rtpmap:96 raw/90000
+08:58:29.040: a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+08:58:29.040: a=rtpmap:97 L24/48000/2
+08:58:29.040: a=ptime:1
+08:58:29.040: a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+08:58:29.040: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+08:58:29.040: [lunalux] NMOS: registered with this machine's node.
+09:00:37.102: [lunalux] transmission ended: frames from OBS 7682, submitted 7682, sent 7680 | dropped no-buffer 0, queue-full 1, slots skipped 3 | packets 33300913, late 1988 (worst 4997315 ns), blocked 0
+09:00:37.102: [lunalux] audio ended: sample frames from OBS 6142976, dropped 0, silence 4688, clipped samples 0 | buffer peak 2624 frames (54.7 ms)
+09:00:41.531: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.10.100:42335 on en5
+09:00:41.531: [lunalux] sending L24 48000 Hz, 16 channels to 239.41.1.2:42336
+09:00:41.532: [lunalux] the stream description this output is sending:
+09:00:41.532: a=rtpmap:96 raw/90000
+09:00:41.532: a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+09:00:41.532: a=rtpmap:97 L24/48000/16
+09:00:41.532: a=ptime:0.125
+09:00:41.532: a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+09:00:41.532: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+09:00:41.532: [lunalux] NMOS: registered with this machine's node.
+09:09:21.621: [lunalux] the audio buffer is full — OBS is producing sound faster than the media clock takes it. The stream continues; the count is in the panel and in the summary when it stops.
+18:18:23.505: [lunalux] transmission ended: frames from OBS 2007707, submitted 2007707, sent 1994330 | dropped no-buffer 0, queue-full 13377, slots skipped 13380 | packets 8883229536, late 753660904 (worst 107235919 ns), blocked 30555
+18:18:23.505: [lunalux] audio ended: sample frames from OBS 1606039552, dropped 123904, silence 131760, clipped samples 0 | buffer peak 4800 frames (100.0 ms)
+18:18:23.537: [lunalux] sending on the system clock — this machine's PTP service has stopped — /Users/engineer/Library/Caches/LunaLux/ptp-clock.v1 has not been written for 5010.8s
+18:18:23.537: [lunalux] sending on the system clock — this machine's PTP service has stopped — /Users/engineer/Library/Caches/LunaLux/ptp-clock.v1 has not been written for 5010.8s
+18:18:23.539: [lunalux] unloaded
+18:18:23.553:      ┃ ┗obs_init_module(lunalux-obs): 0.33 ms
