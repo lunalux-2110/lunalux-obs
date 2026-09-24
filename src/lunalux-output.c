@@ -1533,12 +1533,12 @@ static void log_drift(const struct lunalux_drift_report *r, bool whole_run, doub
 	     " (%.0f frames)%s "
 	     "[drift_ppm=%+.3f correction_ppm=%+.3f seconds=%.0f level_ms=%.1f lowest_ms=%.1f "
 	     "obs_wait_ms=%.1f gaps=%" PRIu64 " gap_frames=%" PRIu64 " lost=%" PRIu64
-	     " events=%" PRIu64 " test_ppm=%+.1f]",
+	     " events=%" PRIu64 " loop_ppm=%+.2f test_ppm=%+.1f]",
 	     whole_run ? " over the run" : "", drift, seconds, correction, r->level_ms,
 	     r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames, r->lost_frames, r->events,
 	     r->event_frames, r->test_ppm != 0.0 ? " (TEST OFFSET IN FORCE)" : "", drift,
 	     correction, seconds, r->level_ms, r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames,
-	     r->lost_frames, r->events, r->test_ppm);
+	     r->lost_frames, r->events, r->integral_ppm, r->test_ppm);
 }
 
 /*

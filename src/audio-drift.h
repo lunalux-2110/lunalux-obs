@@ -118,13 +118,20 @@
 
 /* A step this big in the wire's offset from one second to the next is an
  * event, not the clocks: even 2000 ppm moves it under 100 frames a
- * second. 150 frames is 3 ms at 48 kHz. */
-#define LUNALUX_DRIFT_EVENT_FRAMES 150.0
+ * second, and the sender's per-frame staircase makes steps of a few tens
+ * (on prawnstar one of 163 was seen with nothing happening). 300 frames
+ * is 6 ms at 48 kHz; the event it is for was 10. */
+#define LUNALUX_DRIFT_EVENT_FRAMES 300.0
 
 /* The panel's measurement window: one snapshot a second, five minutes. */
 #define LUNALUX_DRIFT_HISTORY 301
-/* Seconds after priming before anything is measured: the loop taking up
- * the drift is not the drift. */
+/* Seconds after priming before anything is measured — and before the
+ * loop's integral starts. Priming finds the level's target from one second
+ * of it, to within a millisecond or two; integrated, that error winds the
+ * drift estimate tens of ppm wrong for minutes (seen on prawnstar: -76 ppm
+ * against a +77 truth, twenty seconds in). The proportional term alone
+ * settles the level onto its target first (time constant ~7 s), and the
+ * integral starts from there. */
 #define LUNALUX_DRIFT_SETTLE_SECONDS 20
 /* A figure is not reported until it spans this much. The sender pulls a
  * video frame of audio at a time, so the level is seen through a staircase

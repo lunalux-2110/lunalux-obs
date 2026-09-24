@@ -316,7 +316,8 @@ static void close_window(struct lunalux_drift *d)
 	 * passed. Nor while the output is pinned at the clamp, for the same
 	 * reason. */
 	const bool saturated = fabs(d->integral_ppm + proportional) >= LUNALUX_DRIFT_MAX_PPM;
-	if (fabs(error) < LUNALUX_DRIFT_EVENT_MS / 1000.0 && !saturated)
+	const bool settling = d->in_total < LUNALUX_DRIFT_SETTLE_SECONDS * (double)d->rate;
+	if (fabs(error) < LUNALUX_DRIFT_EVENT_MS / 1000.0 && !saturated && !settling)
 		d->integral_ppm =
 			clamp(d->integral_ppm + w * w * 1e6 * error * seconds, LUNALUX_DRIFT_MAX_PPM);
 	d->applied_ppm = clamp(d->integral_ppm + proportional, LUNALUX_DRIFT_MAX_PPM);
@@ -350,7 +351,8 @@ static void close_window(struct lunalux_drift *d)
 		step = now.offset - d->pending.offset;
 		if (fabs(step) > LUNALUX_DRIFT_EVENT_FRAMES) {
 			double event = step;
-			if (fabs(d->pending_step) > LUNALUX_DRIFT_EVENT_FRAMES / 3.0 &&
+			/* Above the staircase's ~32-frame steps, the same way. */
+			if (fabs(d->pending_step) > 50.0 &&
 			    (d->pending_step > 0.0) == (step > 0.0)) {
 				event += d->pending_step;
 				d->pending.offset -= d->pending_step;

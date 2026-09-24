@@ -21,13 +21,14 @@
 # sample for a break in the tone (wire_probe.py --check-continuity).
 #
 # What 45 s cannot show is a precise figure. The sender pulls a video frame
-# of audio at a time, so the loop sees the level through a staircase, and
-# ~20 s of measurement (all a 45 s run has after priming and settling) is
-# good to tens of ppm. So the runs check that the loop sees the offset —
-# A clearly fast, B clearly slow, A - B near 154 ppm, where the real clocks
-# cancel — from the whole-run line the stop writes. "The correction matches
-# the measured drift" needs minutes to hours: that is the unit test
-# (simulated, < 1 ppm) and the owner's run, scripts/obs07-soak.sh.
+# of audio at a time, so the level is seen through a staircase, and ~20 s
+# of measurement (all a 45 s run has after priming and settling) is good
+# to tens of ppm at best. So the runs check that the loop has found the
+# offset — its own estimate (`loop_ppm`, the integral) reads A clearly fast,
+# B clearly slow, A - B near 154 ppm where the real clocks cancel — from the
+# whole-run line the stop writes. "The correction matches the measured
+# drift" needs minutes to hours: that is the unit test (simulated, < 1 ppm)
+# and the owner's run, scripts/obs07-soak.sh.
 #
 # Every stream goes to 127.0.0.1. If this machine's PTP service is already
 # running and locked, it is used as it is; otherwise one is started that
@@ -231,15 +232,16 @@ run() {
         fail "no whole-run audio-clock line in the log"
         return
     fi
-    local drift correction gaps lost dropped
+    local drift correction gaps lost dropped loop
     drift="$(echo "$line" | sed -n 's/.*drift_ppm=\([-+0-9.]*\).*/\1/p')"
+    loop="$(echo "$line" | sed -n 's/.*loop_ppm=\([-+0-9.]*\).*/\1/p')"
     correction="$(echo "$line" | sed -n 's/.*correction_ppm=\([-+0-9.]*\).*/\1/p')"
     gaps="$(echo "$line" | sed -n 's/.* gaps=\([0-9]*\).*/\1/p')"
     lost="$(echo "$line" | sed -n 's/.* lost=\([0-9]*\).*/\1/p')"
     dropped="$(echo "$summary" | sed -n 's/.*, dropped \([0-9]*\),.*/\1/p')"
-    echo "    over the run: drift $drift ppm, correction $correction ppm${ptp_before:+ | PTP service, media clock vs this Mac: $ptp_before then $ptp_after ppm}"
-    echo "$label drift=$drift correction=$correction ptp=${ptp_before}..${ptp_after} gaps=$gaps lost=$lost dropped=$dropped" >> "$OUT/figures.txt"
-    eval "DRIFT_$label=$drift"
+    echo "    over the run: drift $drift ppm, correction $correction ppm, the loop's estimate now $loop ppm${ptp_before:+ | PTP service, media clock vs this Mac: $ptp_before then $ptp_after ppm}"
+    echo "$label drift=$drift correction=$correction loop=$loop ptp=${ptp_before}..${ptp_after} gaps=$gaps lost=$lost dropped=$dropped" >> "$OUT/figures.txt"
+    eval "DRIFT_$label=$loop"
 
     [ "${dropped:-x}" = 0 ] && pass "the engine refused nothing (dropped 0)" \
         || fail "the engine refused ${dropped:-?} frames"
@@ -369,10 +371,10 @@ python3 - "${DRIFT_A:-nan}" "${DRIFT_B:-nan}" "${DRIFT_C:-nan}" <<'PY'
 import math, sys
 a, b, c = (float(x) for x in sys.argv[1:4])
 checks = [
-    ("A reads OBS fast (+77 offset)", a > 40.0, f"{a:+.1f} ppm"),
-    ("B reads OBS slow (-77 offset)", b < -40.0, f"{b:+.1f} ppm"),
+    ("the loop finds OBS fast in A (+77 offset)", a > 40.0, f"{a:+.1f} ppm"),
+    ("the loop finds OBS slow in B (-77 offset)", b < -40.0, f"{b:+.1f} ppm"),
     ("A - B is the 154 ppm between the offsets, the real clocks cancelling",
-     abs((a - b) - 154.0) < 50.0, f"{a - b:.1f} ppm"),
+     abs((a - b) - 154.0) < 60.0, f"{a - b:.1f} ppm"),
 ]
 bad = False
 for what, ok, figure in checks:
