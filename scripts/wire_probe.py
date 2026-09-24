@@ -18,12 +18,19 @@ thing.
     python3 scripts/wire_probe.py --make-tone tone.wav --seconds 5
     python3 scripts/wire_probe.py --make-tone lr.wav --hz 500 --hz-right 1000
     python3 scripts/wire_probe.py --check-embed audio.pcap --mapping every-pair
+    python3 scripts/wire_probe.py --check-continuity audio.pcap --hz 500 --hz-right 1000
 
 `--check-embed` (OBS-06) reads a capture of the audio essence and checks
 what is *in* it, per wire channel — which is the check OBS-05's acceptance
 did not have. That run proved the SDP said 16ch/125 µs; the 2026-09-23
 bench then found the wire saying it perfectly for hours, with every sample
 zero. A shape is not a sound.
+
+`--check-continuity` (OBS-07) asks the next question: is the sound
+*unbroken*? OBS makes its audio on the Mac's clock and the wire takes it on
+the media clock; until OBS-07 the difference was made up by throwing whole
+21 ms blocks away. A tone's waveform shows any such break, and this tests
+every sample of wire channels 1 and 2 for one.
 """
 
 import argparse
@@ -373,6 +380,86 @@ def check_embed(path, mapping, channels=16, hz_left=500.0, hz_right=1000.0):
     return problems
 
 
+def channels_in(path):
+    """The essence's channel count, from its first two packets: payload
+    bytes over (3 bytes a sample x the RTP timestamp step)."""
+    previous = None
+    for _, rtp in read_pcap(path):
+        if len(rtp) < 12 or rtp[0] >> 6 != 2 or 72 <= (rtp[1] & 0x7F) <= 76:
+            continue
+        timestamp = struct.unpack(">I", rtp[4:8])[0]
+        payload = len(rtp) - 12 - 4 * (rtp[0] & 15)
+        if previous is not None:
+            step = (timestamp - previous) & 0xFFFFFFFF
+            if 0 < step < 1000 and payload % (3 * step) == 0:
+                return payload // (3 * step)
+        previous = timestamp
+    raise ValueError(f"{path}: could not tell the channel count from the capture")
+
+
+def check_continuity(path, hz_left, hz_right, rate=48000, threshold=2e-3):
+    """Whether the tone on wire channels 1 and 2 is unbroken.
+
+    A sine obeys x[n+1] + x[n-1] = 2 cos(w) x[n]. Every run of three
+    samples that are consecutive on the RTP timeline (a capture's holes
+    are skipped, never bridged) is tested against it, relative to the
+    tone's own amplitude. A 16-bit test tone leaves a residual of about
+    1e-4 and the drift correction's pitch change far less; a whole block
+    dropped, a gap of silence, or even one sample dropped or repeated
+    leaves 1e-2 or more. `threshold` sits between.
+    """
+    channels = channels_in(path)
+    per_channel, facts = audio_channels_of(path, channels)
+    positions = facts["positions"]
+    problems = []
+    expected = (positions[-1] - positions[0] + 1) if len(positions) > 1 else 0
+    print(
+        f"  {facts['packets']} packets, {channels} channels, timestamp step {facts['step']}; "
+        f"{len(positions)} of {expected} sample frames captured "
+        f"({100.0 * len(positions) / expected if expected else 0:.0f}%), "
+        f"{expected / rate:.1f} s"
+    )
+    for channel, hz in ((0, hz_left), (1, hz_right)):
+        samples = per_channel[channel]
+        power = sum(v * v for v in samples) / len(samples) if samples else 0.0
+        amplitude = math.sqrt(2.0 * power)
+        label = f"wire {channel + 1} ({hz:g} Hz)"
+        if amplitude < 8388608 * 1e-3:
+            problems.append(f"{label}: no tone to check (amplitude {amplitude:.0f})")
+            continue
+        coefficient = 2.0 * math.cos(2.0 * math.pi * hz / rate)
+        checked, worst, events = 0, 0.0, []
+        for i in range(1, len(samples) - 1):
+            if ((positions[i] - positions[i - 1]) & 0xFFFFFFFF) != 1 or (
+                (positions[i + 1] - positions[i]) & 0xFFFFFFFF
+            ) != 1:
+                continue
+            residual = abs(samples[i + 1] + samples[i - 1] - coefficient * samples[i]) / amplitude
+            checked += 1
+            worst = max(worst, residual)
+            if residual > threshold:
+                at = positions[i] - positions[0]
+                # One break disturbs the two or three triples around it;
+                # anything within 10 ms is the same event.
+                if events and at - events[-1][0] < rate // 100:
+                    events[-1][1] = max(events[-1][1], residual)
+                else:
+                    events.append([at, residual])
+        print(
+            f"  {label}: {checked} consecutive triples checked, {len(events)} breaks, "
+            f"worst residual {worst:.1e} of the tone"
+        )
+        for at, residual in events[:10]:
+            print(f"      break at {at / rate:8.3f} s into the capture (residual {residual:.2f})")
+        if len(events) > 10:
+            print(f"      ... and {len(events) - 10} more")
+        if checked < rate:
+            problems.append(f"{label}: only {checked} triples could be checked")
+        if events:
+            problems.append(f"{label}: the tone breaks {len(events)} times")
+    return problems
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--make-bars", metavar="PATH", help="write the test picture here")
@@ -386,6 +473,10 @@ def main():
     parser.add_argument(
         "--mapping", choices=("first-pair", "every-pair"), default="first-pair",
         help="which carve --check-embed expects",
+    )
+    parser.add_argument(
+        "--check-continuity", metavar="PCAP",
+        help="check the tone on wire channels 1-2 for breaks (OBS-07)",
     )
     args = parser.parse_args()
 
@@ -418,6 +509,15 @@ def main():
                 print(f"  - {problem}")
             return 1
         print("  the programme is on the wire, where the carve says it is")
+
+    if args.check_continuity:
+        print(f"{args.check_continuity}: is the tone unbroken?")
+        problems = check_continuity(args.check_continuity, args.hz, args.hz_right or args.hz)
+        if problems:
+            for problem in problems:
+                print(f"  - {problem}")
+            return 1
+        print("  the tone is unbroken wherever the capture can see")
 
     return 0
 
