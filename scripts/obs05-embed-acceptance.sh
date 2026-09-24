@@ -31,6 +31,8 @@ REPO="$PWD"
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
 PROGRAM_SDP="$PLUGIN_CONFIG_DIR/program.sdp"
@@ -63,7 +65,6 @@ fail()  { echo "    FAIL  $*"; FAILED=1; }
 
 BENCH_PID=""
 OBS_PID=""
-SAVED_CONFIG=""
 
 cleanup() {
     trap - EXIT INT TERM
@@ -71,18 +72,12 @@ cleanup() {
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
     wait 2>/dev/null
     # The user's OBS configuration, back the way it was.
-    if [ -n "$SAVED_CONFIG" ] && [ -f "$SAVED_CONFIG" ]; then
-        cp "$SAVED_CONFIG" "$OUTPUT_CONFIG"
-    else
-        rm -f "$OUTPUT_CONFIG"
-    fi
+    owner_config_restore
     # OBS writes a `.bak` beside a collection it has loaded; leaving one
     # behind means the next `ls` of somebody's collections has this run in
     # it for ever.
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
-    [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
-    [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
     rm -f "$HOME/Library/Caches/LunaLux/ptp-clock.v1"
 }
 trap cleanup EXIT INT TERM
@@ -121,9 +116,7 @@ echo "engine:   $ENGINE"
 echo "evidence: $OUT"
 
 # ------------------------------------------------------------ OBS's setup
-[ -f "$OUTPUT_CONFIG" ] && { SAVED_CONFIG="$WORK/output.json.bak"; cp "$OUTPUT_CONFIG" "$SAVED_CONFIG"; }
-[ -f "$GLOBAL" ] && cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
+owner_config_save || exit 1
 mkdir -p "$OBS_DIR/basic/scenes" "$PROFILE_DIR" "$PLUGIN_CONFIG_DIR"
 # A silent still on the canvas: this run looks at what the SDP says, not at
 # pixels or sound, so the scene only has to exist and be loadable.

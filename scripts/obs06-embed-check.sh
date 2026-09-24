@@ -45,6 +45,8 @@ AUD=80f27354-3665-54d1-a157-ec3c6337db28   # SDI 1/Audio
 PATCHER="${OBS06_PATCH:-../lunalux-engine/scripts/ptp02-patch.py}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
 PROGRAM_SDP="$PLUGIN_CONFIG_DIR/program.sdp"
@@ -90,13 +92,7 @@ restore() {
     unpatch
     echo "    SDI 1 and SDI 1/Audio unpatched"
     stop_obs
-    [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
-    [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
-    if [ -f "$WORK/output.json.bak" ]; then
-        cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-    else
-        rm -f "$OUTPUT_CONFIG"
-    fi
+    owner_config_restore
     rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     [ -f "$WORK/obs.log" ] && grep "\[lunalux\]" "$WORK/obs.log" > "$OUT/obs-lunalux.log"
@@ -127,9 +123,7 @@ if [ ! -f "$PATCHER" ]; then
 fi
 
 # ---------------------------------------------- 2. OBS, with a tone
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
-[ -f "$OUTPUT_CONFIG" ] && cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+owner_config_save || exit 1
 mkdir -p "$OBS_DIR/basic/scenes" "$PROFILE_DIR" "$PLUGIN_CONFIG_DIR"
 cat > "$PROFILE_DIR/basic.ini" <<EOF
 [General]

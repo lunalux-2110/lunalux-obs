@@ -56,6 +56,8 @@ REPO="$PWD"
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
@@ -134,43 +136,14 @@ stop_obs() {
     OBS_PID=""
 }
 
-# Put `$1` back at `$2` without a window where `$2` is half-written: `cp`
-# straight onto a live config is a single syscall from the reader's point of
-# view only when nothing else can see it start, and OBS or this script being
-# signalled mid-copy is exactly the case this whole function exists for.
-# `mv` within the same directory is a rename, and a rename is atomic.
-restore_file() {
-    local backup="$1" dest="$2" tmp
-    tmp="$dest.restoring.$$"
-    cp "$backup" "$tmp" && mv "$tmp" "$dest"
-}
-
 cleanup() {
     status=$?
     note "cleaning up"
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
-    if [ -f "$WORK/websocket-config.bak" ]; then
-        restore_file "$WORK/websocket-config.bak" "$WS_CONFIG"
-        echo "restored obs-websocket config"
-    fi
-    if [ -f "$WORK/global.ini.bak" ]; then
-        restore_file "$WORK/global.ini.bak" "$GLOBAL"
-        echo "restored global.ini"
-    fi
-    if [ -f "$WORK/user.ini.bak" ]; then
-        restore_file "$WORK/user.ini.bak" "$USER_INI"
-        echo "restored user.ini"
-    fi
-    # The plugin's own settings: put back what was there, including the
-    # identity this machine's output keeps, or remove the file if this run
-    # created it.
-    if [ -f "$WORK/output.json.bak" ]; then
-        restore_file "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-        echo "restored the LunaLux output settings"
-    else
-        rm -f "$OUTPUT_CONFIG"
-    fi
+    # Including the plugin's own settings and the identity this machine's
+    # output keeps (scripts/lib/owner-obs-config.sh).
+    owner_config_restore
     rm -f "$PROGRAM_SDP"
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
@@ -377,10 +350,7 @@ fi
 grep -E "nmos node|node service" "$WORK/bench.log" | sed 's/^/  /'
 
 note "5. OBS configuration (backed up, restored on exit)"
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
-[ -f "$OUTPUT_CONFIG" ] && cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+owner_config_save || exit 1
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]

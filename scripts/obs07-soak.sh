@@ -52,6 +52,8 @@ while [ $# -gt 0 ]; do
 done
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
@@ -85,7 +87,6 @@ say() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.txt"; }
 
 OBS_PID=""
 BENCH_PORT=""
-OUTPUT_CREATED=0
 
 stop_obs() {
     [ -n "$OBS_PID" ] || return 0
@@ -99,18 +100,7 @@ stop_obs() {
 }
 
 restore() {
-    [ -f "$WORK/websocket-config.bak" ] && cp "$WORK/websocket-config.bak" "$WS_CONFIG"
-    [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
-    [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
-    # Put back what was there, or remove what this run created — and
-    # nothing else. A run that stopped before it touched the file leaves it
-    # alone: it holds the output's NMOS identity (`nmos_key`), and deleting
-    # it makes this machine's output a new resource to every controller.
-    if [ -f "$WORK/output.json.bak" ]; then
-        cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-    elif [ "$OUTPUT_CREATED" = 1 ]; then
-        rm -f "$OUTPUT_CONFIG"
-    fi
+    owner_config_restore
     rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     rm -f "$WORK/tone.wav"
@@ -279,15 +269,8 @@ for port in ${OBS07_BENCH_PORT:-} 7810 7840 7800; do
 done
 
 # ----------------------------------------------------------------- setup
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
+owner_config_save || exit 1
 mkdir -p "$PLUGIN_CONFIG_DIR" "$OBS_DIR/basic/scenes" "$PROFILE_DIR"
-if [ -f "$OUTPUT_CONFIG" ]; then
-    cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
-else
-    OUTPUT_CREATED=1
-fi
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]
