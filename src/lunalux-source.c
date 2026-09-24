@@ -748,14 +748,31 @@ static void lunalux_source_destroy(void *data)
 				  ctx);
 	/*
 	 * Off the node now rather than in thirty seconds. An OBS source is an
-	 * application's resource, not a standing offer by the machine, so a
-	 * deleted one stops being somewhere a controller can route to (ADR
-	 * 0022 §5) — and its identity is kept, so undoing the deletion, or
-	 * opening this scene collection again next week, brings back the same
-	 * NMOS resource with the route a controller already has.
+	 * application's resource, not a standing offer by the machine, so one
+	 * that is gone stops being somewhere a controller can route to (ADR
+	 * 0022 §5). Its identity is kept either way.
+	 *
+	 * Which way it goes is N-08 (ADR 0022 addendum §3). OBS quitting, or
+	 * closing this scene collection, is the source *leaving*: the node
+	 * keeps a controller's route, and the same source next launch — or
+	 * this collection opened again — comes back with its picture. The
+	 * operator deleting it is a *removal*, and the route is forgotten.
 	 */
-	if (ctx->nmos_key && lunalux_node() && ctx->on_node)
-		lunalux_node_remove(lunalux_node(), ctx->nmos_key);
+	if (ctx->nmos_key && lunalux_node() && ctx->on_node) {
+		if (lunalux_scenes_leaving()) {
+			blog(LOG_INFO,
+			     "[lunalux] '%s': off the node while OBS closes its scenes; "
+			     "a controller's route to it is kept",
+			     name_of(ctx));
+			lunalux_node_leave(lunalux_node(), ctx->nmos_key);
+		} else {
+			blog(LOG_INFO,
+			     "[lunalux] '%s': deleted, so it is off the node and "
+			     "a controller's route to it is forgotten",
+			     name_of(ctx));
+			lunalux_node_remove(lunalux_node(), ctx->nmos_key);
+		}
+	}
 
 	close_receiver(ctx);
 	ll_i210_free(&ctx->image);

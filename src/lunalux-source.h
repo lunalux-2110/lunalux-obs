@@ -48,3 +48,12 @@ extern LlEngine *lunalux_engine(void);
  * is hosting the node service.
  */
 extern LlNode *lunalux_node(void);
+
+/*
+ * Whether a source destroyed right now was deleted by the operator, or is
+ * leaving because OBS is quitting or closing its scene collection — the
+ * difference between a controller's route being forgotten and being kept
+ * (N-08, ADR 0022 addendum §3). Kept by the module from the frontend's
+ * events; see `ll_departure_of` in source-state.h for the rule.
+ */
+extern bool lunalux_scenes_leaving(void);
