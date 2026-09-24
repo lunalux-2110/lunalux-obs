@@ -402,6 +402,7 @@ void lunalux_drift_take(struct lunalux_drift *d, const float *in, size_t frames,
 		d->target_mean = mean + top_up;
 		d->level_frames = low + top_up;
 		d->phase = LUNALUX_DRIFT_RUNNING;
+		d->lowest_frames = UINT32_MAX;
 		d->silence_base = d->silence_last = sink_silence;
 		d->window_n = 0;
 		d->recent_count = 0;
@@ -409,6 +410,14 @@ void lunalux_drift_take(struct lunalux_drift *d, const float *in, size_t frames,
 		lunalux_resampler_reset(&d->rs);
 		if (d->test_out)
 			lunalux_resampler_reset(&d->test_rs);
+		/* A resampler holds back half its kernel: its first block comes
+		 * out HALF frames short, and the level would drop by that much
+		 * the moment the sound starts — under the target priming just
+		 * measured, which the loop would then spend its first minute
+		 * refilling with a correction that is not the drift. That much
+		 * more silence ahead of the first sample keeps the level
+		 * continuous. Twice, with the test stage in front. */
+		queue_zeros(d, (size_t)HALF * (d->test_out ? 2 : 1));
 		/* The wire's consumption is counted from here: what is waiting
 		 * now (the priming silence) is what it takes first. */
 		d->produced_total = (double)(sink_fill + d->queue_frames);
@@ -437,6 +446,8 @@ void lunalux_drift_take(struct lunalux_drift *d, const float *in, size_t frames,
 	 * the silence it took instead. Against what OBS made, its slope is
 	 * the drift. Observed before this block goes in. */
 	const double level = (double)sink_fill + (double)d->queue_frames;
+	if ((uint32_t)level < d->lowest_frames)
+		d->lowest_frames = (uint32_t)level;
 	const double consumed =
 		d->produced_total - level + (double)(sink_silence - d->silence_base);
 	if (d->window_n < LUNALUX_DRIFT_WINDOW_MAX)
@@ -533,6 +544,9 @@ void lunalux_drift_report(const struct lunalux_drift *d, struct lunalux_drift_re
 	out->running = d->phase == LUNALUX_DRIFT_RUNNING;
 	out->applied_ppm = d->applied_ppm;
 	out->level_ms = d->rate ? d->level_frames * 1000.0 / d->rate : 0.0;
+	out->lowest_ms = d->rate && d->lowest_frames != UINT32_MAX
+				 ? d->lowest_frames * 1000.0 / d->rate
+				 : 0.0;
 	out->lost_frames = d->lost_frames;
 	out->gaps = d->gaps;
 	out->gap_frames = d->gap_frames;

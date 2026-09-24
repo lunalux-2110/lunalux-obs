@@ -38,6 +38,12 @@ boundary is a repo boundary (ADR 0003).
 - `scripts/obs06-acceptance.sh` checks what is *in* the audio essence (a
   capture, per wire channel), and that the output survives a canvas change.
   `scripts/obs06-embed-check.sh` is the owner's run-and-hold at a converter.
+- `scripts/obs07-acceptance.sh` is the audio clock through a real OBS: three
+  45 s runs (a +77 and a -77 ppm test offset, and the real clocks), each
+  checked for a break in the tone on the wire. `scripts/obs07-soak.sh` is
+  the owner's any-length run; it writes `docs/evidence/obs-07-soak-*/summary.md`
+  for a session to read afterwards. Precise drift figures need minutes —
+  a 45 s run can only show the loop sees the offset.
 - **OBS 32 keeps the current scene collection in `user.ini`**, not
   `global.ini`. Any script that launches OBS on its own collection must back
   up and restore both, or the user's next OBS opens an empty collection.
@@ -55,7 +61,7 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Four things about the output that are not obvious
+## Five things about the output that are not obvious
 - **OBS gives an output no user interface of its own.** The settings panel
   is a hidden *source* type whose properties are the output's, opened from
   the Tools menu with `obs_frontend_open_source_properties`. It is the only
@@ -77,3 +83,12 @@ boundary is a repo boundary (ADR 0003).
   at load, then starts against freed memory: 0 frames, sometimes "Bad scale
   conversion type", until OBS restarts (OBS-06). The call looks redundant.
   It is not.
+- **Audio never goes straight into the engine's ring** (OBS-07). OBS makes
+  its sound on this Mac's clock and the wire takes it on the media clock;
+  every block goes through `audio-drift.c` — resampled, queued, and handed
+  to the ring only as far as it has room — and the loop holds the ring's
+  level 20 ms above empty. Pushing a block directly would bring back the
+  whole-block drops the 2026-09-23 bench logged. The loop's test
+  (`test_audio_drift.c`) runs it against a model of the ring for simulated
+  minutes, and is the only place two clocks can be made to disagree on
+  demand; `LUNALUX_OBS_AUDIO_TEST_PPM` does the same to a real OBS.

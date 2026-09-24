@@ -79,8 +79,10 @@
  * against OBS being late with a block, and the frame of audio the sender
  * pulls ahead as it catches up after a stall. Everything above it — OBS's
  * own 21 ms block, and the frame the sender pulls ahead — is the shape of
- * the two sides' timing. Sound is typically 35-45 ms behind picture at
- * 60 fps, steady; it was anywhere from 0 to 100 ms before, wandering. */
+ * the two sides' timing. The ring then holds about 27 ms on average at
+ * 60 fps and 34 ms at 30 fps (the simulation's figures; the panel's
+ * "Buffered" line is the live one), steady. Before OBS-07 it was anywhere
+ * from empty to 100 ms, wandering. */
 #define LUNALUX_DRIFT_TARGET_MS 20
 
 /* The most this puts into the ring at once. The engine's ring holds
@@ -106,8 +108,13 @@
 /* Seconds after priming before anything is measured: the loop taking up
  * the drift is not the drift. */
 #define LUNALUX_DRIFT_SETTLE_SECONDS 20
-/* A figure is not reported until it spans this much. */
-#define LUNALUX_DRIFT_MEASURE_SECONDS 15
+/* A figure is not reported until it spans this much. The sender pulls a
+ * video frame of audio at a time, so the level is seen through a staircase
+ * — at 60 fps against OBS's 21 ms blocks, in steps of about 32 frames —
+ * and a window must span several steps before its slope means anything.
+ * A minute is good to a few ppm; five minutes to about one; an hour to a
+ * fraction of one. */
+#define LUNALUX_DRIFT_MEASURE_SECONDS 60
 
 /* Samples of the level kept per one-second window. */
 #define LUNALUX_DRIFT_WINDOW_MAX 256
@@ -171,6 +178,10 @@ struct lunalux_drift_report {
 	double applied_ppm;
 	/* The low-water mark the controller holds, as of the last second. */
 	double level_ms;
+	/* The lowest the level has been since priming — how close the ring
+	 * came to running dry. What the margin is for; if it reaches 0, a gap
+	 * is counted below. */
+	double lowest_ms;
 	/* Sound that did not reach the wire as sound, since priming:
 	 * frames the queue had no room for (a stall longer than it holds),
 	 * and gaps the wire filled with silence because the ring ran dry. */
@@ -235,6 +246,8 @@ struct lunalux_drift {
 	double applied_ppm;
 	/* The low-water mark, as of the last second, for the report. */
 	double level_frames;
+	/* The lowest level seen since priming. */
+	uint32_t lowest_frames;
 	/* What the loop steers: the level's mean, to where priming found it
 	 * sits with the low-water mark on target. */
 	double target_mean;

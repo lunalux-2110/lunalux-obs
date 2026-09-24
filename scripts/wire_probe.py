@@ -381,23 +381,35 @@ def check_embed(path, mapping, channels=16, hz_left=500.0, hz_right=1000.0):
 
 
 def channels_in(path):
-    """The essence's channel count, from its first two packets: payload
-    bytes over (3 bytes a sample x the RTP timestamp step)."""
-    previous = None
-    for _, rtp in read_pcap(path):
+    """The essence's channel count: payload bytes over (3 bytes a sample x
+    the RTP timestamp step). The step is the smallest one seen between
+    neighbouring packets, not the first or the commonest: on lo0 beside a
+    1080p60 flow, tcpdump can miss every other audio packet for seconds at
+    a time, which doubles both and halves the count."""
+    steps, payloads, previous = {}, {}, None
+    for count, (_, rtp) in enumerate(read_pcap(path)):
+        if count > 2000:
+            break
         if len(rtp) < 12 or rtp[0] >> 6 != 2 or 72 <= (rtp[1] & 0x7F) <= 76:
             continue
         timestamp = struct.unpack(">I", rtp[4:8])[0]
         payload = len(rtp) - 12 - 4 * (rtp[0] & 15)
+        payloads[payload] = payloads.get(payload, 0) + 1
         if previous is not None:
             step = (timestamp - previous) & 0xFFFFFFFF
-            if 0 < step < 1000 and payload % (3 * step) == 0:
-                return payload // (3 * step)
+            if 0 < step < 1000:
+                steps[step] = steps.get(step, 0) + 1
         previous = timestamp
-    raise ValueError(f"{path}: could not tell the channel count from the capture")
+    if not steps:
+        raise ValueError(f"{path}: could not tell the channel count from the capture")
+    step = min(step for step, seen in steps.items() if seen >= 3 or len(steps) == 1)
+    payload = max(payloads, key=payloads.get)
+    if payload % (3 * step):
+        raise ValueError(f"{path}: {payload} B payloads do not divide into {step}-frame packets")
+    return payload // (3 * step)
 
 
-def check_continuity(path, hz_left, hz_right, rate=48000, threshold=2e-3):
+def check_continuity(path, hz_left, hz_right, rate=48000, threshold=2e-3, channels=None):
     """Whether the tone on wire channels 1 and 2 is unbroken.
 
     A sine obeys x[n+1] + x[n-1] = 2 cos(w) x[n]. Every run of three
@@ -408,7 +420,7 @@ def check_continuity(path, hz_left, hz_right, rate=48000, threshold=2e-3):
     dropped, a gap of silence, or even one sample dropped or repeated
     leaves 1e-2 or more. `threshold` sits between.
     """
-    channels = channels_in(path)
+    channels = channels or channels_in(path)
     per_channel, facts = audio_channels_of(path, channels)
     positions = facts["positions"]
     problems = []
@@ -478,6 +490,10 @@ def main():
         "--check-continuity", metavar="PCAP",
         help="check the tone on wire channels 1-2 for breaks (OBS-07)",
     )
+    parser.add_argument(
+        "--channels", type=int,
+        help="the essence's channel count, if the capture cannot say (--check-continuity)",
+    )
     args = parser.parse_args()
 
     if args.make_bars:
@@ -512,7 +528,8 @@ def main():
 
     if args.check_continuity:
         print(f"{args.check_continuity}: is the tone unbroken?")
-        problems = check_continuity(args.check_continuity, args.hz, args.hz_right or args.hz)
+        problems = check_continuity(args.check_continuity, args.hz, args.hz_right or args.hz,
+                                    channels=args.channels)
         if problems:
             for problem in problems:
                 print(f"  - {problem}")

@@ -204,6 +204,11 @@ struct lunalux_output {
 	 * audio thread under `frame_lock`; `drift_on` says it was set up. */
 	struct lunalux_drift drift;
 	bool drift_on;
+	/* Set the moment the output is told to stop. libobs goes on calling
+	 * `raw_audio` for a little while as it tears down, and the ring runs
+	 * dry meanwhile; that is the end of the transmission, not a gap in
+	 * it, and the loop is not told about it. */
+	bool drift_frozen;
 	/* When the next audio-clock line is due, in seconds of OBS's sound
 	 * since priming; 0 until the first figure. */
 	double drift_next_log;
@@ -211,6 +216,11 @@ struct lunalux_output {
 	 * a report is a least-squares fit, so it is asked for once a second
 	 * rather than once a block. */
 	uint64_t drift_frames_since_report;
+	/* The longest OBS has kept this output waiting between two audio
+	 * blocks (nominally 21.3 ms), and when the last one came. OBS late by
+	 * more than the loop's margin is a gap; this says how late it gets. */
+	uint64_t audio_last_block_ns;
+	uint64_t audio_longest_wait_ns;
 
 	/* OBS-06: whether the programme is making any sound at all.
 	 *
@@ -958,7 +968,7 @@ static void *output_create(obs_data_t *settings, obs_output_t *output)
  * last pair is P-06's question, and the reason it is printed rather than
  * hidden: a fanless Mac holds a 1080p60 flow for a while and then does not.
  */
-static void log_drift(const struct lunalux_drift_report *r, bool whole_run);
+static void log_drift(const struct lunalux_drift_report *r, bool whole_run, double obs_wait_ms);
 
 /* The audio clock's report, read under the lock the audio thread writes it
  * under. False if this transmission has no audio. */
@@ -1010,7 +1020,13 @@ static void log_session_summary(struct lunalux_output *ctx)
 		struct lunalux_drift_report drift;
 		if (drift_report_of(ctx, &drift)) {
 			if (drift.run_seconds > 0.0)
-				log_drift(&drift, true);
+				log_drift(&drift, true, (double)ctx->audio_longest_wait_ns / 1e6);
+			if (drift.run_seconds > 0.0 &&
+			    drift.run_seconds < LUNALUX_DRIFT_MEASURE_SECONDS)
+				blog(LOG_INFO,
+				     "[lunalux] audio clock: that is under a minute of "
+				     "measurement, so it is good to tens of ppm at best; "
+				     "the figures firm up over minutes.");
 			else
 				blog(LOG_INFO,
 				     "[lunalux] audio clock: the transmission ended before a "
@@ -1222,8 +1238,11 @@ static bool output_start(void *data)
 			return false;
 		}
 		ctx->drift_on = true;
+		ctx->drift_frozen = false;
 		ctx->drift_next_log = 0.0;
 		ctx->drift_frames_since_report = 0;
+		ctx->audio_last_block_ns = 0;
+		ctx->audio_longest_wait_ns = 0;
 	}
 
 	/*
@@ -1375,6 +1394,9 @@ static void output_stop(void *data, uint64_t ts)
 	UNUSED_PARAMETER(ts);
 	struct lunalux_output *ctx = data;
 
+	pthread_mutex_lock(&ctx->frame_lock);
+	ctx->drift_frozen = true;
+	pthread_mutex_unlock(&ctx->frame_lock);
 	obs_output_end_data_capture(ctx->output);
 
 	/* The counters are read before the handle is taken away, because the
@@ -1491,20 +1513,23 @@ static void output_raw_video(void *data, struct video_data *frame)
  * and what the resampler is doing about it. The bracketed tail is for a
  * script reading the log afterwards; the sentence is for a person.
  */
-static void log_drift(const struct lunalux_drift_report *r, bool whole_run)
+static void log_drift(const struct lunalux_drift_report *r, bool whole_run, double obs_wait_ms)
 {
 	const double drift = whole_run ? r->run_drift_ppm : r->drift_ppm;
 	const double correction = whole_run ? r->run_correction_ppm : r->correction_ppm;
 	const double seconds = whole_run ? r->run_seconds : r->window_seconds;
 	blog(LOG_INFO,
 	     "[lunalux] audio clock%s: OBS's sound runs %+.2f ppm against the media clock "
-	     "(measured over %.0f s); the resampler corrects %+.2f ppm; low-water %.1f ms; "
+	     "(measured over %.0f s); the resampler corrects %+.2f ppm; low-water %.1f ms, "
+	     "lowest %.1f ms; OBS's longest wait between blocks %.1f ms; "
 	     "gaps %" PRIu64 " (%" PRIu64 " frames), lost %" PRIu64 "%s "
-	     "[drift_ppm=%+.3f correction_ppm=%+.3f seconds=%.0f level_ms=%.1f gaps=%" PRIu64
-	     " gap_frames=%" PRIu64 " lost=%" PRIu64 " test_ppm=%+.1f]",
-	     whole_run ? " over the run" : "", drift, seconds, correction, r->level_ms, r->gaps,
-	     r->gap_frames, r->lost_frames, r->test_ppm != 0.0 ? " (TEST OFFSET IN FORCE)" : "",
-	     drift, correction, seconds, r->level_ms, r->gaps, r->gap_frames, r->lost_frames,
+	     "[drift_ppm=%+.3f correction_ppm=%+.3f seconds=%.0f level_ms=%.1f lowest_ms=%.1f "
+	     "obs_wait_ms=%.1f gaps=%" PRIu64 " gap_frames=%" PRIu64 " lost=%" PRIu64
+	     " test_ppm=%+.1f]",
+	     whole_run ? " over the run" : "", drift, seconds, correction, r->level_ms,
+	     r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames, r->lost_frames,
+	     r->test_ppm != 0.0 ? " (TEST OFFSET IN FORCE)" : "", drift, correction, seconds,
+	     r->level_ms, r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames, r->lost_frames,
 	     r->test_ppm);
 }
 
@@ -1533,13 +1558,17 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 	struct lunalux_output *ctx = data;
 
 	pthread_mutex_lock(&ctx->frame_lock);
-	if (!ctx->sender || !ctx->audio_channels || !ctx->drift_on || !frames->data[0] ||
-	    !frames->frames) {
+	if (!ctx->sender || !ctx->audio_channels || !ctx->drift_on || ctx->drift_frozen ||
+	    !frames->data[0] || !frames->frames) {
 		pthread_mutex_unlock(&ctx->frame_lock);
 		return;
 	}
 
 	ctx->audio_blocks_in++;
+	const uint64_t now_ns = os_gettime_ns();
+	if (ctx->audio_last_block_ns && now_ns - ctx->audio_last_block_ns > ctx->audio_longest_wait_ns)
+		ctx->audio_longest_wait_ns = now_ns - ctx->audio_last_block_ns;
+	ctx->audio_last_block_ns = now_ns;
 	/* Interleaved float, because that is what the conversion asked libobs
 	 * for: one plane, `frames × channels` values. */
 	const float *samples = (const float *)frames->data[0];
@@ -1618,6 +1647,7 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 	/* Once a second, whether the audio clock has something to say. */
 	struct lunalux_drift_report report;
 	bool say_drift = false;
+	const double obs_wait_ms = (double)ctx->audio_longest_wait_ns / 1e6;
 	ctx->drift_frames_since_report += frames->frames;
 	if (ctx->drift_frames_since_report >= ctx->info.audio_sample_rate) {
 		ctx->drift_frames_since_report = 0;
@@ -1637,7 +1667,7 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		     "ms), and its 'dropped' count now counts retries.",
 		     LUNALUX_DRIFT_HANDOFF_MS);
 	if (say_drift)
-		log_drift(&report, false);
+		log_drift(&report, false, obs_wait_ms);
 	if (say_silent)
 		blog(LOG_WARNING,
 		     "[lunalux] OBS's programme audio has been digital silence for %d s. "
