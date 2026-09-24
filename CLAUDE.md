@@ -35,6 +35,14 @@ boundary is a repo boundary (ADR 0003).
   its real-network twin, with converter flows. Both turn the output's saved
   `send` off for the run: an operator who left it on would otherwise have
   every acceptance OBS send 1080p60 onto the media network.
+- `scripts/n08-acceptance.sh` is "an OBS restart keeps what is on air"
+  (N-08): a routed source survives a quit, a `kill -9` and a scene
+  collection switch with its route, and a deleted one is forgotten.
+- **A source cannot ask OBS whether it was deleted.** Quitting and
+  switching collections call `obs_source_remove` on every source too
+  (`ClearSceneData`). `plugin-main.c` tells them apart from the frontend
+  events around them (`ll_departure_of` in `source-state.c`): leaving keeps
+  a controller's route, a deletion forgets it.
 - `scripts/obs06-acceptance.sh` checks what is *in* the audio essence (a
   capture, per wire channel), and that the output survives a canvas change.
   `scripts/obs06-embed-check.sh` is the owner's run-and-hold at a converter.

@@ -66,3 +66,24 @@ void ll_first_line(const char *text, char *out, size_t len)
 	memcpy(out, text, n);
 	out[n] = '\0';
 }
+
+void ll_scenes_note(struct ll_scenes *scenes, enum ll_scenes_event event)
+{
+	switch (event) {
+	case LL_SCENES_QUITTING:
+		scenes->quitting = true;
+		break;
+	case LL_SCENES_CLOSING:
+		scenes->closing = true;
+		break;
+	case LL_SCENES_OPEN:
+		scenes->closing = false;
+		break;
+	}
+}
+
+enum ll_departure ll_departure_of(const struct ll_scenes *scenes)
+{
+	return (scenes->quitting || scenes->closing) ? LL_DEPARTURE_LEAVING
+						     : LL_DEPARTURE_REMOVED;
+}

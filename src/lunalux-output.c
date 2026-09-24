@@ -2428,16 +2428,20 @@ void lunalux_output_unload(void)
 	stop_sending();
 
 	/*
-	 * Off the node now rather than in thirty seconds. A quit is not a
-	 * crash, and a controller should not be offered a sender that is not
-	 * there — its identity is kept, so the same machine next launch is
-	 * the same NMOS resource with the route a controller already has.
+	 * Off the node now rather than in thirty seconds: a controller should
+	 * not be offered a sender that is not there. Its identity is kept, so
+	 * the same machine next launch is the same NMOS resource.
+	 *
+	 * *Leaving*, not removed (N-08, ADR 0022 addendum §3): OBS quitting is
+	 * not the operator deleting the output, so if a controller had it
+	 * started, the node starts it again when OBS comes back — as a
+	 * hardware sender comes back from a power cycle.
 	 */
 	if (lunalux_node()) {
 		if (nmos_key)
-			lunalux_node_remove(lunalux_node(), nmos_key);
+			lunalux_node_leave(lunalux_node(), nmos_key);
 		if (audio_nmos_key && audio_advertised)
-			lunalux_node_remove(lunalux_node(), audio_nmos_key);
+			lunalux_node_leave(lunalux_node(), audio_nmos_key);
 	}
 	audio_advertised = false;
 

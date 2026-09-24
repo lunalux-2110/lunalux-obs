@@ -7,9 +7,10 @@
  * Free Software Foundation; either version 2 of the License, or (at your
  * option) any later version. See LICENSE.
  *
- * OBS-08. Three rules the source lives by that are worth a test of their
+ * OBS-08. The rules the source lives by that are worth a test of their
  * own, kept here with no libobs in them so `ctest` can run them in
- * milliseconds.
+ * milliseconds. N-08 added the last: whether a source going away was
+ * deleted, or is only being put away.
  */
 
 #pragma once
@@ -74,3 +75,46 @@ bool ll_presence_watch_changed(struct ll_presence_watch *watch, bool attached, c
 
 /* The first line of `text`, into `out` (for a log line). */
 void ll_first_line(const char *text, char *out, size_t len);
+
+/*
+ * N-08 — ADR 0022 addendum §3: a source going away is either **removed**
+ * (the operator deleted it: a controller's route to it is forgotten) or
+ * **leaving** (OBS is quitting, or closing a scene collection it may open
+ * again: the route is kept, and the same source comes back routed).
+ *
+ * OBS cannot be asked which. Quitting and switching collections both call
+ * `obs_source_remove` on every source (OBS 32, `ClearSceneData`), so a
+ * source looks deleted either way. What tells them apart is what the
+ * frontend said just before: `SCRIPTING_SHUTDOWN` then `EXIT` around a
+ * quit, `SCENE_COLLECTION_CHANGING` then `SCENE_COLLECTION_CHANGED` around
+ * a switch — and `ClearSceneData` waits for every source to be destroyed
+ * before it returns, so every destroy lands inside its bracket.
+ */
+enum ll_scenes_event {
+	/* OBS is quitting: `SCRIPTING_SHUTDOWN` or `EXIT`. For good — nothing
+	 * after it is a deletion. */
+	LL_SCENES_QUITTING,
+	/* `SCENE_COLLECTION_CHANGING`: the open collection is about to be
+	 * closed. */
+	LL_SCENES_CLOSING,
+	/* `SCENE_COLLECTION_CHANGED`: a collection is open again, and a
+	 * source destroyed from here on was deleted by someone. */
+	LL_SCENES_OPEN,
+};
+
+enum ll_departure {
+	LL_DEPARTURE_REMOVED,
+	LL_DEPARTURE_LEAVING,
+};
+
+struct ll_scenes {
+	bool quitting;
+	bool closing;
+};
+
+void ll_scenes_note(struct ll_scenes *scenes, enum ll_scenes_event event);
+
+/* What a source destroyed now is doing. With no frontend at all (a bare
+ * libobs host) nothing is ever noted, and every destroy is a removal —
+ * the behaviour before N-08, and the safe way to be wrong. */
+enum ll_departure ll_departure_of(const struct ll_scenes *scenes);

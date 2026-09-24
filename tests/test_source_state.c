@@ -89,6 +89,38 @@ static void a_log_line_is_the_first_line(void)
 	CHECK(out[0] == '\0', "null is empty");
 }
 
+/* N-08: the operator deletes a source in an open collection — removed. */
+static void a_source_deleted_by_the_operator_is_removed(void)
+{
+	struct ll_scenes scenes = {0};
+	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_REMOVED, "nothing said: a deletion");
+	ll_scenes_note(&scenes, LL_SCENES_CLOSING);
+	ll_scenes_note(&scenes, LL_SCENES_OPEN);
+	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_REMOVED,
+	      "in the collection opened after a switch: still a deletion");
+}
+
+/* Quitting OBS: every source leaves, whatever the frontend says after. */
+static void quitting_obs_is_leaving(void)
+{
+	struct ll_scenes scenes = {0};
+	ll_scenes_note(&scenes, LL_SCENES_QUITTING);
+	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_LEAVING, "quitting");
+	ll_scenes_note(&scenes, LL_SCENES_OPEN);
+	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_LEAVING, "quitting is for good");
+}
+
+/* Switching scene collections: the old collection's sources leave, and
+ * come back routed when it is opened again. */
+static void closing_a_collection_is_leaving(void)
+{
+	struct ll_scenes scenes = {0};
+	ll_scenes_note(&scenes, LL_SCENES_CLOSING);
+	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_LEAVING, "closing a collection");
+	ll_scenes_note(&scenes, LL_SCENES_OPEN);
+	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_REMOVED, "and open again");
+}
+
 int main(void)
 {
 	a_fresh_source_is_an_nmos_source();
@@ -97,6 +129,9 @@ int main(void)
 	presence_is_looked_at_once_a_second();
 	only_a_change_redraws();
 	a_log_line_is_the_first_line();
+	a_source_deleted_by_the_operator_is_removed();
+	quitting_obs_is_leaving();
+	closing_a_collection_is_leaving();
 	if (failures) {
 		printf("%d failure(s)\n", failures);
 		return 1;

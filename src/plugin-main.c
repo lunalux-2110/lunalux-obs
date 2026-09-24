@@ -14,12 +14,15 @@
  */
 
 #include <obs-module.h>
+#include <obs-frontend-api.h>
 
+#include <pthread.h>
 #include <unistd.h>
 
 #include "lunalux-output.h"
 #include "lunalux-source.h"
 #include "plugin-version.h"
+#include "source-state.h"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("lunalux-obs", "en-US")
@@ -71,6 +74,46 @@ LlNode *lunalux_node(void)
 	return node;
 }
 
+/*
+ * What OBS is doing to its scenes, so a source being destroyed can say
+ * whether it was deleted or is only leaving (N-08). Written from the
+ * frontend's events on the UI thread and read from `destroy`, which OBS
+ * runs on its own destroy thread — hence the lock.
+ */
+static struct ll_scenes scenes = {0};
+static pthread_mutex_t scenes_lock = PTHREAD_MUTEX_INITIALIZER;
+
+bool lunalux_scenes_leaving(void)
+{
+	pthread_mutex_lock(&scenes_lock);
+	enum ll_departure departure = ll_departure_of(&scenes);
+	pthread_mutex_unlock(&scenes_lock);
+	return departure == LL_DEPARTURE_LEAVING;
+}
+
+static void note_scenes(enum obs_frontend_event event, void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	enum ll_scenes_event noted;
+	switch (event) {
+	case OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN:
+	case OBS_FRONTEND_EVENT_EXIT:
+		noted = LL_SCENES_QUITTING;
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGING:
+		noted = LL_SCENES_CLOSING;
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+		noted = LL_SCENES_OPEN;
+		break;
+	default:
+		return;
+	}
+	pthread_mutex_lock(&scenes_lock);
+	ll_scenes_note(&scenes, noted);
+	pthread_mutex_unlock(&scenes_lock);
+}
+
 bool obs_module_load(void)
 {
 	engine = lunalux_engine_new();
@@ -95,6 +138,7 @@ bool obs_module_load(void)
 	}
 
 	obs_register_source(&lunalux_source_info);
+	obs_frontend_add_event_callback(note_scenes, NULL);
 	/*
 	 * The output registers its own two types, reads its persisted
 	 * settings and adds its Tools-menu entries here; it creates the
@@ -127,7 +171,13 @@ void obs_module_unload(void)
 	 * take off the node, and both of those need the node client that the
 	 * next line gives back.
 	 */
+	obs_frontend_remove_event_callback(note_scenes, NULL);
 	lunalux_output_unload();
+	/*
+	 * Everything still registered leaves as *leaving* (N-08): OBS quitting
+	 * is not the operator deleting anything, so a controller's routes come
+	 * back with the same sources next launch.
+	 */
 	lunalux_node_detach(node);
 	node = NULL;
 	lunalux_engine_free(engine);
