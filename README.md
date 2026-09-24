@@ -5,18 +5,19 @@ that receives an ST 2110-20 video stream into OBS, and an **output** that
 sends what OBS is showing — and playing — as ST 2110-20 video and
 ST 2110-30 audio.
 
-To receive: paste the stream's SDP, pick a network interface, and it is in
-your canvas. That is the whole of the configuration, because a LunaLux
-receiver's entire configuration *is* an SDP string.
+To receive: add a **LunaLux 2110 Source** and route a stream to it from
+LunaLux Bench's Connections page, or from any NMOS controller. Nothing to
+type. Or switch the source to **SDP** and paste a stream description — the
+manual path, which is the whole configuration, because a LunaLux receiver's
+entire configuration *is* an SDP string.
 
 To send: Tools → **LunaLux 2110 Output settings…**, type a destination,
 and tick the box. What goes out is the canvas and the program mix — the
 same picture and the same sound the Program view has.
 
-Or do neither and let a controller do it: both halves put themselves on
-this machine's NMOS node, so a stream can be routed *to* the source and
-the output can be started *from* a controller, with nobody typing an
-address.
+Both halves put themselves on this machine's NMOS node, so a stream can be
+routed *to* the source and the output can be started *from* a controller,
+with nobody typing an address.
 
 **arm64 macOS today.** See [Portability](#portability).
 
@@ -80,28 +81,45 @@ To remove it, delete
 
 ## Using it
 
-**Stream description (SDP)** is the whole configuration — address, port,
-geometry, rate and colorimetry all come from it. A Blackmagic converter
-shows one in its web UI; `lunalux-pattern` prints one at startup.
+**Stream** is the choice at the top of the panel.
 
-**NMOS** is the line at the bottom of the panel, and it says one of two
-things.
+- **NMOS** (the default): a controller routes a stream here — Bench's
+  Connections page, or any NMOS controller.
+- **SDP**: paste a stream description. A Blackmagic converter shows one in
+  its web UI; `lunalux-pattern` prints one at startup. A source in SDP mode
+  is off the node, so no controller can route over what you pasted.
+  Switching back brings the same NMOS receiver back.
 
-*Registered with this machine's node* means a controller anywhere on the
-plant can see this source under its OBS name and route a stream to it.
-Rename the source and the name follows within a second; the identity
-underneath does not move, so a controller's route survives the rename, a
-quit, and a crash.
+A source saved by an older build, with an SDP pasted in it, opens in SDP
+mode and keeps playing it.
 
-*Not available* means nothing on this machine is hosting its NMOS node —
-today that is LunaLux Bench, so start Bench. It is a fact about the machine,
-not a fault in the source: everything below keeps working either way.
+**NMOS** is the line under the choice, in NMOS mode. It says what is true:
 
-**Network interface** is which interface to join on. Naming one is
-effectively mandatory on a machine with both a media network and a
-management network. The list is editable: type a name or an IPv4 address
+- *Registered with this machine's node* — a controller anywhere on the
+  plant can see this source by its OBS name. Rename it and the name
+  follows; the identity underneath does not move, so a route survives the
+  rename, a quit, and a crash.
+- *Not available*, and why: Bench is not running; a Bench is running but
+  too old to host the node (it names the version — update it); something
+  else is on Bench's port; or the node refused.
+
+It keeps trying by itself. Start (or update) Bench and the source joins in
+a couple of seconds, with no OBS restart. The line redraws if the panel is
+open, and OBS's log gets one line per change.
+
+**Network interface** is which interface to join on. A new source starts on
+this machine's media network — the one Bench's Settings name, or else the
+network with no default route on it. The panel warns when a source would
+join on no interface, or on the one holding the default route (usually the
+management network). The list is editable: type a name or an IPv4 address
 the list does not offer, because a manual path is the first-class one here,
 not the fallback.
+
+**Several sources** work side by side, each its own NMOS receiver, each
+routed its own stream. Measured on an M2 MacBook Air on 10GBase-T with
+converter 1080p60 flows (OBS-08): two are clean, a third loses about 1.6%
+of frames, and a fourth needs more than a 10 Gb link carries. See
+`scripts/obs08-multi-source.sh` to measure your own machine.
 
 The panel says what it is receiving and what has gone wrong, and OBS's own
 log (Help → Log Files) carries the same plus a line per session when the
@@ -202,6 +220,8 @@ path entirely, which is where it belongs.
 | `scripts/acceptance.sh` | the end-to-end check — see below |
 | `scripts/nmos-acceptance.sh` | the same, for the NMOS half — see below |
 | `scripts/output-acceptance.sh` | the same again, for the output — see below |
+| `scripts/obs08-acceptance.sh` | fresh sources, NMOS first, retrying and saying why — see below |
+| `scripts/obs08-multi-source.sh` | N fresh sources on the real media network, measured; `--look N` holds them for eyes-on |
 | `scripts/license-check.sh` | the MIT-arm audit in [NOTICE](NOTICE) |
 | `scripts/package.sh` | build the `.pkg` |
 
@@ -238,6 +258,21 @@ transmission and a deactivation stops one that had really been sending, a
 controller can switch the audio off on its own, a `kill -9` clears both
 senders within the lease window, and with Bench stopped the output still
 sends where its settings say and reports that it has no NMOS presence.
+
+`scripts/obs08-acceptance.sh` checks what a *fresh* source does — every
+test before it used a configured one. OBS starts before Bench and the
+source says Bench is not running; a v0.2.4 stand-in takes Bench's port and
+the source says it is too old, by version; the current Bench replaces it
+and the source registers with no OBS restart. Then a source made the way
+the + button makes one defaults to NMOS on the media interface, shows the
+stream a controller routes to it, a second one is its own receiver with its
+own stream, both come back after Bench restarts, and a source saved with a
+pasted SDP keeps playing it.
+
+`scripts/obs08-multi-source.sh` does the same on the real media network,
+with the converters' own flows: N fresh sources, N flows, per-source loss,
+CPU and the NIC's inbound rate at each N. It switches the converters' video
+senders on at the start and leaves them on.
 
 Run it at a different raster to ask a *different* machine whether it can
 hold the pacing — the `late` and `blocked` counters are the answer:

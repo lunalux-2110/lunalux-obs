@@ -25,6 +25,7 @@
 #   7. Bench quits and comes back: both are on the node again, no restart.
 #   8. A source saved before OBS-08, with an SDP pasted and no mode, keeps
 #      playing its SDP, in SDP mode, and is off the node.
+#   9. A source pointed at the NIC holding the default route says so.
 #
 # This run's "media interface" is lo0, set in its own settings file: the
 # check is that a fresh source joins where the settings say, and loopback
@@ -446,6 +447,16 @@ PY
 check $? "it is in SDP mode, with its saved interface kept"
 [ -z "$(receiver_id "$LEGACY")" ]
 check $? "and it is off the node: controllers cannot route to a pasted source"
+
+note "9. a source pointed at the default route's NIC says so"
+ROUTED_NIC=$(/sbin/route -n get default 2>/dev/null | awk '/interface:/ {print $2}')
+if [ -n "$ROUTED_NIC" ]; then
+    obs SetInputSettings "{\"inputName\": \"$FRESH2\", \"inputSettings\": {\"interface\": \"$ROUTED_NIC\"}, \"overlay\": true}" > /dev/null
+    wait_for_log 5 "'$FRESH2': $ROUTED_NIC has this machine's default route."
+    check $? "joining on $ROUTED_NIC (the default route's) is warned about, not silently done"
+else
+    echo "  (no default route on this machine; nothing to warn about)"
+fi
 
 note "what OBS logged"
 grep -i "lunalux" "$WORK/obs.log" | grep -v "^.*sending on the system clock" | sed 's/^/  /' | tail -40

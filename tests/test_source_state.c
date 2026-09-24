@@ -65,7 +65,8 @@ static void presence_is_looked_at_once_a_second(void)
 static void only_a_change_redraws(void)
 {
 	struct ll_presence_watch watch = {0};
-	CHECK(ll_presence_watch_changed(&watch, false, "NMOS: not available.\nBench is not running."),
+	CHECK(ll_presence_watch_changed(&watch, false,
+					"NMOS: not available.\nBench is not running."),
 	      "the first state counts, so it is logged");
 	CHECK(!ll_presence_watch_changed(&watch, false,
 					 "NMOS: not available.\nBench is not running."),

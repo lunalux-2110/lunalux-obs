@@ -29,6 +29,12 @@ boundary is a repo boundary (ADR 0003).
   `scripts/output-acceptance.sh` (the pixel and audio paths out, plus IS-05
   on both essences and the senders' lifecycle). Run them against a new OBS
   major — libobs has no stable ABI across them.
+- `scripts/obs08-acceptance.sh` is the fresh-source check (NMOS first,
+  retry, the reason said truthfully, the media-interface default, two
+  sources, a pre-OBS-08 saved source). `scripts/obs08-multi-source.sh` is
+  its real-network twin, with converter flows. Both turn the output's saved
+  `send` off for the run: an operator who left it on would otherwise have
+  every acceptance OBS send 1080p60 onto the media network.
 - `scripts/obs06-acceptance.sh` checks what is *in* the audio essence (a
   capture, per wire channel), and that the output survives a canvas change.
   `scripts/obs06-embed-check.sh` is the owner's run-and-hold at a converter.
@@ -37,6 +43,17 @@ boundary is a repo boundary (ADR 0003).
   up and restore both, or the user's next OBS opens an empty collection.
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
+
+## Two things about the source that are not obvious
+- **A fresh source's defaults are a working configuration, on purpose.**
+  `get_defaults` asks the engine for the machine's media interface
+  (`lunalux_media_interface`). Every test before OBS-08 used a configured
+  source; the unconfigured one joined on the management NIC and received
+  nothing. Keep a test that creates a source with *no* settings.
+- **The node client retries by itself; the source's job is to show it.**
+  `watch_presence` looks once a second and redraws an open panel
+  (`obs_source_update_properties`) only on a change. Without it the panel
+  said what was true when it opened, which read as "never retried".
 
 ## Four things about the output that are not obvious
 - **OBS gives an output no user interface of its own.** The settings panel

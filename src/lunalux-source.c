@@ -229,6 +229,15 @@ static const char *active_sdp(const struct lunalux_source *ctx)
 	return ctx->mode == LL_MODE_SDP ? ctx->sdp : ctx->patched_sdp;
 }
 
+/* The source's name in OBS, for log lines: with several sources in one
+ * scene collection, a line that does not say which is a line nobody can
+ * use. */
+static const char *name_of(const struct lunalux_source *ctx)
+{
+	const char *name = obs_source_get_name(ctx->source);
+	return name ? name : "LunaLux 2110 Source";
+}
+
 /*
  * Tell the machine's node what this source is called.
  *
@@ -299,11 +308,12 @@ static void log_session_summary(const struct lunalux_source *ctx)
 	if (lunalux_receiver_stats(ctx->receiver, &stats) != LL_OK)
 		return;
 	blog(LOG_INFO,
-	     "[lunalux] session ended: shown %" PRIu64 ", skipped by newest-wins %" PRIu64
+	     "[lunalux] '%s': session ended: shown %" PRIu64 ", skipped by newest-wins %" PRIu64
 	     " | complete %" PRIu64 ", damaged %" PRIu64 ", dropped-consumer %" PRIu64
 	     ", dropped-no-buffer %" PRIu64 " | packets placed %" PRIu64 ", lost %" PRIu64
 	     " in %" PRIu64 " gaps",
-	     ctx->frames_out, ctx->frames_skipped, stats.frames_completed, stats.frames_damaged,
+	     name_of(ctx), ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
+	     stats.frames_damaged,
 	     stats.frames_dropped_consumer, stats.frames_dropped_no_buffer, stats.packets_placed,
 	     stats.packets_lost, stats.loss_events);
 }
@@ -349,6 +359,21 @@ static void interface_warning(const char *iface, char *out, size_t len)
 			 iface);
 }
 
+/* Say it in the log when the interface is chosen — at create, and when it
+ * changes — rather than only when a stream opens, so a source that is
+ * waiting for a route is already warned about. */
+static void log_interface_warning(const struct lunalux_source *ctx)
+{
+	char note[256];
+	interface_warning(ctx->iface, note, sizeof(note));
+	if (!note[0])
+		return;
+	for (char *p = note; *p; p++)
+		if (*p == '\n')
+			*p = ' ';
+	blog(LOG_WARNING, "[lunalux] '%s': %s", name_of(ctx), note);
+}
+
 /*
  * (Re)open the receiver from the current settings.
  *
@@ -380,16 +405,12 @@ static void open_receiver(struct lunalux_source *ctx)
 	}
 
 	const char *iface = (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL;
-	char iface_note[256];
-	interface_warning(iface, iface_note, sizeof(iface_note));
-	if (iface_note[0])
-		blog(LOG_WARNING, "[lunalux] '%s': %s", obs_source_get_name(ctx->source),
-		     iface_note);
 	LlReceiver *receiver = NULL;
 	int rc = lunalux_receiver_open_sdp(engine, sdp, iface, &receiver);
 	if (rc != LL_OK) {
 		set_status(ctx, "Could not open the stream.\n%s", lunalux_last_error());
-		blog(LOG_WARNING, "[lunalux] open failed (%d): %s", rc, lunalux_last_error());
+		blog(LOG_WARNING, "[lunalux] '%s': open failed (%d): %s", name_of(ctx), rc,
+		     lunalux_last_error());
 		return;
 	}
 
@@ -409,7 +430,7 @@ static void open_receiver(struct lunalux_source *ctx)
 		lunalux_receiver_free(receiver);
 		set_status(ctx, "This stream is interlaced.\n"
 				"LunaLux's OBS source carries progressive video only today.");
-		blog(LOG_WARNING, "[lunalux] refusing an interlaced stream");
+		blog(LOG_WARNING, "[lunalux] '%s': refusing an interlaced stream", name_of(ctx));
 		return;
 	}
 
@@ -418,8 +439,8 @@ static void open_receiver(struct lunalux_source *ctx)
 	if (!colorspace_for(info.colorimetry, &colorspace, why, sizeof(why))) {
 		lunalux_receiver_free(receiver);
 		set_status(ctx, "%s", why);
-		blog(LOG_WARNING, "[lunalux] refusing %s: cannot label it to OBS",
-		     colorimetry_name(info.colorimetry));
+		blog(LOG_WARNING, "[lunalux] '%s': refusing %s: cannot label it to OBS",
+		     name_of(ctx), colorimetry_name(info.colorimetry));
 		return;
 	}
 
@@ -452,14 +473,16 @@ static void open_receiver(struct lunalux_source *ctx)
 		lunalux_string_free(path);
 	}
 
-	set_status(ctx, "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s%s",
+	set_status(ctx,
+		   "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s%s",
 		   info.width, info.height, info.fps_num, info.fps_den,
 		   colorimetry_name(info.colorimetry), iface ? iface : "the system's choice",
-		   ctx->path_report, ctx->mode == LL_MODE_NMOS ? "\nRouted here by a controller." : "");
+		   ctx->path_report,
+		   ctx->mode == LL_MODE_NMOS ? "\nRouted here by a controller." : "");
 	blog(LOG_INFO,
-	     "[lunalux] receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
+	     "[lunalux] '%s': receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
 	     " %s on %s — receive path: %s",
-	     info.width, info.height, info.fps_num, info.fps_den,
+	     name_of(ctx), info.width, info.height, info.fps_num, info.fps_den,
 	     colorimetry_name(info.colorimetry), iface ? iface : "the default interface",
 	     ctx->path_report);
 }
@@ -504,7 +527,7 @@ static void pump_node(struct lunalux_source *ctx)
 		if (!ctx->patched_sdp || strcmp(ctx->patched_sdp, change.sdp) != 0) {
 			bfree(ctx->patched_sdp);
 			ctx->patched_sdp = bstrdup(change.sdp);
-			blog(LOG_INFO, "[lunalux] a controller routed %s to this source",
+			blog(LOG_INFO, "[lunalux] '%s': a controller routed %s here", name_of(ctx),
 			     change.group ? change.group : "a stream");
 			open_receiver(ctx);
 			if (!ctx->receiver) {
@@ -529,7 +552,7 @@ static void pump_node(struct lunalux_source *ctx)
 		/* Unrouted: back to waiting for one. */
 		bfree(ctx->patched_sdp);
 		ctx->patched_sdp = NULL;
-		blog(LOG_INFO, "[lunalux] a controller unrouted this source");
+		blog(LOG_INFO, "[lunalux] '%s': a controller unrouted this source", name_of(ctx));
 		open_receiver(ctx);
 		obs_source_update_properties(ctx->source);
 	}
@@ -560,7 +583,7 @@ static void watch_presence(struct lunalux_source *ctx)
 		for (char *p = line; *p; p++)
 			if (*p == '\n')
 				*p = ' ';
-		blog(LOG_INFO, "[lunalux] '%s': %s", obs_source_get_name(ctx->source), line);
+		blog(LOG_INFO, "[lunalux] '%s': %s", name_of(ctx), line);
 		obs_source_update_properties(ctx->source);
 	}
 	lunalux_string_free(note);
@@ -593,8 +616,8 @@ static void lunalux_source_tick(void *data, float seconds)
 		if (!ctx->blanked && os_gettime_ns() - ctx->last_frame_ns > NO_SIGNAL_NS) {
 			obs_source_output_video2(ctx->source, NULL);
 			ctx->blanked = true;
-			blog(LOG_INFO, "[lunalux] no frames for %.0f s — blanking",
-			     (double)NO_SIGNAL_NS / 1e9);
+			blog(LOG_INFO, "[lunalux] '%s': no frames for %.0f s — blanking",
+			     name_of(ctx), (double)NO_SIGNAL_NS / 1e9);
 		}
 		return;
 	}
@@ -702,6 +725,7 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 				    mode_in(settings) == LL_MODE_SDP ? LL_MODE_SDP_VALUE
 								     : LL_MODE_NMOS_VALUE);
 	settings_to_context(ctx, settings);
+	log_interface_warning(ctx);
 
 	/*
 	 * Identity first, then the name. OBS has given this source both by
@@ -779,7 +803,10 @@ static void lunalux_source_update(void *data, obs_data_t *settings)
 		ctx->patched_sdp = NULL;
 	}
 
+	bool iface_changed = !same_string(ctx->iface, iface);
 	settings_to_context(ctx, settings);
+	if (iface_changed)
+		log_interface_warning(ctx);
 	/* The mode decides whether this source is on the node, and the
 	 * interface is part of what it offers a controller, so either change
 	 * is re-registered as well as reopened. */
