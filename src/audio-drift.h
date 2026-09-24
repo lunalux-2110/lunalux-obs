@@ -107,6 +107,20 @@
  * 77 ppm, ~2.5 ms taking up 500. */
 #define LUNALUX_DRIFT_LOOP_SECONDS 90.0
 
+/* A level this far off its target is an event, not a drift: the loop
+ * steers it back with its proportional term alone and leaves the integral
+ * — its estimate of the drift — untouched. A real drift never moves the
+ * level this far while the loop is taking it up (~0.4 ms at 77 ppm,
+ * ~2.5 ms at 500). On prawnstar an event of 10 ms, no gap, was seen in
+ * the third of three 45 s runs; integrated, it wound the drift estimate
+ * 400 ppm wrong for minutes. */
+#define LUNALUX_DRIFT_EVENT_MS 5
+
+/* A step this big in the wire's offset from one second to the next is an
+ * event, not the clocks: even 2000 ppm moves it under 100 frames a
+ * second. 150 frames is 3 ms at 48 kHz. */
+#define LUNALUX_DRIFT_EVENT_FRAMES 150.0
+
 /* The panel's measurement window: one snapshot a second, five minutes. */
 #define LUNALUX_DRIFT_HISTORY 301
 /* Seconds after priming before anything is measured: the loop taking up
@@ -194,6 +208,12 @@ struct lunalux_drift_report {
 	uint64_t gap_frames;
 	/* A test offset in force (LUNALUX_OBS_AUDIO_TEST_PPM), else 0. */
 	double test_ppm;
+	/* Steps in the level that were not the clocks — OBS short a block's
+	 * worth, a sender that pulled more than it owed — since priming. They
+	 * are set aside from both figures above, which are about the clocks,
+	 * and counted here. */
+	uint64_t events;
+	double event_frames;
 	/* The loop's own state as of its last one-second step, for a trace:
 	 * the steps taken, the level's mean it steers and its target, and the
 	 * integral term. */
@@ -206,7 +226,9 @@ struct lunalux_drift_report {
 struct lunalux_drift_snapshot {
 	double in;     /* frames into the controlled resampler */
 	double out;    /* frames it made */
-	double offset; /* what the wire has consumed, minus `in` (median) */
+	double offset; /* what the wire has consumed, minus `in` (median),
+			* less every event so far */
+	double events; /* the events so far, frames (see `close_window`) */
 };
 
 struct lunalux_drift {
@@ -272,6 +294,14 @@ struct lunalux_drift {
 	bool have_first;
 	/* The whole run's least-squares sums, relative to `first`. */
 	double run_n, run_x, run_y, run_xx, run_xy;
+	/* Events set aside, and their total, in frames of offset. */
+	uint64_t events;
+	double event_frames;
+	/* The last second, held back one more before it is remembered (see
+	 * `close_window`), and its step from the one before. */
+	struct lunalux_drift_snapshot pending;
+	double pending_step;
+	bool have_pending;
 };
 
 /*

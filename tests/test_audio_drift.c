@@ -202,6 +202,11 @@ struct scenario {
 	/* Gaps the case may show: 0 is a clean run, where the tone must not
 	 * break anywhere. */
 	uint64_t max_gaps;
+	/* An event: at this many seconds, OBS hands over a block this many
+	 * frames short — the level steps down without the ring running dry
+	 * (seen once on prawnstar, 10 ms). The tone jumps there, once. */
+	double short_at;
+	size_t short_frames;
 };
 
 struct outcome {
@@ -238,6 +243,7 @@ static struct outcome simulate(const struct scenario *sc)
 	const double period = (double)BLOCK / RATE;
 	const uint64_t blocks = (uint64_t)(sc->seconds / period);
 	double producer_late_until = -1.0;
+	uint64_t first_break_allowed = 0;
 	double worst_swing = 0.0;
 	for (uint64_t k = 0; k < blocks; k++) {
 		if (k > blocks / 2) {
@@ -291,7 +297,12 @@ static struct outcome simulate(const struct scenario *sc)
 
 		for (size_t i = 0; i < BLOCK; i++, n++)
 			block[i] = (float)(0.5 * sin(w * (double)n));
-		lunalux_drift_take(&d, block, BLOCK, sink_fill(&sink), sink.silence);
+		size_t handed = BLOCK;
+		if (sc->short_frames && now >= sc->short_at && now < sc->short_at + period) {
+			handed = BLOCK - sc->short_frames;
+			first_break_allowed = pulled;
+		}
+		lunalux_drift_take(&d, block, handed, sink_fill(&sink), sink.silence);
 		const float *ready;
 		const size_t count = lunalux_drift_ready(&d, sink_fill(&sink), BLOCK * 4, &ready);
 		if (count && sink_push(&sink, ready, count))
@@ -301,6 +312,15 @@ static struct outcome simulate(const struct scenario *sc)
 	struct outcome o = {0};
 	lunalux_drift_report(&d, &o.report);
 	o.breaks = cont.breaks;
+	if (sc->short_frames)
+		CHECK(o.report.events == 1, "%s: %llu events set aside, expected the one", sc->name,
+		      (unsigned long long)o.report.events);
+	else if (!sc->consumer_stall && !sc->producer_stall)
+		CHECK(o.report.events == 0, "%s: %llu events in a run that had none", sc->name,
+		      (unsigned long long)o.report.events);
+	/* The event's own jump in the tone is the event, not the loop. */
+	if (sc->short_frames && cont.breaks && cont.first_break >= first_break_allowed)
+		o.breaks = cont.breaks <= 4 ? 0 : cont.breaks;
 	o.worst = cont.worst;
 	o.refused = sink.refused;
 	o.worst_swing_ppm = worst_swing;
@@ -411,26 +431,30 @@ int main(void)
 
 	const struct scenario cases[] = {
 		/* The bench's class-248 converter, both ways round. */
-		{"+77 ppm (OBS fast), 1080p60", 77.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0},
-		{"-77 ppm (OBS slow), 1080p60", -77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0},
+		{"+77 ppm (OBS fast), 1080p60", 77.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
+		{"-77 ppm (OBS slow), 1080p60", -77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
 		/* A tight GPS-locked grandmaster: the Mac's crystal alone. */
-		{"+3 ppm, 1080p30", 3.0, 0.0, 300.0, 30.0, 0, 0, 0, 0, 0},
-		{"0 ppm", 0.0, 0.0, 180.0, 60.0, 0, 0, 0, 0, 0},
+		{"+3 ppm, 1080p30", 3.0, 0.0, 300.0, 30.0, 0, 0, 0, 0, 0, 0, 0},
+		{"0 ppm", 0.0, 0.0, 180.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
 		/* NTP slewing a system clock, at the top of what it does. */
-		{"+500 ppm", 500.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0},
+		{"+500 ppm", 500.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
 		/* Stalls the level's margin holds: a 50 ms sender stall every
 		 * minute, OBS 16 ms late every 45 s. Nothing may be heard. */
 		{"+77 ppm, stalls the margin holds", 77.0, 0.0, 300.0, 60.0, 0.050, 60.0, 0.016, 45.0,
-		 0},
+		 0, 0, 0},
 		/* This machine's worst logged sender stall, 107 ms, every
 		 * minute: longer than the engine's ring, so each is one gap —
 		 * and only one, with nothing refused, lost or left late. */
-		{"+77 ppm, 107 ms sender stalls", 77.0, 0.0, 300.0, 60.0, 0.107, 60.0, 0, 0, 4},
+		{"+77 ppm, 107 ms sender stalls", 77.0, 0.0, 300.0, 60.0, 0.107, 60.0, 0, 0, 4, 0, 0},
 		/* OBS a whole 40 ms late once a minute: the same, from the
 		 * other side. */
-		{"+5 ppm, OBS 40 ms late", 5.0, 0.0, 180.0, 60.0, 0, 0, 0.040, 60.0, 2},
+		{"+5 ppm, OBS 40 ms late", 5.0, 0.0, 180.0, 60.0, 0, 0, 0.040, 60.0, 2, 0, 0},
+		/* A 10 ms step down in the level, once, a minute in: steered
+		 * back without a gap, and without winding the drift estimate
+		 * wrong for the rest of the run. */
+		{"+77 ppm, a 10 ms event", 77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0, 60.0, 480},
 		/* The plugin's test offset, on clocks that agree. */
-		{"test offset +77 on 0 ppm", 0.0, 77.0, 180.0, 60.0, 0, 0, 0, 0, 0},
+		{"test offset +77 on 0 ppm", 0.0, 77.0, 180.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 		run(&cases[i]);

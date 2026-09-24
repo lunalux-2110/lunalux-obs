@@ -1529,15 +1529,16 @@ static void log_drift(const struct lunalux_drift_report *r, bool whole_run, doub
 	     "[lunalux] audio clock%s: OBS's sound runs %+.2f ppm against the media clock "
 	     "(measured over %.0f s); the resampler corrects %+.2f ppm; low-water %.1f ms, "
 	     "lowest %.1f ms; OBS's longest wait between blocks %.1f ms; "
-	     "gaps %" PRIu64 " (%" PRIu64 " frames), lost %" PRIu64 "%s "
+	     "gaps %" PRIu64 " (%" PRIu64 " frames), lost %" PRIu64 "; events set aside %" PRIu64
+	     " (%.0f frames)%s "
 	     "[drift_ppm=%+.3f correction_ppm=%+.3f seconds=%.0f level_ms=%.1f lowest_ms=%.1f "
 	     "obs_wait_ms=%.1f gaps=%" PRIu64 " gap_frames=%" PRIu64 " lost=%" PRIu64
-	     " test_ppm=%+.1f]",
+	     " events=%" PRIu64 " test_ppm=%+.1f]",
 	     whole_run ? " over the run" : "", drift, seconds, correction, r->level_ms,
-	     r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames, r->lost_frames,
-	     r->test_ppm != 0.0 ? " (TEST OFFSET IN FORCE)" : "", drift, correction, seconds,
-	     r->level_ms, r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames, r->lost_frames,
-	     r->test_ppm);
+	     r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames, r->lost_frames, r->events,
+	     r->event_frames, r->test_ppm != 0.0 ? " (TEST OFFSET IN FORCE)" : "", drift,
+	     correction, seconds, r->level_ms, r->lowest_ms, obs_wait_ms, r->gaps, r->gap_frames,
+	     r->lost_frames, r->events, r->test_ppm);
 }
 
 /*
@@ -1682,10 +1683,11 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		blog(LOG_INFO,
 		     "[lunalux] audio trace: step %" PRIu64 " mean %.2f ms (target %.2f) low %.2f ms "
 		     "lowest %.2f ms | I %+.1f applied %+.1f ppm | drift %+.1f corr %+.1f over %.0f s "
-		     "| wait %.1f ms gaps %" PRIu64,
+		     "| wait %.1f ms gaps %" PRIu64 " events %" PRIu64,
 		     report.steps, report.mean_ms, report.target_mean_ms, report.level_ms,
 		     report.lowest_ms, report.integral_ppm, report.applied_ppm, report.drift_ppm,
-		     report.correction_ppm, report.window_seconds, obs_wait_ms, report.gaps);
+		     report.correction_ppm, report.window_seconds, obs_wait_ms, report.gaps,
+		     report.events);
 	if (say_drift)
 		log_drift(&report, false, obs_wait_ms);
 	if (say_silent)
@@ -2028,9 +2030,10 @@ static void summarize(char *out, size_t len)
 			snprintf(clock, sizeof(clock),
 				 "\nAudio clock: OBS runs %+.1f ppm against the media clock."
 				 "\nThe resampler corrects %+.1f ppm (last %.0f s)."
-				 "\nLow-water %.1f ms. Gaps %" PRIu64 ", lost %" PRIu64 ".%s",
+				 "\nLow-water %.1f ms. Gaps %" PRIu64 ", lost %" PRIu64
+				 ", events set aside %" PRIu64 ".%s",
 				 drift.drift_ppm, drift.correction_ppm, drift.window_seconds,
-				 drift.level_ms, drift.gaps, drift.lost_frames,
+				 drift.level_ms, drift.gaps, drift.lost_frames, drift.events,
 				 drift.test_ppm != 0.0 ? "\nTEST OFFSET IN FORCE." : "");
 	}
 

@@ -210,10 +210,12 @@ if run:
     r = run[-1]
     drift, corr = field(r, "drift_ppm"), field(r, "correction_ppm")
     secs, gaps, lost = field(r, "seconds"), field(r, "gaps"), field(r, "lost")
+    events = field(r, "events") or 0
     md += [f"**Over the run ({secs / 60:.0f} min measured):** OBS's sound ran "
            f"**{drift:+.3f} ppm** against the media clock; the resampler corrected "
            f"**{corr:+.3f} ppm** (difference {corr - drift:+.3f}). "
-           f"Gaps {gaps:.0f}, lost {lost:.0f}."
+           f"Gaps {gaps:.0f}, lost {lost:.0f}. Events set aside from the figures "
+           f"(level steps that were not the clocks): {events:.0f}."
            + (f" Test offset {test_ppm:+.1f} ppm was in force." if test_ppm else ""), ""]
     # They differ by however far the level moved between the run's ends:
     # the priming second sets it to within ~70 frames, and the loop takes a

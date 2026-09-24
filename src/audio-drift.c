@@ -244,6 +244,25 @@ static double clamp(double x, double limit)
 	return x > limit ? limit : x < -limit ? -limit : x;
 }
 
+/* A settled second into the history and the whole run's sums. */
+static void remember(struct lunalux_drift *d, const struct lunalux_drift_snapshot *now)
+{
+	if (!d->have_first) {
+		d->first = *now;
+		d->have_first = true;
+	}
+	const double x = now->in - d->first.in, y = now->offset - d->first.offset;
+	d->run_n += 1.0;
+	d->run_x += x;
+	d->run_y += y;
+	d->run_xx += x * x;
+	d->run_xy += x * y;
+	d->history[d->history_head] = *now;
+	d->history_head = (d->history_head + 1) % LUNALUX_DRIFT_HISTORY;
+	if (d->history_count < LUNALUX_DRIFT_HISTORY)
+		d->history_count++;
+}
+
 /*
  * One second's worth of observations, closed: steer, and remember.
  *
@@ -290,13 +309,14 @@ static void close_window(struct lunalux_drift *d)
 	const double w = 2.0 * M_PI / LUNALUX_DRIFT_LOOP_SECONDS;
 	const double error = (mean - d->target_mean) / d->rate;
 	const double proportional = 2.0 * w * 1e6 * error;
-	/* Integrate only what looks like drift. A level 20 ms off target is
-	 * an event (OBS late by a block, a sender stall caught up), and
-	 * winding it into the integral would steer for a drift that is not
-	 * there long after the event has passed. Nor while the output is
-	 * pinned at the clamp, for the same reason. */
+	/* Integrate only what looks like drift. A level more than
+	 * LUNALUX_DRIFT_EVENT_MS off target is an event (OBS late and not
+	 * catching up, a sender stall), and winding it into the integral
+	 * would steer for a drift that is not there long after the event has
+	 * passed. Nor while the output is pinned at the clamp, for the same
+	 * reason. */
 	const bool saturated = fabs(d->integral_ppm + proportional) >= LUNALUX_DRIFT_MAX_PPM;
-	if (fabs(error) < 0.020 && !saturated)
+	if (fabs(error) < LUNALUX_DRIFT_EVENT_MS / 1000.0 && !saturated)
 		d->integral_ppm =
 			clamp(d->integral_ppm + w * w * 1e6 * error * seconds, LUNALUX_DRIFT_MAX_PPM);
 	d->applied_ppm = clamp(d->integral_ppm + proportional, LUNALUX_DRIFT_MAX_PPM);
@@ -307,25 +327,46 @@ static void close_window(struct lunalux_drift *d)
 	 * its feet, not the clocks' drift. */
 	if (d->in_total < LUNALUX_DRIFT_SETTLE_SECONDS * (double)d->rate)
 		goto done;
-	const struct lunalux_drift_snapshot now = {
+	/* An event — OBS a block short, a sender that pulled what it did not
+	 * owe — is a step in the wire's offset from one second to the next,
+	 * which no clock makes. It is set aside: both figures are about the
+	 * clocks. The drift's slope is taken across it as if it had not
+	 * happened, and the correction does not count the frames the loop
+	 * then added or took to bring the level back (the step's size).
+	 *
+	 * Each second is held back one more before it is remembered, because
+	 * a one-second median can split an instantaneous step across two
+	 * seconds (96 frames, then 384, in the test): when the second part
+	 * is an event, a same-way step above the level's staircase noise
+	 * (~32 frames) in the second before is the same event. */
+	struct lunalux_drift_snapshot now = {
 		.in = d->in_total,
 		.out = d->out_total,
-		.offset = median_offset,
+		.offset = median_offset - d->event_frames,
+		.events = d->event_frames,
 	};
-	if (!d->have_first) {
-		d->first = now;
-		d->have_first = true;
+	double step = 0.0;
+	if (d->have_pending) {
+		step = now.offset - d->pending.offset;
+		if (fabs(step) > LUNALUX_DRIFT_EVENT_FRAMES) {
+			double event = step;
+			if (fabs(d->pending_step) > LUNALUX_DRIFT_EVENT_FRAMES / 3.0 &&
+			    (d->pending_step > 0.0) == (step > 0.0)) {
+				event += d->pending_step;
+				d->pending.offset -= d->pending_step;
+				d->pending.events += d->pending_step;
+			}
+			d->event_frames += event;
+			d->events++;
+			now.offset = median_offset - d->event_frames;
+			now.events = d->event_frames;
+			step = now.offset - d->pending.offset;
+		}
+		remember(d, &d->pending);
 	}
-	const double x = now.in - d->first.in, y = now.offset - d->first.offset;
-	d->run_n += 1.0;
-	d->run_x += x;
-	d->run_y += y;
-	d->run_xx += x * x;
-	d->run_xy += x * y;
-	d->history[d->history_head] = now;
-	d->history_head = (d->history_head + 1) % LUNALUX_DRIFT_HISTORY;
-	if (d->history_count < LUNALUX_DRIFT_HISTORY)
-		d->history_count++;
+	d->pending = now;
+	d->pending_step = step;
+	d->have_pending = true;
 
 done:
 	d->window_n = 0;
@@ -536,7 +577,10 @@ static double drift_of(double n, double sx, double sy, double sxx, double sxy)
 static double correction_of(const struct lunalux_drift_snapshot *from,
 			    const struct lunalux_drift_snapshot *to)
 {
-	const double in = to->in - from->in, out = to->out - from->out;
+	/* An event of J frames made the loop put J more out than the clocks
+	 * asked for (or J fewer), to bring the level back. */
+	const double in = to->in - from->in;
+	const double out = to->out - from->out - (to->events - from->events);
 	return out > 0.0 ? (in / out - 1.0) * 1e6 : 0.0;
 }
 
@@ -554,6 +598,8 @@ void lunalux_drift_report(const struct lunalux_drift *d, struct lunalux_drift_re
 	out->gap_frames = d->gap_frames;
 	out->test_ppm = d->test_ppm;
 	out->steps = d->steps;
+	out->events = d->events;
+	out->event_frames = d->event_frames;
 	out->mean_ms = d->rate ? d->mean_frames * 1000.0 / d->rate : 0.0;
 	out->target_mean_ms = d->rate ? d->target_mean * 1000.0 / d->rate : 0.0;
 	out->integral_ppm = d->integral_ppm;
