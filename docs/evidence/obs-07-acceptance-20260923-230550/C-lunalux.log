@@ -1,0 +1,54 @@
+info: [lunalux] loaded version 0.3.0 (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 127.0.0.1:5214 on lo0
+info: [lunalux] sending L24 48000 Hz, 16 channels to 127.0.0.1:5216
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] audio trace: step 1 mean 30.48 ms (target 28.49) low 23.92 ms lowest 19.29 ms | I +0.0 applied +278.1 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 2 mean 29.56 ms (target 28.49) low 21.98 ms lowest 14.44 ms | I +0.0 applied +149.5 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 3 mean 28.84 ms (target 28.49) low 21.62 ms lowest 14.44 ms | I +0.0 applied +48.1 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 4 mean 28.67 ms (target 28.49) low 21.52 ms lowest 14.44 ms | I +0.0 applied +25.0 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 5 mean 28.20 ms (target 28.49) low 21.08 ms lowest 14.44 ms | I +0.0 applied -40.2 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 6 mean 27.62 ms (target 28.49) low 20.79 ms lowest 14.44 ms | I +0.0 applied -122.3 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 7 mean 27.61 ms (target 28.49) low 20.23 ms lowest 14.44 ms | I +0.0 applied -122.4 ppm | drift +0.0 corr +0.0 over 0 s | wait 32.1 ms gaps 0 events 0
+info: [lunalux] audio trace: step 8 mean 25.91 ms (target 28.49) low 17.75 ms lowest 7.73 ms | I +0.0 applied -360.5 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 9 mean 23.54 ms (target 28.49) low 14.62 ms lowest 7.73 ms | I +0.0 applied -691.5 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 10 mean 21.97 ms (target 28.49) low 13.23 ms lowest 7.73 ms | I +0.0 applied -910.2 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 11 mean 20.20 ms (target 28.49) low 12.83 ms lowest 7.73 ms | I +0.0 applied -1157.7 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 12 mean 20.50 ms (target 28.49) low 13.04 ms lowest 7.73 ms | I +0.0 applied -1115.3 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 13 mean 21.90 ms (target 28.49) low 13.90 ms lowest 7.73 ms | I +0.0 applied -919.9 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 14 mean 22.89 ms (target 28.49) low 15.27 ms lowest 7.73 ms | I +0.0 applied -782.2 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 15 mean 23.83 ms (target 28.49) low 16.56 ms lowest 7.73 ms | I +0.0 applied -650.4 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 16 mean 24.99 ms (target 28.49) low 17.85 ms lowest 7.73 ms | I +0.0 applied -488.8 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 17 mean 25.73 ms (target 28.49) low 18.12 ms lowest 7.73 ms | I +0.0 applied -385.1 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 18 mean 26.65 ms (target 28.49) low 18.56 ms lowest 7.73 ms | I +0.0 applied -257.7 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 19 mean 27.61 ms (target 28.49) low 19.46 ms lowest 7.73 ms | I +0.0 applied -122.4 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 20 mean 28.18 ms (target 28.49) low 19.94 ms lowest 7.73 ms | I -1.5 applied -45.3 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 21 mean 28.28 ms (target 28.49) low 20.02 ms lowest 7.73 ms | I -2.6 applied -31.8 ppm | drift +0.0 corr +0.0 over 0 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 22 mean 28.42 ms (target 28.49) low 20.33 ms lowest 7.73 ms | I -2.9 applied -13.3 ppm | drift -1286.6 corr -41.6 over 1 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 23 mean 28.61 ms (target 28.49) low 21.04 ms lowest 7.73 ms | I -2.3 applied +14.9 ppm | drift -353.1 corr -41.6 over 2 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 24 mean 28.11 ms (target 28.49) low 20.35 ms lowest 7.73 ms | I -4.2 applied -56.7 ppm | drift -128.8 corr -27.7 over 3 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 25 mean 28.12 ms (target 28.49) low 20.75 ms lowest 7.73 ms | I -6.0 applied -57.6 ppm | drift -340.6 corr -15.6 over 4 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 26 mean 27.77 ms (target 28.49) low 20.42 ms lowest 7.73 ms | I -9.5 applied -110.8 ppm | drift -251.6 corr -24.9 over 5 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 27 mean 27.51 ms (target 28.49) low 20.42 ms lowest 7.73 ms | I -14.3 applied -150.6 ppm | drift -268.6 corr -31.2 over 6 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 28 mean 27.63 ms (target 28.49) low 20.52 ms lowest 7.73 ms | I -18.5 applied -138.2 ppm | drift -197.8 corr -41.6 over 7 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 29 mean 27.94 ms (target 28.49) low 20.83 ms lowest 7.73 ms | I -21.2 applied -98.0 ppm | drift -193.2 corr -57.1 over 8 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 30 mean 27.92 ms (target 28.49) low 20.52 ms lowest 7.73 ms | I -24.0 applied -104.1 ppm | drift -105.5 corr -64.6 over 9 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 31 mean 27.95 ms (target 28.49) low 20.29 ms lowest 7.73 ms | I -26.6 applied -102.6 ppm | drift -145.4 corr -68.6 over 10 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 32 mean 27.91 ms (target 28.49) low 20.38 ms lowest 7.73 ms | I -29.5 applied -110.8 ppm | drift -135.7 corr -71.8 over 11 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 33 mean 27.94 ms (target 28.49) low 20.44 ms lowest 7.73 ms | I -32.1 applied -108.4 ppm | drift -148.6 corr -74.4 over 12 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 34 mean 28.28 ms (target 28.49) low 21.04 ms lowest 7.73 ms | I -33.2 applied -62.1 ppm | drift -96.7 corr -76.7 over 13 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 35 mean 28.37 ms (target 28.49) low 21.33 ms lowest 7.73 ms | I -33.7 applied -50.3 ppm | drift -93.8 corr -78.7 over 14 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 36 mean 28.87 ms (target 28.49) low 21.44 ms lowest 7.73 ms | I -31.9 applied +21.7 ppm | drift -88.8 corr -77.6 over 15 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 37 mean 28.47 ms (target 28.49) low 21.44 ms lowest 7.73 ms | I -32.0 applied -34.6 ppm | drift -58.5 corr -76.6 over 16 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 38 mean 28.70 ms (target 28.49) low 21.42 ms lowest 7.73 ms | I -30.9 applied -1.0 ppm | drift -69.6 corr -70.9 over 17 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 39 mean 29.44 ms (target 28.49) low 21.50 ms lowest 7.73 ms | I -26.3 applied +106.7 ppm | drift -46.4 corr -68.1 over 18 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 40 mean 29.52 ms (target 28.49) low 22.12 ms lowest 7.73 ms | I -21.2 applied +122.8 ppm | drift -9.2 corr -65.6 over 19 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] audio trace: step 41 mean 29.67 ms (target 28.49) low 22.17 ms lowest 7.73 ms | I -15.5 applied +149.1 ppm | drift +0.7 corr -56.1 over 20 s | wait 37.7 ms gaps 0 events 0
+info: [lunalux] transmission ended: frames from OBS 2563, submitted 2563, sent 2563 | dropped no-buffer 0, queue-full 0, slots skipped 1 | packets 6202358, late 312 (worst 2998410 ns), blocked 0
+info: [lunalux] audio ended: sample frames from OBS 2050714, dropped 0, silence 2364, clipped samples 0 | buffer peak 3009 frames (62.7 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock over the run: OBS's sound runs +0.70 ppm against the media clock (measured over 20 s); the resampler corrects -56.10 ppm; low-water 22.2 ms, lowest 7.7 ms; OBS's longest wait between blocks 37.7 ms; gaps 0 (0 frames), lost 0; events set aside 0 (0 frames) [drift_ppm=+0.702 correction_ppm=-56.097 seconds=20 level_ms=22.2 lowest_ms=7.7 obs_wait_ms=37.7 gaps=0 gap_frames=0 lost=0 events=0 loop_ppm=-15.45 test_ppm=+0.0]
+info: [lunalux] audio clock: that is under a minute of measurement, so it is good to tens of ppm at best; the figures firm up over minutes.
+info: [lunalux] unloaded

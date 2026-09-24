@@ -72,6 +72,7 @@ add_library(lunalux-obs MODULE
     src/lunalux-output.c
     src/repack.c
     src/audio-fan.c
+    src/audio-drift.c
     src/interface-name.c
     src/source-state.c)
 
@@ -133,6 +134,14 @@ add_executable(test-audio-fan tests/test_audio_fan.c src/audio-fan.c)
 target_include_directories(test-audio-fan PRIVATE src)
 target_compile_options(test-audio-fan PRIVATE -Wall -Wextra -Werror)
 add_test(NAME audio-fan COMMAND test-audio-fan)
+
+# OBS-07: the drift loop against a model of the engine's ring, for simulated
+# minutes. A few seconds of CPU; it is the only place two clocks can be made
+# to disagree on demand.
+add_executable(test-audio-drift tests/test_audio_drift.c src/audio-drift.c)
+target_include_directories(test-audio-drift PRIVATE src)
+target_compile_options(test-audio-drift PRIVATE -Wall -Wextra -Werror)
+add_test(NAME audio-drift COMMAND test-audio-drift)
 
 add_executable(test-repack tests/test_repack.c src/repack.c)
 target_include_directories(test-repack PRIVATE src)
