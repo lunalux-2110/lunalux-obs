@@ -35,11 +35,15 @@ cd "$(dirname "$0")/.."
 REPO="$PWD"
 
 MINUTES=""
+SECONDS_LIMIT=""
+FIRST_CAPTURE=$((4 * 60))   # once the loop has settled
 TEST_PPM=""
 EVERY_MINUTES=15
 while [ $# -gt 0 ]; do
     case "$1" in
         --minutes) MINUTES="$2"; shift 2 ;;
+        # For checking the script itself: seconds, and the first capture at 10 s.
+        --seconds) SECONDS_LIMIT="$2"; FIRST_CAPTURE=10; shift 2 ;;
         --test-ppm) TEST_PPM="$2"; shift 2 ;;
         --every) EVERY_MINUTES="$2"; shift 2 ;;
         -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
@@ -348,7 +352,9 @@ if [ ! -s "$PROGRAM_SDP" ]; then
 fi
 cp "$PROGRAM_SDP" "$OUT/program.sdp"
 say "sending. $(grep -m1 -o 'ts-refclk:[^ ]*' "$PROGRAM_SDP")"
-if [ -n "$MINUTES" ]; then
+if [ -n "$SECONDS_LIMIT" ]; then
+    say "running for $SECONDS_LIMIT s — a check of this script, not a soak"
+elif [ -n "$MINUTES" ]; then
     say "running for $MINUTES minutes (Enter stops it sooner)"
 else
     say "running until you press Enter"
@@ -356,14 +362,19 @@ fi
 
 # ----------------------------------------------------------------- run
 START=$SECONDS
-NEXT_CAPTURE=$((START + 4 * 60))   # the first once the loop has settled
+NEXT_CAPTURE=$((START + FIRST_CAPTURE))
 while :; do
-    if read -r -t 5 _; then
-        break
+    if [ -t 0 ]; then
+        read -r -t 5 _ && break
+    else
+        sleep 5   # no terminal to press Enter in: --minutes or Ctrl-C ends it
     fi
     kill -0 "$OBS_PID" 2>/dev/null || { say "OBS exited on its own — see $LOG"; break; }
     NOW=$SECONDS
     if [ -n "$MINUTES" ] && [ $((NOW - START)) -ge $((MINUTES * 60)) ]; then
+        break
+    fi
+    if [ -n "$SECONDS_LIMIT" ] && [ $((NOW - START)) -ge "$SECONDS_LIMIT" ]; then
         break
     fi
     if [ "$NOW" -ge "$NEXT_CAPTURE" ]; then
