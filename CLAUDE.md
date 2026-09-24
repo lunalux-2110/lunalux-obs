@@ -20,7 +20,7 @@ boundary is a repo boundary (ADR 0003).
 - The design is `lunalux-engine/research/obs-integration.md` (O-01 recon)
   for the source itself, and `lunalux-engine/research/nmos-shared-node.md`
   (N-01 recon) + ADR 0022 for how it joins this machine's NMOS node.
-- The briefs are `lunalux-meta/workflow/task-briefs/O-02-*.md` (the source),
+- The briefs are `lunalux-meta/workflow/task-briefs/archive/O-02-*.md` (the source),
   `N-03-*.md` (the node service and self-registration) and `O-03-*.md` (the
   output).
 - Three core acceptance scripts, all unattended and all restoring what they
