@@ -221,6 +221,10 @@ struct lunalux_output {
 	 * more than the loop's margin is a gap; this says how late it gets. */
 	uint64_t audio_last_block_ns;
 	uint64_t audio_longest_wait_ns;
+	/* LUNALUX_OBS_AUDIO_TRACE: one log line per step of the loop, for
+	 * looking at how it behaves on a real machine. Off unless asked for. */
+	bool drift_trace;
+	uint64_t drift_traced_steps;
 
 	/* OBS-06: whether the programme is making any sound at all.
 	 *
@@ -1243,6 +1247,9 @@ static bool output_start(void *data)
 		ctx->drift_frames_since_report = 0;
 		ctx->audio_last_block_ns = 0;
 		ctx->audio_longest_wait_ns = 0;
+		const char *trace = getenv("LUNALUX_OBS_AUDIO_TRACE");
+		ctx->drift_trace = trace && *trace && strcmp(trace, "0") != 0;
+		ctx->drift_traced_steps = 0;
 	}
 
 	/*
@@ -1646,7 +1653,12 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 
 	/* Once a second, whether the audio clock has something to say. */
 	struct lunalux_drift_report report;
-	bool say_drift = false;
+	bool say_drift = false, say_trace = false;
+	if (ctx->drift_trace && ctx->drift.steps != ctx->drift_traced_steps) {
+		ctx->drift_traced_steps = ctx->drift.steps;
+		lunalux_drift_report(&ctx->drift, &report);
+		say_trace = true;
+	}
 	const double obs_wait_ms = (double)ctx->audio_longest_wait_ns / 1e6;
 	ctx->drift_frames_since_report += frames->frames;
 	if (ctx->drift_frames_since_report >= ctx->info.audio_sample_rate) {
@@ -1666,6 +1678,14 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		     "block — but the engine's buffer is smaller than this output assumes (%d "
 		     "ms), and its 'dropped' count now counts retries.",
 		     LUNALUX_DRIFT_HANDOFF_MS);
+	if (say_trace)
+		blog(LOG_INFO,
+		     "[lunalux] audio trace: step %" PRIu64 " mean %.2f ms (target %.2f) low %.2f ms "
+		     "lowest %.2f ms | I %+.1f applied %+.1f ppm | drift %+.1f corr %+.1f over %.0f s "
+		     "| wait %.1f ms gaps %" PRIu64,
+		     report.steps, report.mean_ms, report.target_mean_ms, report.level_ms,
+		     report.lowest_ms, report.integral_ppm, report.applied_ppm, report.drift_ppm,
+		     report.correction_ppm, report.window_seconds, obs_wait_ms, report.gaps);
 	if (say_drift)
 		log_drift(&report, false, obs_wait_ms);
 	if (say_silent)

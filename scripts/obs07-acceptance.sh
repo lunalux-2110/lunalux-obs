@@ -68,8 +68,9 @@ RUN_SECONDS=42
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="docs/evidence/obs-07-acceptance-$STAMP"
-WORK="$REPO/build/obs07-acceptance"
-rm -rf "$WORK"; mkdir -p "$WORK" "$OUT"
+# Per run: a new run must never delete an old one's backups.
+WORK="$REPO/build/obs07-acceptance-$STAMP"
+mkdir -p "$WORK" "$OUT"
 export LUNALUX_CONFIG="$WORK/lunalux.toml"
 
 FAILED=0
@@ -81,6 +82,7 @@ obs() { python3 scripts/obs_request.py "$@"; }
 BENCH_PID=""
 BENCH_PORT=""
 OBS_PID=""
+OUTPUT_CREATED=0
 
 stop_obs() {
     [ -n "$OBS_PID" ] || return 0
@@ -102,9 +104,13 @@ cleanup() {
     [ -f "$WORK/websocket-config.bak" ] && cp "$WORK/websocket-config.bak" "$WS_CONFIG"
     [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
     [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
+    # Put back what was there, or remove what this run created — and
+    # nothing else. A run that stopped before it touched the file leaves it
+    # alone: it holds the output's NMOS identity (`nmos_key`), and deleting
+    # it makes this machine's output a new resource to every controller.
     if [ -f "$WORK/output.json.bak" ]; then
         cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-    else
+    elif [ "$OUTPUT_CREATED" = 1 ]; then
         rm -f "$OUTPUT_CONFIG"
     fi
     rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
@@ -314,7 +320,11 @@ cp "$WS_CONFIG" "$WORK/websocket-config.bak"
 cp "$GLOBAL" "$WORK/global.ini.bak"
 [ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
 mkdir -p "$PLUGIN_CONFIG_DIR"
-[ -f "$OUTPUT_CONFIG" ] && cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+if [ -f "$OUTPUT_CONFIG" ]; then
+    cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+else
+    OUTPUT_CREATED=1
+fi
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]
@@ -347,9 +357,12 @@ write_settings
 
 # ----------------------------------------------------------------- runs
 DRIFT_A=""; DRIFT_B=""; DRIFT_C=""
-run A +77
-run B -77
-run C ""
+# OBS07_ONLY=C runs just that one (a look at the loop, not the acceptance).
+ONLY="${OBS07_ONLY:-ABC}"
+case "$ONLY" in *A*) run A +77 ;; esac
+case "$ONLY" in *B*) run B -77 ;; esac
+case "$ONLY" in *C*) run C "" ;; esac
+[ "$ONLY" != ABC ] && { echo; echo "(OBS07_ONLY=$ONLY: a partial run, not the acceptance)"; exit "$FAILED"; }
 
 note "the loop sees the offset"
 python3 - "${DRIFT_A:-nan}" "${DRIFT_B:-nan}" "${DRIFT_C:-nan}" <<'PY'

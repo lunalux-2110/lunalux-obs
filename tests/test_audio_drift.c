@@ -208,6 +208,9 @@ struct outcome {
 	struct lunalux_drift_report report;
 	uint64_t breaks, refused, silence_after_start;
 	double worst, level_ms;
+	/* The furthest the applied correction strayed from the truth over the
+	 * second half of the run: a loop that rings shows here. */
+	double worst_swing_ppm;
 };
 
 static struct outcome simulate(const struct scenario *sc)
@@ -235,7 +238,14 @@ static struct outcome simulate(const struct scenario *sc)
 	const double period = (double)BLOCK / RATE;
 	const uint64_t blocks = (uint64_t)(sc->seconds / period);
 	double producer_late_until = -1.0;
+	double worst_swing = 0.0;
 	for (uint64_t k = 0; k < blocks; k++) {
+		if (k > blocks / 2) {
+			const double swing =
+				fabs(d.applied_ppm - (sc->drift_ppm + sc->test_ppm));
+			if (swing > worst_swing)
+				worst_swing = swing;
+		}
 		/* OBS's tick, a little late and never early; after a stall,
 		 * the ticks it owes come back to back. */
 		double now = (double)k * period;
@@ -293,6 +303,7 @@ static struct outcome simulate(const struct scenario *sc)
 	o.breaks = cont.breaks;
 	o.worst = cont.worst;
 	o.refused = sink.refused;
+	o.worst_swing_ppm = worst_swing;
 	o.silence_after_start = o.report.gap_frames;
 	lunalux_drift_free(&d);
 	return o;
@@ -305,11 +316,11 @@ static void run(const struct scenario *sc)
 	const double expect = sc->drift_ppm + sc->test_ppm;
 	printf("  %-34s drift %+8.2f (run %+8.2f), correction %+8.2f (run %+8.2f) ppm | "
 	       "low-water %.1f ms | lost %llu, gaps %llu, refused %llu | breaks %llu, "
-	       "worst %.1e\n",
+	       "worst %.1e | swing %.0f ppm\n",
 	       sc->name, r->drift_ppm, r->run_drift_ppm, r->correction_ppm,
 	       r->run_correction_ppm, r->level_ms, (unsigned long long)r->lost_frames,
 	       (unsigned long long)r->gaps, (unsigned long long)o.refused,
-	       (unsigned long long)o.breaks, o.worst);
+	       (unsigned long long)o.breaks, o.worst, o.worst_swing_ppm);
 
 	CHECK(r->running && r->measured, "%s: never measured", sc->name);
 	CHECK(o.refused == 0, "%s: the ring refused %llu frames", sc->name,
@@ -328,7 +339,12 @@ static void run(const struct scenario *sc)
 	 * OBS's and the sender's cadences slip against each other (a ~3-minute
 	 * beat at 77 ppm), so: 1 ppm, plus 60 frames over the window. */
 	const double tol = 1.0 + 60.0 / (r->window_seconds * RATE) * 1e6;
-	const double run_tol = 1.0 + 60.0 / (r->run_seconds * RATE) * 1e6;
+	/* The whole run also holds the loop taking the drift up at the start:
+	 * the level moves by about drift / w before the integral catches up
+	 * (a few tens of frames at 77 ppm, a hundred or so at 500). */
+	const double takeup = 0.4 * RATE * fabs(expect) * 1e-6 * LUNALUX_DRIFT_LOOP_SECONDS /
+			      (2.0 * M_PI);
+	const double run_tol = 1.0 + (60.0 + takeup) / (r->run_seconds * RATE) * 1e6;
 	CHECK(fabs(r->correction_ppm - expect) < tol, "%s: correcting %+.2f, truth %+.2f (±%.1f)",
 	      sc->name, r->correction_ppm, expect, tol);
 	CHECK(fabs(r->run_correction_ppm - expect) < run_tol, "%s: run correcting %+.2f (±%.1f)",
@@ -337,9 +353,16 @@ static void run(const struct scenario *sc)
 	      sc->name, r->level_ms);
 	CHECK(r->gaps <= sc->max_gaps, "%s: %llu gaps, at most %llu expected", sc->name,
 	      (unsigned long long)r->gaps, (unsigned long long)sc->max_gaps);
-	if (sc->max_gaps == 0)
+	if (sc->max_gaps == 0) {
 		CHECK(o.breaks == 0, "%s: the tone broke %llu times", sc->name,
 		      (unsigned long long)o.breaks);
+		/* Settled, the applied correction stays near the truth. The
+		 * first version rang at ±400 ppm on a real machine (a loop too
+		 * fast for the four seconds its level average lags by); the
+		 * pitch never heard it, but the figures did. */
+		CHECK(o.worst_swing_ppm < 150.0, "%s: the correction swings %.0f ppm from the truth",
+		      sc->name, o.worst_swing_ppm);
+	}
 	else
 		CHECK(r->gaps > 0, "%s: a stall the ring cannot hold was not counted as a gap",
 		      sc->name);
@@ -393,8 +416,8 @@ int main(void)
 		/* A tight GPS-locked grandmaster: the Mac's crystal alone. */
 		{"+3 ppm, 1080p30", 3.0, 0.0, 300.0, 30.0, 0, 0, 0, 0, 0},
 		{"0 ppm", 0.0, 0.0, 180.0, 60.0, 0, 0, 0, 0, 0},
-		/* NTP slewing a system clock, near the top of the range. */
-		{"+1500 ppm", 1500.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0},
+		/* NTP slewing a system clock, at the top of what it does. */
+		{"+500 ppm", 500.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0},
 		/* Stalls the level's margin holds: a 50 ms sender stall every
 		 * minute, OBS 16 ms late every 45 s. Nothing may be heard. */
 		{"+77 ppm, stalls the margin holds", 77.0, 0.0, 300.0, 60.0, 0.050, 60.0, 0.016, 45.0,

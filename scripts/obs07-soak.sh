@@ -81,6 +81,7 @@ say() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$OUT/run.txt"; }
 
 OBS_PID=""
 BENCH_PORT=""
+OUTPUT_CREATED=0
 
 stop_obs() {
     [ -n "$OBS_PID" ] || return 0
@@ -97,9 +98,13 @@ restore() {
     [ -f "$WORK/websocket-config.bak" ] && cp "$WORK/websocket-config.bak" "$WS_CONFIG"
     [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
     [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
+    # Put back what was there, or remove what this run created — and
+    # nothing else. A run that stopped before it touched the file leaves it
+    # alone: it holds the output's NMOS identity (`nmos_key`), and deleting
+    # it makes this machine's output a new resource to every controller.
     if [ -f "$WORK/output.json.bak" ]; then
         cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-    else
+    elif [ "$OUTPUT_CREATED" = 1 ]; then
         rm -f "$OUTPUT_CONFIG"
     fi
     rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
@@ -272,7 +277,11 @@ cp "$WS_CONFIG" "$WORK/websocket-config.bak"
 cp "$GLOBAL" "$WORK/global.ini.bak"
 [ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
 mkdir -p "$PLUGIN_CONFIG_DIR" "$OBS_DIR/basic/scenes" "$PROFILE_DIR"
-[ -f "$OUTPUT_CONFIG" ] && cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+if [ -f "$OUTPUT_CONFIG" ]; then
+    cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+else
+    OUTPUT_CREATED=1
+fi
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]

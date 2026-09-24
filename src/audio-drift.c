@@ -281,6 +281,8 @@ static void close_window(struct lunalux_drift *d)
 		sum += d->recent_level[at];
 	}
 	const double mean = sum / (double)m;
+	d->mean_frames = mean;
+	d->steps++;
 	sort_u32(level, m);
 	d->level_frames = level[m / 10];
 	const double seconds = (d->in_total - d->window_start) / d->rate;
@@ -551,6 +553,10 @@ void lunalux_drift_report(const struct lunalux_drift *d, struct lunalux_drift_re
 	out->gaps = d->gaps;
 	out->gap_frames = d->gap_frames;
 	out->test_ppm = d->test_ppm;
+	out->steps = d->steps;
+	out->mean_ms = d->rate ? d->mean_frames * 1000.0 / d->rate : 0.0;
+	out->target_mean_ms = d->rate ? d->target_mean * 1000.0 / d->rate : 0.0;
+	out->integral_ppm = d->integral_ppm;
 	if (d->history_count < 2 || !d->rate)
 		return;
 

@@ -97,11 +97,15 @@
  * sample; the worst this machine has logged at 1080p60 is 107 ms. */
 #define LUNALUX_DRIFT_QUEUE_MS 250
 
-/* How long the loop takes to settle, in seconds. Slow enough that the
- * level's jitter is not turned into pitch wobble; fast enough to follow a
- * PTP servo's wander (a few ppm over seconds) with the level moving by a
- * handful of samples. */
-#define LUNALUX_DRIFT_LOOP_SECONDS 30.0
+/* The loop's natural period, in seconds. It steers by a four-second mean
+ * of the level, which lags by about two and a half seconds, and a loop
+ * must cross over well below where that lag eats its phase margin. At 30
+ * s it rang — ±400 ppm on an 11 s cycle, measured on prawnstar with
+ * LUNALUX_OBS_AUDIO_TRACE — never heard, but it made the figures noise.
+ * At 90 s the margin is about 55 degrees. The cost is slower take-up of a
+ * drift that changes suddenly: the level moves ~20 frames taking up
+ * 77 ppm, ~2.5 ms taking up 500. */
+#define LUNALUX_DRIFT_LOOP_SECONDS 90.0
 
 /* The panel's measurement window: one snapshot a second, five minutes. */
 #define LUNALUX_DRIFT_HISTORY 301
@@ -190,6 +194,13 @@ struct lunalux_drift_report {
 	uint64_t gap_frames;
 	/* A test offset in force (LUNALUX_OBS_AUDIO_TEST_PPM), else 0. */
 	double test_ppm;
+	/* The loop's own state as of its last one-second step, for a trace:
+	 * the steps taken, the level's mean it steers and its target, and the
+	 * integral term. */
+	uint64_t steps;
+	double mean_ms;
+	double target_mean_ms;
+	double integral_ppm;
 };
 
 struct lunalux_drift_snapshot {
@@ -251,6 +262,8 @@ struct lunalux_drift {
 	/* What the loop steers: the level's mean, to where priming found it
 	 * sits with the low-water mark on target. */
 	double target_mean;
+	double mean_frames;
+	uint64_t steps;
 
 	struct lunalux_drift_snapshot history[LUNALUX_DRIFT_HISTORY];
 	size_t history_head; /* where the next one goes */
