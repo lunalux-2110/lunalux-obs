@@ -35,6 +35,8 @@ REPO="$PWD"
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 GLOBAL="$OBS_DIR/global.ini"
 # OBS 32 keeps the *current* scene collection and profile in user.ini, not
@@ -101,18 +103,7 @@ cleanup() {
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
     [ -n "$PATTERN_PID" ] && kill "$PATTERN_PID" 2>/dev/null
-    if [ -f "$WORK/websocket-config.bak" ]; then
-        cp "$WORK/websocket-config.bak" "$WS_CONFIG"
-        echo "restored obs-websocket config"
-    fi
-    if [ -f "$WORK/global.ini.bak" ]; then
-        cp "$WORK/global.ini.bak" "$GLOBAL"
-        echo "restored global.ini"
-    fi
-    if [ -f "$WORK/user.ini.bak" ]; then
-        cp "$WORK/user.ini.bak" "$USER_INI"
-        echo "restored user.ini"
-    fi
+    owner_config_restore
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     echo "removed the acceptance scene collection and profile"
@@ -264,9 +255,10 @@ fi
 grep -E "nmos node|node service" "$WORK/bench.log" | sed 's/^/  /'
 
 note "5. OBS configuration (backed up, restored on exit)"
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
+owner_config_save || exit 1
+# Not the thing under test: an owner who left the output on would
+# otherwise have this run send onto the media network (TOOL-03).
+owner_output_hold_off
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]

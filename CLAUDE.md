@@ -32,9 +32,17 @@ boundary is a repo boundary (ADR 0003).
 - `scripts/obs08-acceptance.sh` is the fresh-source check (NMOS first,
   retry, the reason said truthfully, the media-interface default, two
   sources, a pre-OBS-08 saved source). `scripts/obs08-multi-source.sh` is
-  its real-network twin, with converter flows. Both turn the output's saved
-  `send` off for the run: an operator who left it on would otherwise have
-  every acceptance OBS send 1080p60 onto the media network.
+  its real-network twin, with converter flows.
+- **Every script that launches OBS uses `scripts/lib/owner-obs-config.sh`**
+  (TOOL-03): `owner_config_save` before touching anything,
+  `owner_config_restore` in the exit trap *after OBS has quit*, and
+  `owner_output_hold_off` unless the output is the thing under test — an
+  owner who left the output on would otherwise have every acceptance OBS
+  send 1080p60 onto the media network. It restores obs-websocket's config,
+  `global.ini`, `user.ini` and `output.json` byte for byte, and removes one
+  only if the run created it: `output.json` holds the output's `nmos_key`,
+  and deleting it gives the machine a new NMOS identity. Do not hand-roll
+  another copy.
 - `scripts/obs06-acceptance.sh` checks what is *in* the audio essence (a
   capture, per wire channel), and that the output survives a canvas change.
   `scripts/obs06-embed-check.sh` is the owner's run-and-hold at a converter.
@@ -45,8 +53,8 @@ boundary is a repo boundary (ADR 0003).
   for a session to read afterwards. Precise drift figures need minutes —
   a 45 s run can only show the loop sees the offset.
 - **OBS 32 keeps the current scene collection in `user.ini`**, not
-  `global.ini`. Any script that launches OBS on its own collection must back
-  up and restore both, or the user's next OBS opens an empty collection.
+  `global.ini` — which is why the helper above restores both, or the user's
+  next OBS opens an empty collection.
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
 

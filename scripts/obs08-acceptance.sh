@@ -45,6 +45,8 @@ REPO="$PWD"
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 GLOBAL="$OBS_DIR/global.ini"
 USER_INI="$OBS_DIR/user.ini"
@@ -134,22 +136,7 @@ cleanup() {
     [ -n "$PATTERN1_PID" ] && kill "$PATTERN1_PID" 2>/dev/null
     [ -n "$PATTERN2_PID" ] && kill "$PATTERN2_PID" 2>/dev/null
     [ -n "$PATTERN3_PID" ] && kill "$PATTERN3_PID" 2>/dev/null
-    if [ -f "$WORK/websocket-config.bak" ]; then
-        cp "$WORK/websocket-config.bak" "$WS_CONFIG"
-        echo "restored obs-websocket config"
-    fi
-    if [ -f "$WORK/global.ini.bak" ]; then
-        cp "$WORK/global.ini.bak" "$GLOBAL"
-        echo "restored global.ini"
-    fi
-    if [ -f "$WORK/user.ini.bak" ]; then
-        cp "$WORK/user.ini.bak" "$USER_INI"
-        echo "restored user.ini"
-    fi
-    if [ -f "$WORK/output.json.bak" ]; then
-        cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-        echo "restored the output's settings"
-    fi
+    owner_config_restore
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     echo "removed the acceptance scene collection and profile"
@@ -322,19 +309,10 @@ if [ ! -s "$WORK/stream1.sdp" ] || [ ! -s "$WORK/stream2.sdp" ] || [ ! -s "$WORK
 fi
 
 note "OBS configuration (backed up, restored on exit)"
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
-if [ -f "$OUTPUT_CONFIG" ]; then
-    cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
-    python3 - "$OUTPUT_CONFIG" <<'PY'
-import json, sys
-path = sys.argv[1]
-config = json.load(open(path))
-config["send"] = False
-json.dump(config, open(path, "w"))
-PY
-fi
+owner_config_save || exit 1
+# Not the thing under test: an owner who left the output on would
+# otherwise have this run send onto the media network (TOOL-03).
+owner_output_hold_off
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]

@@ -48,6 +48,8 @@ CONVERTERS="${LUNALUX_CONVERTERS:-10.0.0.2:8090 10.0.0.3:8090}"
 REAL_CONFIG="$HOME/Library/Application Support/LunaLux/config.toml"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 GLOBAL="$OBS_DIR/global.ini"
 USER_INI="$OBS_DIR/user.ini"
@@ -85,11 +87,7 @@ cleanup() {
     note "cleaning up"
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
-    for pair in "websocket-config.bak:$WS_CONFIG" "global.ini.bak:$GLOBAL" \
-                "user.ini.bak:$USER_INI" "output.json.bak:$OUTPUT_CONFIG"; do
-        backup="$WORK/${pair%%:*}"
-        [ -f "$backup" ] && cp "$backup" "${pair#*:}" && echo "restored ${pair#*:}"
-    done
+    owner_config_restore
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     echo "evidence: $WORK"
@@ -221,13 +219,10 @@ PY
 FLOWS=$(ls "$WORK"/flow*.sdp | wc -l | tr -d ' ')
 
 note "OBS configuration (backed up, restored on exit)"
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
-if [ -f "$OUTPUT_CONFIG" ]; then
-    cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
-    python3 -c 'import json,sys; p=sys.argv[1]; c=json.load(open(p)); c["send"]=False; json.dump(c,open(p,"w"))' "$OUTPUT_CONFIG"
-fi
+owner_config_save || exit 1
+# Not the thing under test: an owner who left the output on would
+# otherwise have this run send onto the media network (TOOL-03).
+owner_output_hold_off
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]

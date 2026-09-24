@@ -34,6 +34,8 @@ REPO="$PWD"
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
 PLUGIN_CONFIG_DIR="$OBS_DIR/plugin_config/lunalux-obs"
 OUTPUT_CONFIG="$PLUGIN_CONFIG_DIR/output.json"
@@ -89,14 +91,7 @@ cleanup() {
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
     wait 2>/dev/null
-    [ -f "$WORK/websocket-config.bak" ] && cp "$WORK/websocket-config.bak" "$WS_CONFIG"
-    [ -f "$WORK/global.ini.bak" ] && cp "$WORK/global.ini.bak" "$GLOBAL"
-    [ -f "$WORK/user.ini.bak" ] && cp "$WORK/user.ini.bak" "$USER_INI"
-    if [ -f "$WORK/output.json.bak" ]; then
-        cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-    else
-        rm -f "$OUTPUT_CONFIG"
-    fi
+    owner_config_restore
     rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     # Our service's region goes; a stale one we set aside comes back.
@@ -196,10 +191,7 @@ echo "plugin:   $(stat -f '%Sm' "$OBS_DIR/plugins/lunalux-obs.plugin/Contents/Ma
 echo "evidence: $OUT"
 
 # ----------------------------------------------------------------- setup
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
-[ -f "$OUTPUT_CONFIG" ] && cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
+owner_config_save || exit 1
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]
