@@ -72,7 +72,8 @@ add_library(lunalux-obs MODULE
     src/lunalux-output.c
     src/repack.c
     src/audio-fan.c
-    src/interface-name.c)
+    src/interface-name.c
+    src/source-state.c)
 
 target_include_directories(lunalux-obs PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
@@ -142,3 +143,8 @@ add_executable(test-interface-name tests/test_interface_name.c src/interface-nam
 target_include_directories(test-interface-name PRIVATE src)
 target_compile_options(test-interface-name PRIVATE -Wall -Wextra -Werror)
 add_test(NAME interface-name COMMAND test-interface-name)
+
+add_executable(test-source-state tests/test_source_state.c src/source-state.c)
+target_include_directories(test-source-state PRIVATE src)
+target_compile_options(test-source-state PRIVATE -Wall -Wextra -Werror)
+add_test(NAME source-state COMMAND test-source-state)

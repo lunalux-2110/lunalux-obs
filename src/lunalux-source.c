@@ -39,22 +39,33 @@
  * N-03 added a fourth: **this source advertises itself** on the machine's
  * NMOS node (ADR 0022), so a controller anywhere on the plant can see it by
  * the name it has in OBS and route a stream to it with nobody pasting
- * anything. Two rules keep that from taking anything away:
+ * anything. A patch is a state to reconcile, not an event to catch, so a
+ * lost message costs a resync rather than a wrong picture.
  *
- * - **The SDP box is not a fallback.** It is the manual path, it is
- *   permanent, and it wins whenever the operator uses it (`update` below
- *   drops whatever a controller had routed here the moment somebody types
- *   their own). Manual paths are first-class in this project.
- *   With no node service on the machine, this source works exactly as it
- *   did before N-03 and says in one line that it has no NMOS presence.
- * - **A patch is a state to reconcile, not an event to catch** — so a lost
- *   message costs a resync rather than a wrong picture, and a resync
- *   arriving while a pasted SDP is playing cannot silently stop it.
+ * OBS-08 made that the front door. A source has a **mode**, chosen at the
+ * top of its properties:
+ *
+ * - **NMOS** (the default): a controller routes a stream here — Bench's
+ *   Connections page, or any NMOS controller. The source is on the node,
+ *   says whether it is and why not, and keeps trying by itself; a panel
+ *   left open redraws when that changes.
+ * - **SDP**: the operator pastes a stream description. The manual path is
+ *   permanent and first-class in this project; it is behind the switch,
+ *   not removed. A source in SDP mode is *off* the node, because a
+ *   controller routing to a receiver that ignores it is worse than a
+ *   receiver the controller cannot see. Its identity is kept, so switching
+ *   back brings the same NMOS resource back.
+ *
+ * And a new source joins on **the machine's media interface** — the one
+ * Bench's settings name, else the route-free NIC — never "the kernel's
+ * choice", which on a two-NIC machine is the management network (OBS-08
+ * finding 4: a second source, routed correctly, received nothing).
  */
 
 #include "lunalux-source.h"
 #include "repack.h"
 #include "interface-name.h"
+#include "source-state.h"
 
 #include <obs-module.h>
 #include <util/platform.h>
@@ -65,6 +76,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define S_MODE "mode"
 #define S_SDP "sdp"
 #define S_INTERFACE "interface"
 
@@ -96,6 +108,7 @@ struct lunalux_source {
 	 * with, so `update` can tell a real change from a redundant call.
 	 * OBS calls `update` for any settings change, including ones that
 	 * are not ours. */
+	enum ll_source_mode mode;
 	char *sdp;
 	char *iface;
 
@@ -112,6 +125,12 @@ struct lunalux_source {
 	 * again, and writing it into the operator's SDP box would overwrite
 	 * something they typed. */
 	char *patched_sdp;
+
+	/* Whether this source is registered on the node right now — true
+	 * only in NMOS mode — and what the node last said about it, so a
+	 * change is logged and an open panel redrawn. */
+	bool on_node;
+	struct ll_presence_watch presence;
 
 	/* What the properties panel shows and the log said. Always a
 	 * complete sentence; never empty. */
@@ -200,19 +219,23 @@ static const char *colorimetry_name(LlColorimetry declared)
 
 /*
  * Which stream this source is meant to be showing: what a controller routed
- * here, or what the operator pasted.
- *
- * The precedence is "whoever spoke last", and both directions are
- * deliberate acts: a controller patching the receiver sets `patched_sdp`,
- * and an operator editing the SDP box clears it (`update`). Nothing else
- * changes it, so a background resync cannot quietly take a pasted stream
- * away.
+ * here in NMOS mode, what the operator pasted in SDP mode. The mode is the
+ * operator's own statement of which, so nothing a controller does can take
+ * a pasted stream away, and nothing in a hidden SDP box can override a
+ * route.
  */
 static const char *active_sdp(const struct lunalux_source *ctx)
 {
-	if (ctx->patched_sdp && ctx->patched_sdp[0])
-		return ctx->patched_sdp;
-	return ctx->sdp;
+	return ctx->mode == LL_MODE_SDP ? ctx->sdp : ctx->patched_sdp;
+}
+
+/* The source's name in OBS, for log lines: with several sources in one
+ * scene collection, a line that does not say which is a line nobody can
+ * use. */
+static const char *name_of(const struct lunalux_source *ctx)
+{
+	const char *name = obs_source_get_name(ctx->source);
+	return name ? name : "LunaLux 2110 Source";
 }
 
 /*
@@ -229,10 +252,21 @@ static void register_with_node(struct lunalux_source *ctx, const char *name)
 {
 	if (!ctx->nmos_key || !lunalux_node())
 		return;
+	if (ctx->mode != LL_MODE_NMOS) {
+		/* SDP mode: off the node, identity kept (see the top of this
+		 * file). */
+		if (ctx->on_node)
+			lunalux_node_remove(lunalux_node(), ctx->nmos_key);
+		ctx->on_node = false;
+		return;
+	}
+	if (!ctx->on_node)
+		ctx->presence.known = false; /* log the state it is in from here */
 	lunalux_node_register_receiver(lunalux_node(), ctx->nmos_key,
 				       name ? name : "LunaLux 2110 Source",
 				       "A LunaLux 2110 source in OBS on this machine",
 				       (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL);
+	ctx->on_node = true;
 }
 
 /*
@@ -274,11 +308,12 @@ static void log_session_summary(const struct lunalux_source *ctx)
 	if (lunalux_receiver_stats(ctx->receiver, &stats) != LL_OK)
 		return;
 	blog(LOG_INFO,
-	     "[lunalux] session ended: shown %" PRIu64 ", skipped by newest-wins %" PRIu64
+	     "[lunalux] '%s': session ended: shown %" PRIu64 ", skipped by newest-wins %" PRIu64
 	     " | complete %" PRIu64 ", damaged %" PRIu64 ", dropped-consumer %" PRIu64
 	     ", dropped-no-buffer %" PRIu64 " | packets placed %" PRIu64 ", lost %" PRIu64
 	     " in %" PRIu64 " gaps",
-	     ctx->frames_out, ctx->frames_skipped, stats.frames_completed, stats.frames_damaged,
+	     name_of(ctx), ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
+	     stats.frames_damaged,
 	     stats.frames_dropped_consumer, stats.frames_dropped_no_buffer, stats.packets_placed,
 	     stats.packets_lost, stats.loss_events);
 }
@@ -296,6 +331,47 @@ static void close_receiver(struct lunalux_source *ctx)
 	 * source the operator has just reconfigured. */
 	obs_source_output_video2(ctx->source, NULL);
 	ctx->blanked = true;
+}
+
+/*
+ * A sentence when the interface this source joins on is probably not the
+ * media network, or empty when it is fine. Two cases, both OBS-08 finding 4:
+ * no interface at all (the system chooses, which on a two-NIC machine is
+ * the management NIC, and BPF cannot be used), and an interface that holds
+ * the machine's default route (a media network is an island; the NIC with
+ * the gateway is the one that reaches the world). A warning, never a
+ * refusal: it is the operator's choice to make, and manual choices are
+ * first-class.
+ */
+static void interface_warning(const char *iface, char *out, size_t len)
+{
+	out[0] = '\0';
+	if (!iface || !iface[0]) {
+		snprintf(out, len, "No network interface is set, so the system chooses.\n"
+				   "That is often the management network.\n"
+				   "Pick the media network below.");
+		return;
+	}
+	if (lunalux_interface_has_default_route(iface))
+		snprintf(out, len,
+			 "%s has this machine's default route.\n"
+			 "That is usually the management network, not the media network.",
+			 iface);
+}
+
+/* Say it in the log when the interface is chosen — at create, and when it
+ * changes — rather than only when a stream opens, so a source that is
+ * waiting for a route is already warned about. */
+static void log_interface_warning(const struct lunalux_source *ctx)
+{
+	char note[256];
+	interface_warning(ctx->iface, note, sizeof(note));
+	if (!note[0])
+		return;
+	for (char *p = note; *p; p++)
+		if (*p == '\n')
+			*p = ' ';
+	blog(LOG_WARNING, "[lunalux] '%s': %s", name_of(ctx), note);
 }
 
 /*
@@ -318,9 +394,13 @@ static void open_receiver(struct lunalux_source *ctx)
 	}
 	const char *sdp = active_sdp(ctx);
 	if (!sdp || sdp[0] == '\0') {
-		set_status(ctx, "Paste the stream's SDP into the box above.\n"
-				"A converter or `lunalux-pattern` will give you one.\n"
-				"Or route one here from an NMOS controller.");
+		if (ctx->mode == LL_MODE_SDP)
+			set_status(ctx, "Paste the stream's SDP into the box above.\n"
+					"A converter or `lunalux-pattern` will give you one.");
+		else
+			set_status(ctx, "Waiting for a stream.\n"
+					"Route one here from Bench's Connections page,\n"
+					"or from any NMOS controller.");
 		return;
 	}
 
@@ -329,7 +409,8 @@ static void open_receiver(struct lunalux_source *ctx)
 	int rc = lunalux_receiver_open_sdp(engine, sdp, iface, &receiver);
 	if (rc != LL_OK) {
 		set_status(ctx, "Could not open the stream.\n%s", lunalux_last_error());
-		blog(LOG_WARNING, "[lunalux] open failed (%d): %s", rc, lunalux_last_error());
+		blog(LOG_WARNING, "[lunalux] '%s': open failed (%d): %s", name_of(ctx), rc,
+		     lunalux_last_error());
 		return;
 	}
 
@@ -349,7 +430,7 @@ static void open_receiver(struct lunalux_source *ctx)
 		lunalux_receiver_free(receiver);
 		set_status(ctx, "This stream is interlaced.\n"
 				"LunaLux's OBS source carries progressive video only today.");
-		blog(LOG_WARNING, "[lunalux] refusing an interlaced stream");
+		blog(LOG_WARNING, "[lunalux] '%s': refusing an interlaced stream", name_of(ctx));
 		return;
 	}
 
@@ -358,8 +439,8 @@ static void open_receiver(struct lunalux_source *ctx)
 	if (!colorspace_for(info.colorimetry, &colorspace, why, sizeof(why))) {
 		lunalux_receiver_free(receiver);
 		set_status(ctx, "%s", why);
-		blog(LOG_WARNING, "[lunalux] refusing %s: cannot label it to OBS",
-		     colorimetry_name(info.colorimetry));
+		blog(LOG_WARNING, "[lunalux] '%s': refusing %s: cannot label it to OBS",
+		     name_of(ctx), colorimetry_name(info.colorimetry));
 		return;
 	}
 
@@ -392,14 +473,16 @@ static void open_receiver(struct lunalux_source *ctx)
 		lunalux_string_free(path);
 	}
 
-	set_status(ctx, "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s.\n%s%s",
+	set_status(ctx,
+		   "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s%s",
 		   info.width, info.height, info.fps_num, info.fps_den,
-		   colorimetry_name(info.colorimetry), ctx->path_report,
-		   ctx->patched_sdp ? "\nRouted here by a controller." : "");
+		   colorimetry_name(info.colorimetry), iface ? iface : "the system's choice",
+		   ctx->path_report,
+		   ctx->mode == LL_MODE_NMOS ? "\nRouted here by a controller." : "");
 	blog(LOG_INFO,
-	     "[lunalux] receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
+	     "[lunalux] '%s': receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
 	     " %s on %s — receive path: %s",
-	     info.width, info.height, info.fps_num, info.fps_den,
+	     name_of(ctx), info.width, info.height, info.fps_num, info.fps_den,
 	     colorimetry_name(info.colorimetry), iface ? iface : "the default interface",
 	     ctx->path_report);
 }
@@ -433,7 +516,7 @@ static void open_receiver(struct lunalux_source *ctx)
  */
 static void pump_node(struct lunalux_source *ctx)
 {
-	if (!ctx->nmos_key || !lunalux_node())
+	if (!ctx->nmos_key || !lunalux_node() || !ctx->on_node)
 		return;
 
 	LlNodeChange change;
@@ -444,7 +527,7 @@ static void pump_node(struct lunalux_source *ctx)
 		if (!ctx->patched_sdp || strcmp(ctx->patched_sdp, change.sdp) != 0) {
 			bfree(ctx->patched_sdp);
 			ctx->patched_sdp = bstrdup(change.sdp);
-			blog(LOG_INFO, "[lunalux] a controller routed %s to this source",
+			blog(LOG_INFO, "[lunalux] '%s': a controller routed %s here", name_of(ctx),
 			     change.group ? change.group : "a stream");
 			open_receiver(ctx);
 			if (!ctx->receiver) {
@@ -452,6 +535,7 @@ static void pump_node(struct lunalux_source *ctx)
 				 * receiving something it could not open. */
 				lunalux_node_receiver_closed(lunalux_node(), ctx->nmos_key);
 			}
+			obs_source_update_properties(ctx->source);
 		}
 	} else if (change.receiving) {
 		/* Transport parameters with no stream description: enough to
@@ -461,17 +545,48 @@ static void pump_node(struct lunalux_source *ctx)
 		lunalux_node_receiver_closed(lunalux_node(), ctx->nmos_key);
 		set_status(ctx, "A controller routed a stream here, but sent no stream "
 				"description.\nLunaLux cannot tell what shape the picture "
-				"is.\nRoute it from a controller that sends the SDP, or paste "
-				"one above.");
+				"is.\nRoute it from a controller that sends the SDP,\n"
+				"or switch to SDP and paste one.");
+		obs_source_update_properties(ctx->source);
 	} else if (ctx->patched_sdp) {
-		/* Unrouted. What the operator pasted, if anything, comes back. */
+		/* Unrouted: back to waiting for one. */
 		bfree(ctx->patched_sdp);
 		ctx->patched_sdp = NULL;
-		blog(LOG_INFO, "[lunalux] a controller unrouted this source");
+		blog(LOG_INFO, "[lunalux] '%s': a controller unrouted this source", name_of(ctx));
 		open_receiver(ctx);
+		obs_source_update_properties(ctx->source);
 	}
 
 	lunalux_node_change_release(&change);
+}
+
+/*
+ * Notice when the node's answer about this source changes, and show it.
+ *
+ * The node client keeps trying by itself — every two seconds while there is
+ * no node, and again after one goes away — so a source registers as soon
+ * as a current Bench is running, with no OBS restart. What was missing
+ * (OBS-08 finding 2) was the operator *seeing* that: the panel said what
+ * was true when it opened, and nothing was logged. Once a second, cheaply;
+ * a change is one log line and a redraw of any open panel.
+ */
+static void watch_presence(struct lunalux_source *ctx)
+{
+	if (!ctx->on_node || !lunalux_node() ||
+	    !ll_presence_watch_due(&ctx->presence, os_gettime_ns()))
+		return;
+	int32_t attached = 0;
+	char *note = lunalux_node_presence(lunalux_node(), &attached);
+	if (note && ll_presence_watch_changed(&ctx->presence, attached != 0, note)) {
+		char line[512];
+		snprintf(line, sizeof(line), "%s", note);
+		for (char *p = line; *p; p++)
+			if (*p == '\n')
+				*p = ' ';
+		blog(LOG_INFO, "[lunalux] '%s': %s", name_of(ctx), line);
+		obs_source_update_properties(ctx->source);
+	}
+	lunalux_string_free(note);
 }
 
 static void lunalux_source_tick(void *data, float seconds)
@@ -482,6 +597,7 @@ static void lunalux_source_tick(void *data, float seconds)
 	/* Before the receiver check, not after: a source showing nothing is
 	 * exactly the one a controller is most likely to be routing to. */
 	pump_node(ctx);
+	watch_presence(ctx);
 
 	if (!ctx->receiver)
 		return;
@@ -500,8 +616,8 @@ static void lunalux_source_tick(void *data, float seconds)
 		if (!ctx->blanked && os_gettime_ns() - ctx->last_frame_ns > NO_SIGNAL_NS) {
 			obs_source_output_video2(ctx->source, NULL);
 			ctx->blanked = true;
-			blog(LOG_INFO, "[lunalux] no frames for %.0f s — blanking",
-			     (double)NO_SIGNAL_NS / 1e9);
+			blog(LOG_INFO, "[lunalux] '%s': no frames for %.0f s — blanking",
+			     name_of(ctx), (double)NO_SIGNAL_NS / 1e9);
 		}
 		return;
 	}
@@ -573,10 +689,21 @@ static const char *lunalux_source_name(void *unused)
 	return obs_module_text("Source.Name");
 }
 
+/* The mode the settings say, including for a source saved before there was
+ * one (see `ll_source_mode_of`). */
+static enum ll_source_mode mode_in(obs_data_t *settings)
+{
+	return ll_source_mode_of(obs_data_has_user_value(settings, S_MODE)
+					 ? obs_data_get_string(settings, S_MODE)
+					 : NULL,
+				 obs_data_get_string(settings, S_SDP));
+}
+
 static void settings_to_context(struct lunalux_source *ctx, obs_data_t *settings)
 {
 	bfree(ctx->sdp);
 	bfree(ctx->iface);
+	ctx->mode = mode_in(settings);
 	ctx->sdp = bstrdup(obs_data_get_string(settings, S_SDP));
 	/* The resolved kernel name, not the raw setting: the same editable
 	 * combo bug as the output (OBS-FIX-01) — a picked entry round-trips
@@ -590,7 +717,15 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct lunalux_source *ctx = bzalloc(sizeof(struct lunalux_source));
 	ctx->source = source;
+	/* A source saved before OBS-08 has no mode. Write down the one it was
+	 * effectively in, so the switch shows it and nothing changes under
+	 * the operator. */
+	if (!obs_data_has_user_value(settings, S_MODE))
+		obs_data_set_string(settings, S_MODE,
+				    mode_in(settings) == LL_MODE_SDP ? LL_MODE_SDP_VALUE
+								     : LL_MODE_NMOS_VALUE);
 	settings_to_context(ctx, settings);
+	log_interface_warning(ctx);
 
 	/*
 	 * Identity first, then the name. OBS has given this source both by
@@ -619,7 +754,7 @@ static void lunalux_source_destroy(void *data)
 	 * opening this scene collection again next week, brings back the same
 	 * NMOS resource with the route a controller already has.
 	 */
-	if (ctx->nmos_key && lunalux_node())
+	if (ctx->nmos_key && lunalux_node() && ctx->on_node)
 		lunalux_node_remove(lunalux_node(), ctx->nmos_key);
 
 	close_receiver(ctx);
@@ -639,6 +774,7 @@ static bool same_string(const char *a, const char *b)
 static void lunalux_source_update(void *data, obs_data_t *settings)
 {
 	struct lunalux_source *ctx = data;
+	enum ll_source_mode mode = mode_in(settings);
 	const char *sdp = obs_data_get_string(settings, S_SDP);
 	/* Normalized the same way `ctx->iface` is (below), or every call here
 	 * would compare a decorated label against the kernel name already
@@ -652,37 +788,74 @@ static void lunalux_source_update(void *data, obs_data_t *settings)
 	/*
 	 * OBS calls `update` for any settings change, and reopening a
 	 * working receiver costs a group leave, a rejoin and a second of
-	 * black. Only the two settings that define the stream trigger one.
+	 * black. Only the settings that define the stream trigger one — and
+	 * in NMOS mode the SDP box is hidden and not one of them.
 	 */
-	if (ctx->receiver && same_string(ctx->sdp, sdp) && same_string(ctx->iface, iface))
+	bool same_stream = mode == ctx->mode &&
+			   (mode == LL_MODE_NMOS || same_string(ctx->sdp, sdp)) &&
+			   same_string(ctx->iface, iface);
+	if (ctx->receiver && same_stream)
 		return;
 
-	/*
-	 * Somebody typed. The manual path is not a fallback in this project,
-	 * so an edit here takes the source back from whatever a controller
-	 * had routed to it — the same "whoever spoke last" rule that lets a
-	 * controller take it from a pasted SDP.
-	 */
-	if (ctx->patched_sdp && !same_string(ctx->sdp, sdp)) {
+	/* Leaving NMOS mode lets go of whatever a controller had routed. */
+	if (mode != LL_MODE_NMOS && ctx->patched_sdp) {
 		bfree(ctx->patched_sdp);
 		ctx->patched_sdp = NULL;
 	}
 
+	bool iface_changed = !same_string(ctx->iface, iface);
 	settings_to_context(ctx, settings);
-	/* The interface is part of what this machine offers a controller, so a
-	 * change to it is re-registered as well as reopened. */
+	if (iface_changed)
+		log_interface_warning(ctx);
+	/* The mode decides whether this source is on the node, and the
+	 * interface is part of what it offers a controller, so either change
+	 * is re-registered as well as reopened. */
 	register_with_node(ctx, obs_source_get_name(ctx->source));
 	open_receiver(ctx);
 }
 
 /* ------------------------------------------------------------------ */
-/* Properties — an SDP box and an interface picker, and that is all    */
+/* Properties — NMOS or SDP, the interface, and what is happening      */
 /* ------------------------------------------------------------------ */
 
+/*
+ * What a source OBS has just made starts with — and a fresh source's
+ * defaults have to be a *working* configuration, because every test before
+ * OBS-08 used a configured one and the unconfigured one was the one that
+ * failed.
+ *
+ * NMOS, because being routed is the normal way a source gets its stream.
+ * And the machine's media interface, the same choice Bench makes: the NIC
+ * its Settings page named, else the route-free one (LX-03). Never "let the
+ * system choose", which joins on the management NIC of a two-NIC machine.
+ * A default only fills what a source has not saved, so an interface an
+ * operator picked — "let the system choose" included — is kept.
+ */
 static void lunalux_source_defaults(obs_data_t *settings)
 {
+	obs_data_set_default_string(settings, S_MODE, LL_MODE_NMOS_VALUE);
 	obs_data_set_default_string(settings, S_SDP, "");
-	obs_data_set_default_string(settings, S_INTERFACE, "");
+	char *media = lunalux_media_interface();
+	obs_data_set_default_string(settings, S_INTERFACE, media ? media : "");
+	if (!media)
+		blog(LOG_WARNING, "[lunalux] no media interface for a new source: %s",
+		     lunalux_last_error());
+	lunalux_string_free(media);
+}
+
+/*
+ * Show the SDP box only in SDP mode, and the NMOS state only in NMOS mode:
+ * one choice at the top, and below it only what that choice uses.
+ */
+static bool mode_modified(obs_properties_t *props, obs_property_t *property,
+			  obs_data_t *settings)
+{
+	UNUSED_PARAMETER(property);
+	bool sdp = mode_in(settings) == LL_MODE_SDP;
+	obs_property_set_visible(obs_properties_get(props, S_SDP), sdp);
+	obs_property_set_visible(obs_properties_get(props, "sdp_note"), sdp);
+	obs_property_set_visible(obs_properties_get(props, "nmos"), !sdp);
+	return true;
 }
 
 /*
@@ -789,9 +962,42 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	struct lunalux_source *ctx = data;
 	obs_properties_t *props = obs_properties_create();
 
+	/* The choice, first. */
+	obs_property_t *mode = obs_properties_add_list(props, S_MODE, obs_module_text("Mode"),
+						       OBS_COMBO_TYPE_RADIO,
+						       OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(mode, obs_module_text("Mode.Nmos"), LL_MODE_NMOS_VALUE);
+	obs_property_list_add_string(mode, obs_module_text("Mode.Sdp"), LL_MODE_SDP_VALUE);
+	obs_property_set_modified_callback(mode, mode_modified);
+
+	/*
+	 * NMOS mode: whether this source is on the control plane, in the
+	 * plainest words there are (ADR 0022, N-01 §6), and why not when it
+	 * is not — the engine tells an old Bench from no Bench from a
+	 * stranger on its port (OBS-08 finding 3). Redrawn when that changes
+	 * (`watch_presence`), not only when the panel opens.
+	 */
+	int32_t attached = 0;
+	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
+	obs_property_t *nmos = obs_properties_add_text(
+		props, "nmos",
+		presence ? presence
+			 : "NMOS: not available.\nThe LunaLux node client did not start.\n"
+			   "See the OBS log. SDP mode works either way.",
+		OBS_TEXT_INFO);
+	obs_property_text_set_info_type(nmos, attached ? OBS_TEXT_INFO_NORMAL : OBS_TEXT_INFO_WARNING);
+	lunalux_string_free(presence);
+
+	/* SDP mode: the box, and a line saying what the mode means for NMOS. */
+	obs_properties_add_text(props, "sdp_note", obs_module_text("Sdp.Note"), OBS_TEXT_INFO);
 	obs_property_t *sdp = obs_properties_add_text(props, S_SDP, obs_module_text("Sdp"),
 						      OBS_TEXT_MULTILINE);
 	obs_property_set_long_description(sdp, obs_module_text("Sdp.Hint"));
+
+	bool sdp_mode = ctx ? ctx->mode == LL_MODE_SDP : false;
+	obs_property_set_visible(sdp, sdp_mode);
+	obs_property_set_visible(obs_properties_get(props, "sdp_note"), sdp_mode);
+	obs_property_set_visible(nmos, !sdp_mode);
 
 	obs_property_t *iface = obs_properties_add_list(props, S_INTERFACE,
 						       obs_module_text("Interface"),
@@ -800,14 +1006,25 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	obs_property_set_long_description(iface, obs_module_text("Interface.Hint"));
 	fill_interfaces(iface);
 
+	/* Said under the picker it is about, when the choice is probably the
+	 * management network. */
+	char warning[256] = "";
+	if (ctx)
+		interface_warning(ctx->iface, warning, sizeof(warning));
+	if (warning[0]) {
+		obs_property_t *note = obs_properties_add_text(props, "interface_note", warning,
+							       OBS_TEXT_INFO);
+		obs_property_text_set_info_type(note, OBS_TEXT_INFO_WARNING);
+	}
+
 	obs_properties_add_button2(props, "reconnect", obs_module_text("Reconnect"),
 				   reconnect_clicked, ctx);
 
 	/*
-	 * The status line. Read once, when the panel opens — a live counter
-	 * would need a timer and a redraw, and what an operator wants here
-	 * is "did it work, and if not, why", which does not change while
-	 * they are reading it.
+	 * The status line. Built when the panel opens, and redrawn when a
+	 * controller routes or unroutes this source; the frame counts are
+	 * as of then — what an operator wants here is "did it work, and if
+	 * not, why".
 	 */
 	char summary[1024];
 	if (ctx && ctx->receiver) {
@@ -827,25 +1044,6 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	obs_property_t *status = obs_properties_add_text(props, "status", summary, OBS_TEXT_INFO);
 	obs_property_text_set_info_type(status, (ctx && ctx->receiver) ? OBS_TEXT_INFO_NORMAL
 								      : OBS_TEXT_INFO_WARNING);
-
-	/*
-	 * Whether this source is on the control plane, in the plainest words
-	 * there are (ADR 0022, N-01 §6). "Not available" is a *fact about the
-	 * machine*, not a failure of this source: a machine with nothing
-	 * hosting its NMOS node has no node, and a source that works from a
-	 * pasted SDP is unaffected. Saying so here is what stops somebody
-	 * hunting for a plugin bug that is not there.
-	 */
-	int32_t attached = 0;
-	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
-	obs_property_t *nmos = obs_properties_add_text(
-		props, "nmos",
-		presence ? presence
-			 : "NMOS: not available.\nThe LunaLux node client did not start; see the "
-			   "OBS log.\nThe stream description above works either way.",
-		OBS_TEXT_INFO);
-	obs_property_text_set_info_type(nmos, attached ? OBS_TEXT_INFO_NORMAL : OBS_TEXT_INFO_WARNING);
-	lunalux_string_free(presence);
 
 	return props;
 }
