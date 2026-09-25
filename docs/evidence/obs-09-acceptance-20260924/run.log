@@ -1,0 +1,73 @@
+
+=== 1. the plugin and the pattern ===
+
+=== 2. phase A's stream: a tone, 16 ch at 125 us, to 127.0.0.1:42436 ===
+  m=video 42436 RTP/AVP 96
+  a=rtpmap:96 raw/90000
+  m=audio 42438 RTP/AVP 97
+  a=rtpmap:97 L24/48000/16
+  a=ptime:0.125
+
+=== 3. OBS configuration (backed up, restored on exit) ===
+backed up the owner's OBS configuration: /Users/engineer/Desktop/Project 2110/lunalux-obs-obs09/build/owner-obs-config/20260924-230409-96447
+scene collection: /Users/engineer/Library/Application Support/obs-studio/basic/scenes/LunaLuxObs09.json (LunaLux Audio in scene Audio)
+
+=== 4. OBS ===
+
+=== 5. phase A — OBS's mixer shows the source's level ===
+  the mixer's peak for 'LunaLux Audio': 0.500 (-6.0 dBFS)
+PASS: OBS's audio mixer shows the tone on the LunaLux source
+
+=== 6. phase A — the tone in OBS's own recording ===
+  recording: /Users/engineer/Desktop/Project 2110/lunalux-obs-obs09/build/obs09-acceptance/recordings/2026-09-24 23-04-17.mov
+
+=== 7. phase B's stream: sync-test, 16 ch at 125 us, to 127.0.0.1:42444 ===
+  recording: /Users/engineer/Desktop/Project 2110/lunalux-obs-obs09/build/obs09-acceptance/recordings/2026-09-24 23-04-30.mov
+
+=== 8. OBS closes; its log ===
+  info: [lunalux] loaded version 0.3.0 (ST 2110-20 source and output, arm64 macOS)
+  info: [lunalux] 'LunaLux Audio': audio 16 ch L24 at 48000 Hz, 6 sample frames a packet; aligning with the picture
+  info: [lunalux] 'LunaLux Audio': receiving 1280x720 @ 60/1 BT.709 on lo0 — receive path: BPF tap (/dev/bpf*, Darwin link-layer capture) (BPF receive path: /dev/bpf0 on lo0 (Null frames, 512 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence))
+  info: [lunalux] 'LunaLux Audio': audio starts, aligned to the picture by measurement
+  info: [lunalux] sending on the system clock — this machine's PTP service has stopped — /Users/engineer/Library/Caches/LunaLux/ptp-clock.v1 has not been written for 0.0s
+  info: [lunalux] sending on the system clock — this machine's PTP service has stopped — /Users/engineer/Library/Caches/LunaLux/ptp-clock.v1 has not been written for 0.0s
+  warning: [lunalux] NMOS: not available.
+  info: [lunalux] 'LunaLux Audio': audio session ended: 719676 frames to OBS (1008 dropped while aligning) | packets 120114, lost 0 in 0 gaps, 0 late, 0 dropped by a slow tick | 0 frames of silence filled in, 1 restarts | skew 0.066 ms over 120746 measurements
+  info: [lunalux] 'LunaLux Audio': session ended: shown 900, skipped by newest-wins 0 | complete 900, damaged 0, dropped-consumer 0, dropped-no-buffer 0 | packets placed 1733722, lost 0 in 0 gaps
+  info: [lunalux] 'LunaLux Audio': audio 16 ch L24 at 48000 Hz, 6 sample frames a packet; aligning with the picture
+  info: [lunalux] 'LunaLux Audio': receiving 1280x720 @ 60/1 BT.709 on lo0 — receive path: BPF tap (/dev/bpf*, Darwin link-layer capture) (BPF receive path: /dev/bpf0 on lo0 (Null frames, 512 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence))
+  info: [lunalux] 'LunaLux Audio': audio starts, aligned to the picture by measurement
+  info: [lunalux] 'LunaLux Audio': audio session ended: 794370 frames to OBS (714 dropped while aligning) | packets 132525, lost 0 in 0 gaps, 0 late, 0 dropped by a slow tick | 0 frames of silence filled in, 1 restarts | skew 0.284 ms over 133417 measurements
+  info: [lunalux] 'LunaLux Audio': session ended: shown 993, skipped by newest-wins 0 | complete 995, damaged 0, dropped-consumer 0, dropped-no-buffer 0 | packets placed 1916634, lost 0 in 0 gaps
+  info: [lunalux] unloaded
+PASS: the source started its audio on a measured alignment
+PASS: every audio session reached OBS with nothing lost or filled
+
+=== 9. the recordings, read back ===
+tone: 7.00 s judged, peak 0.500 (-6.0 dBFS), worst second difference 0.00856 against a limit of 0.05140
+{"mode":"tone","seconds":7.00,"peak":0.5,"splices":0,"gaps":0}
+  splices 0, gaps 0, peak 0.500
+PASS: the tone is in OBS's recording, unbroken
+  blip  1: sound -3.4 ms against its flash
+  blip  2: sound -3.4 ms against its flash
+  blip  3: sound -3.4 ms against its flash
+  blip  4: sound -3.4 ms against its flash
+  blip  5: sound -3.4 ms against its flash
+  blip  6: sound -3.4 ms against its flash
+  blip  7: sound -3.4 ms against its flash
+  blip  8: sound -3.4 ms against its flash
+  blip  9: sound -3.4 ms against its flash
+  blip 10: sound -3.4 ms against its flash
+  blip 11: sound -3.4 ms against its flash
+  blip 12: sound -3.4 ms against its flash
+sync: 12 flashes, 12 onsets, 12 paired; median -3.4 ms, worst 3.4 ms
+{"mode":"sync","paired":12,"median_ms":-3.38,"worst_ms":3.38}
+  12 beeps; median -3.4 ms (bound 16.7), worst 3.4 ms (bound 33.3)
+PASS: the beeps sit on their flashes in OBS's recording: median within one frame, worst two
+
+=== result ===
+OBS-09 ACCEPTANCE PASSED — artifacts in /Users/engineer/Desktop/Project 2110/lunalux-obs-obs09/build/obs09-acceptance
+
+=== cleaning up ===
+restored the owner's OBS configuration (websocket, global.ini, user.ini, output.json)
+removed the run's scene collection and profile

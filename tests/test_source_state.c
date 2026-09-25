@@ -121,6 +121,29 @@ static void closing_a_collection_is_leaving(void)
 	CHECK(ll_departure_of(&scenes) == LL_DEPARTURE_REMOVED, "and open again");
 }
 
+/* OBS-09: a description with a live m=audio line has audio; one with only
+ * video, or with its audio switched off (port 0), is a video-only source. */
+static void audio_is_found_in_a_description_that_carries_it(void)
+{
+	CHECK(ll_sdp_has_audio("v=0\r\nm=video 5004 RTP/AVP 96\r\nm=audio 5006 RTP/AVP 97\r\n"),
+	      "both essences");
+	CHECK(ll_sdp_has_audio("v=0\nm=audio 5006 RTP/AVP 97\n"), "audio alone, LF line ends");
+	CHECK(!ll_sdp_has_audio("v=0\r\nm=video 5004 RTP/AVP 96\r\n"), "video only");
+	CHECK(!ll_sdp_has_audio("v=0\r\nm=video 5004 RTP/AVP 96\r\nm=audio 0 RTP/AVP 97\r\n"),
+	      "audio switched off");
+	CHECK(!ll_sdp_has_audio("v=0\r\na=x:m=audio 5006\r\n"), "only a line that starts m=audio");
+	CHECK(!ll_sdp_has_audio(NULL), "no description");
+}
+
+/* OBS-09: the first audio waits for a measured alignment, but never more
+ * than two seconds. */
+static void audio_starts_when_measured_or_after_two_seconds(void)
+{
+	CHECK(ll_audio_may_start(true, 0), "measured starts at once");
+	CHECK(!ll_audio_may_start(false, LL_AUDIO_ALIGN_WAIT_NS - 1), "declared waits");
+	CHECK(ll_audio_may_start(false, LL_AUDIO_ALIGN_WAIT_NS), "but not for ever");
+}
+
 int main(void)
 {
 	a_fresh_source_is_an_nmos_source();
@@ -132,6 +155,8 @@ int main(void)
 	a_source_deleted_by_the_operator_is_removed();
 	quitting_obs_is_leaving();
 	closing_a_collection_is_leaving();
+	audio_is_found_in_a_description_that_carries_it();
+	audio_starts_when_measured_or_after_two_seconds();
 	if (failures) {
 		printf("%d failure(s)\n", failures);
 		return 1;

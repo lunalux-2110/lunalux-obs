@@ -60,13 +60,27 @@ boundary is a repo boundary (ADR 0003).
   the owner's any-length run; it writes `docs/evidence/obs-07-soak-*/summary.md`
   for a session to read afterwards. Precise drift figures need minutes —
   a 45 s run can only show the loop sees the offset.
+- `scripts/obs09-acceptance.sh` is the source's *audio* (OBS-09): a tone
+  on OBS's mixer and unbroken in OBS's own recording, and a sync-test's
+  beeps on their flashes. It records QuickTime with 24-bit PCM (set in the
+  run's profile) and reads it back with `obs09_analyze.swift` —
+  AVFoundation, no ffmpeg. A script that records must wait for
+  `GetRecordStatus` to say the recording is over before quitting OBS: an
+  active output makes OBS ask on quit, and an unattended OBS hangs there.
 - **OBS 32 keeps the current scene collection in `user.ini`**, not
   `global.ini` — which is why the helper above restores both, or the user's
   next OBS opens an empty collection.
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
 
-## Two things about the source that are not obvious
+## Three things about the source that are not obvious
+- **The source's audio is placed by its first timestamp** (OBS-09). libobs
+  snaps an async source's later audio blocks to contiguous unless one is
+  70 ms off (`TS_SMOOTHING_THRESHOLD`), so lip-sync is set by the first
+  block. The source waits (at most 2 s) for the engine's *measured* A/V
+  alignment before sending any, and stamps each block with the arrival
+  stamp of the video of the same instant — the stamp the video frame
+  already carries. A stream with no `m=audio` is a video-only source.
 - **A fresh source's defaults are a working configuration, on purpose.**
   `get_defaults` asks the engine for the machine's media interface
   (`lunalux_media_interface`). Every test before OBS-08 used a configured
