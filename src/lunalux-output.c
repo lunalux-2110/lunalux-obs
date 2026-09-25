@@ -52,6 +52,18 @@
  *    able to cause. The thread does nothing but take a state and reconcile
  *    to it every 100 ms; every call it makes is documented as non-blocking.
  *
+ * OBS-10 added a seventh:
+ *
+ * 7. **PyroWave is a setting, not a second output.** The codec picker
+ *    sends the same canvas as ST 2110-22 instead of -20. Nothing on the
+ *    pixel path changes — `raw_video` packs the same pgroups into the same
+ *    buffers and the engine's compressed session unpacks and encodes them
+ *    — so the only new code here is the choice, the cost in the panel, and
+ *    the refusal: the sender's thread must spend less than a frame on each
+ *    frame, and a codec that cannot is **stopped and said**, not left to
+ *    drop frames quietly (`watch_encoder`). The sound leaves exactly as it
+ *    did; the engine sends it as its own session on the picture's clock.
+ *
  * O-04 added a sixth, and it is the one to read before changing anything
  * here:
  *
@@ -81,6 +93,7 @@
 #include "repack.h"
 #include "lunalux-source.h"
 #include "interface-name.h"
+#include "codec-choice.h"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -142,6 +155,17 @@
 #define DRIFT_LOG_SECONDS 600
 /* The largest test offset LUNALUX_OBS_AUDIO_TEST_PPM may ask for. */
 #define DRIFT_TEST_PPM_LIMIT 5000.0
+/* OBS-10: what the picture is sent as, and at what rate a codec aims for. */
+#define S_CODEC "codec"
+#define S_BPP "bpp"
+#define CODEC_RAW "raw"
+/* LUNALUX_OBS_ENCODE_BUDGET_MS: a smaller frame budget than the frame
+ * period, for proving the refusal on a machine fast enough never to need
+ * it. Said in the log, loudly, like the audio test offset. */
+#define ENCODE_BUDGET_ENV "LUNALUX_OBS_ENCODE_BUDGET_MS"
+/* How often the encoder's cost is judged: once a second, the interval the
+ * engine's counters are designed around (C-08). */
+#define ENCODE_CHECK_MS 1000
 /* Not a property: the identity this machine's output keeps for ever. */
 #define S_NMOS_KEY "nmos_key"
 
@@ -275,6 +299,25 @@ struct lunalux_output {
 	uint64_t frames_unpackable;
 	uint64_t audio_blocks_in;
 	uint64_t audio_blocks_refused;
+
+	/* OBS-10: the codec the running transmission uses, "" when it is
+	 * uncompressed, and the rate it was asked for. */
+	char codec[64];
+	double bpp;
+	/* When the transmission started, for the bit rate in the panel. */
+	uint64_t started_ns;
+	/* The encoder's cost, judged once a second on the node thread (the
+	 * only regular thread this output has), and the last interval, for
+	 * the panel. Written under `frame_lock`. */
+	struct ll_encode_watch encode_watch;
+	uint64_t encode_budget_ns;
+	uint64_t next_encode_check_ns;
+	LlCodecInterval last_interval;
+	bool have_interval;
+	/* Why the transmission was refused, kept past `stop` so the panel
+	 * still says it after the output has gone quiet. Cleared at the next
+	 * start. */
+	char refused[512];
 };
 
 /* ------------------------------------------------------------------ */
@@ -432,6 +475,20 @@ static void output_defaults(obs_data_t *settings)
 	 * choice for a converter, not something to hand somebody who asked
 	 * for stereo. */
 	obs_data_set_default_string(settings, S_AUDIO_SHAPE, AUDIO_SHAPE_2110);
+	/* OBS-10: uncompressed unless somebody chooses otherwise, which is
+	 * what every converter on a plant can take. 4 bpp is camera
+	 * content's working figure and the wall's `--resend-bpp` default. */
+	obs_data_set_default_string(settings, S_CODEC, CODEC_RAW);
+	obs_data_set_default_double(settings, S_BPP, 4.0);
+}
+
+/* The codec the settings name, or NULL for uncompressed. */
+static const char *codec_of(obs_data_t *settings)
+{
+	const char *codec = obs_data_get_string(settings, S_CODEC);
+	if (!codec || !codec[0] || strcmp(codec, CODEC_RAW) == 0)
+		return NULL;
+	return codec;
 }
 
 /* The name this output is advertised by when nobody has chosen one. */
@@ -739,6 +796,16 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 	config->colorimetry = colorimetry;
 	config->ttl = 0;
 	config->multicast_loop = 0;
+	/* OBS-10: the codec, where plugins are, and the rate. Ignored by the
+	 * engine for an uncompressed sender. */
+	config->codec = codec_of(settings);
+	config->codec_dir = ll_codec_dir();
+	{
+		double bpp = obs_data_get_double(settings, S_BPP);
+		if (bpp <= 0.0)
+			bpp = 4.0;
+		config->bpp_x1000 = (uint32_t)llround(bpp * 1000.0);
+	}
 
 	/*
 	 * The audio essence. `audio_destination` is a pointer into `audio`,
@@ -805,6 +872,8 @@ static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence e
 		 essence == LlEssence_Audio ? "audio" : "video");
 	const char *description = essence == LlEssence_Audio
 					  ? "What OBS is playing on this machine, as ST 2110-30"
+				  : codec_of(settings)
+					  ? "What OBS is showing on this machine, compressed, as ST 2110-22"
 					  : "What OBS is showing on this machine, as ST 2110-20";
 
 	char *described = NULL;
@@ -986,6 +1055,16 @@ static bool drift_report_of(struct lunalux_output *ctx, struct lunalux_drift_rep
 	return on;
 }
 
+/* The coded bit rate since the transmission started. */
+static double megabits_per_second(const struct lunalux_output *ctx, const LlSenderStats *stats)
+{
+	const uint64_t now = os_gettime_ns();
+	if (!ctx->started_ns || now <= ctx->started_ns)
+		return 0.0;
+	const double seconds = (double)(now - ctx->started_ns) / 1e9;
+	return (double)stats->payload_bytes * 8.0 / seconds / 1e6;
+}
+
 static void log_session_summary(struct lunalux_output *ctx)
 {
 	LlSenderStats stats = {0};
@@ -999,6 +1078,13 @@ static void log_session_summary(struct lunalux_output *ctx)
 	     ctx->frames_in, stats.frames_submitted, stats.frames_sent, ctx->frames_no_buffer,
 	     stats.frames_dropped_queue_full, stats.slots_skipped, stats.packets_sent,
 	     stats.packets_late, stats.late_ns_max, stats.drops_send_blocked);
+	if (stats.compressed)
+		blog(LOG_INFO,
+		     "[lunalux] %s: encode %.2f ms a frame (worst %.2f), unpack %.2f ms, "
+		     "refused by the codec %" PRIu64 ", %.1f Mbit/s",
+		     ctx->codec, (double)stats.encode_mean_ns / 1e6,
+		     (double)stats.encode_worst_ns / 1e6, (double)stats.unpack_mean_ns / 1e6,
+		     stats.frames_dropped_encode, megabits_per_second(ctx, &stats));
 	if (stats.audio_frames_pushed || stats.audio_frames_dropped) {
 		/* A word rather than "-inf dBFS" for the one case this number
 		 * exists to catch. */
@@ -1117,6 +1203,32 @@ static bool output_start(void *data)
 		return false;
 	}
 	ctx->audio_channels = ctx->info.audio_channels;
+	/* OBS-10: what the picture leaves as, and the watch on its cost. */
+	{
+		obs_data_t *codec_settings = obs_output_get_settings(ctx->output);
+		const char *codec = codec_of(codec_settings);
+		snprintf(ctx->codec, sizeof(ctx->codec), "%s",
+			 (ctx->info.compressed && codec) ? codec : "");
+		ctx->bpp = obs_data_get_double(codec_settings, S_BPP);
+		obs_data_release(codec_settings);
+	}
+	ctx->refused[0] = '\0';
+	ctx->started_ns = os_gettime_ns();
+	ctx->encode_watch.strikes = 0;
+	ctx->have_interval = false;
+	ctx->next_encode_check_ns = ctx->started_ns + (uint64_t)ENCODE_CHECK_MS * 1000000ULL;
+	ctx->encode_budget_ns =
+		ll_encode_budget_ns(ctx->info.fps_num, ctx->info.fps_den, LL_ENCODE_BUDGET_FRACTION);
+	if (ctx->codec[0]) {
+		const char *test = getenv(ENCODE_BUDGET_ENV);
+		if (test && *test && strtod(test, NULL) > 0.0) {
+			ctx->encode_budget_ns = (uint64_t)(strtod(test, NULL) * 1e6);
+			blog(LOG_WARNING,
+			     "[lunalux] TEST: the encoder is held to %.2f ms a frame rather than the "
+			     "frame period (%s). Unset it for real use.",
+			     (double)ctx->encode_budget_ns / 1e6, ENCODE_BUDGET_ENV);
+		}
+	}
 	/* What OBS will be asked to mix. Equal to the wire shape on an
 	 * ordinary 2110-30 essence; under the embed carve it is whatever the
 	 * operator chose and the fan-out spreads it across sixteen. */
@@ -1346,11 +1458,21 @@ static bool output_start(void *data)
 	/* Said before anybody patches a converter to it, because the
 	 * converter's refusal will not reach this panel. */
 	const bool rate_refused = converter_refuses_rate(ctx->info.fps_num, ctx->info.fps_den);
+	/* OBS-10: what the picture is, said first, because it decides who can
+	 * receive it — a converter cannot decode PyroWave. */
+	char carriage[160];
+	if (ctx->codec[0])
+		snprintf(carriage, sizeof(carriage),
+			 "\nPicture: %s at %.1f bpp (ST 2110-22, compressed).\n"
+			 "A converter cannot receive this; a LunaLux viewer or source can.",
+			 ctx->codec, ctx->bpp);
+	else
+		snprintf(carriage, sizeof(carriage), "\nPicture: uncompressed (ST 2110-20).");
 	set_status(ctx,
-		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s."
+		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s.%s"
 		   "\nClock: %s.%s%s%s",
 		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
-		   colorimetry_name(config.colorimetry), ctx->destination, clock_why, sound,
+		   colorimetry_name(config.colorimetry), ctx->destination, carriage, clock_why, sound,
 		   rate_refused ? "\n\n30 fps: a Blackmagic 2110 converter refuses this rate."
 				  "\nIts patch fails with 400 \"SDP format refused\"."
 				  "\nFor a converter, set Settings → Video → FPS to 60."
@@ -1363,10 +1485,14 @@ static bool output_start(void *data)
 		     "Video -> FPS to 60 if a converter is receiving this output.");
 	blog(LOG_INFO,
 	     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
-	     " %s to %s on %s",
+	     " %s to %s on %s, %s",
 	     ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
 	     colorimetry_name(config.colorimetry), ctx->destination,
-	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface");
+	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface",
+	     ctx->codec[0] ? "compressed (ST 2110-22)" : "uncompressed (ST 2110-20)");
+	if (ctx->codec[0])
+		blog(LOG_INFO, "[lunalux] codec: %s at %.1f bpp; the encoder has %.2f ms a frame",
+		     ctx->codec, ctx->bpp, (double)ctx->encode_budget_ns / 1e6);
 	if (ctx->audio_channels)
 		blog(LOG_INFO,
 		     "[lunalux] sending L24 %" PRIu32 " Hz, %u channels to %s",
@@ -1438,7 +1564,10 @@ static void output_stop(void *data, uint64_t ts)
 	ctx->sdp = NULL;
 	write_sdp_file(NULL);
 	ctx->started_by_controller = false;
-	set_status(ctx, "Not sending.");
+	if (ctx->refused[0])
+		set_status(ctx, "%s", ctx->refused);
+	else
+		set_status(ctx, "Not sending.");
 
 	/* The node must not go on telling controllers this machine is
 	 * transmitting. The sender stays advertised — it is still somewhere
@@ -1907,12 +2036,85 @@ static void pump_audio_node(void)
 	obs_data_release(settings);
 }
 
+/*
+ * OBS-10: hold a compressed transmission to its frame rate.
+ *
+ * The engine's compressed session unpacks and encodes each frame on one
+ * thread, one after the other. If that takes longer than a frame, it
+ * cannot keep the rate — it skips slots and the far end sees missing
+ * frames, with nothing here saying why. So once a second the last
+ * interval's cost is judged against the frame period, and a transmission
+ * over it for LL_ENCODE_STRIKES seconds running is **stopped, with the
+ * reason in the panel and the log**, and the Send setting unticked so the
+ * next launch does not do the same thing again. An operator can lower the
+ * resolution or the rate, or choose uncompressed.
+ *
+ * Runs on the node thread, the only regular thread this output has; the
+ * sender is read under `frame_lock` so `stop` cannot free it mid-read.
+ */
+static void watch_encoder(void)
+{
+	struct lunalux_output *ctx = the_context;
+	if (!ctx)
+		return;
+	const uint64_t now = os_gettime_ns();
+
+	pthread_mutex_lock(&ctx->frame_lock);
+	if (!ctx->sender || !ctx->codec[0] || now < ctx->next_encode_check_ns) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+	ctx->next_encode_check_ns = now + (uint64_t)ENCODE_CHECK_MS * 1000000ULL;
+	LlCodecInterval interval;
+	if (lunalux_sender_take_interval(ctx->sender, &interval) != LL_OK) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+	if (interval.frames) {
+		ctx->last_interval = interval;
+		ctx->have_interval = true;
+	}
+	const uint64_t cost = interval.mean_ns + interval.unpack_mean_ns;
+	const enum ll_encode_verdict verdict =
+		ll_encode_watch_step(&ctx->encode_watch, interval.frames, cost, ctx->encode_budget_ns);
+	if (verdict == LL_ENCODE_REFUSE)
+		snprintf(ctx->refused, sizeof(ctx->refused),
+			 "Stopped: %s cannot keep up with this canvas.\n"
+			 "Each frame took %.1f ms to encode (%.1f ms of it unpacking),\n"
+			 "and a frame at %" PRIu32 "/%" PRIu32 " fps has %.1f ms.\n"
+			 "It was over for %d seconds running, so frames were being skipped.\n"
+			 "Lower the resolution or frame rate in Settings → Video,\n"
+			 "or choose Uncompressed, then start the output again.",
+			 ctx->codec, (double)cost / 1e6, (double)interval.unpack_mean_ns / 1e6,
+			 ctx->info.fps_num, ctx->info.fps_den,
+			 (double)ctx->encode_budget_ns / 1e6, LL_ENCODE_STRIKES);
+	pthread_mutex_unlock(&ctx->frame_lock);
+
+	if (verdict == LL_ENCODE_BEHIND)
+		blog(LOG_WARNING,
+		     "[lunalux] %s is behind: %.2f ms a frame against %.2f ms (%d of %d)",
+		     ctx->codec, (double)cost / 1e6, (double)ctx->encode_budget_ns / 1e6,
+		     ctx->encode_watch.strikes, LL_ENCODE_STRIKES);
+	if (verdict != LL_ENCODE_REFUSE)
+		return;
+
+	blog(LOG_WARNING, "[lunalux] refusing the transmission: %s", ctx->refused);
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	if (settings) {
+		obs_data_set_bool(settings, S_SEND, false);
+		persist_settings(settings);
+		obs_data_release(settings);
+	}
+	stop_sending();
+}
+
 static void *node_loop(void *unused)
 {
 	UNUSED_PARAMETER(unused);
 	os_set_thread_name("lunalux-output-node");
 	while (!node_thread_stop) {
 		pump_node();
+		watch_encoder();
 		os_sleep_ms(NODE_POLL_MS);
 	}
 	return NULL;
@@ -2069,13 +2271,94 @@ static void summarize(char *out, size_t len)
 		obs_data_release(settings);
 	}
 
+	/* OBS-10: what compression is costing, beside what it saves. The
+	 * last second's figure is the one the refusal judges; the run's mean
+	 * and worst are for comparing machines. */
+	char encode[512] = {0};
+	if (stats.compressed) {
+		char now[160] = {0};
+		pthread_mutex_lock(&ctx->frame_lock);
+		if (ctx->have_interval)
+			snprintf(now, sizeof(now),
+				 "\nLast second: %.2f ms a frame (unpack %.2f), of %.2f ms.",
+				 (double)(ctx->last_interval.mean_ns +
+					  ctx->last_interval.unpack_mean_ns) / 1e6,
+				 (double)ctx->last_interval.unpack_mean_ns / 1e6,
+				 (double)ctx->encode_budget_ns / 1e6);
+		pthread_mutex_unlock(&ctx->frame_lock);
+		snprintf(encode, sizeof(encode),
+			 "\n\nEncode: %.2f ms a frame (worst %.2f), unpack %.2f ms.%s\n"
+			 "On the wire: %.1f Mbit/s. Frames the codec refused: %" PRIu64 ".",
+			 (double)stats.encode_mean_ns / 1e6, (double)stats.encode_worst_ns / 1e6,
+			 (double)stats.unpack_mean_ns / 1e6, now, megabits_per_second(ctx, &stats),
+			 stats.frames_dropped_encode);
+	}
+
 	snprintf(out, len,
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s",
+		 "kernel %" PRIu64 ".%s%s%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, sound, pending);
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound,
+		 pending);
+}
+
+/* The codecs in `listing` that can encode, as picker entries: the codec
+ * id is the value, "<id> — <what it is>" the label. */
+static void fill_codecs(obs_property_t *list, char *listing)
+{
+	if (!listing)
+		return;
+	char *cursor = listing;
+	while (cursor && *cursor) {
+		char *line = cursor;
+		char *end = strchr(cursor, '\n');
+		if (end) {
+			*end = '\0';
+			cursor = end + 1;
+		} else {
+			cursor = NULL;
+		}
+		char *kind = next_field(&line);
+		char *id = next_field(&line);
+		next_field(&line); /* subtype */
+		char *encodes = next_field(&line);
+		next_field(&line); /* decodes */
+		char *note = line;
+		if (!kind || strcmp(kind, "codec") != 0 || !id || !encodes || strcmp(encodes, "1") != 0)
+			continue;
+		char label[256];
+		snprintf(label, sizeof(label), "%s — %s (ST 2110-22)", id, note ? note : "");
+		obs_property_list_add_string(list, label, id);
+	}
+}
+
+/* Show the rate only for a compressed choice, and mark a chosen codec this
+ * machine does not have. */
+static bool codec_modified(obs_properties_t *props, obs_property_t *property,
+			   obs_data_t *settings)
+{
+	const char *chosen = codec_of(settings);
+	obs_property_set_visible(obs_properties_get(props, S_BPP), chosen != NULL);
+	if (!chosen)
+		return true;
+	char *listing = lunalux_codec_list(ll_codec_dir());
+	const bool have = ll_codec_can_encode(listing, chosen);
+	lunalux_string_free(listing);
+	if (!have) {
+		bool listed = false;
+		for (size_t i = 0; i < obs_property_list_item_count(property); i++)
+			if (strcmp(obs_property_list_item_string(property, i), chosen) == 0)
+				listed = true;
+		if (!listed) {
+			char label[160];
+			snprintf(label, sizeof(label), "%s — not installed on this machine",
+				 chosen);
+			obs_property_list_add_string(property, label, chosen);
+		}
+	}
+	return true;
 }
 
 static obs_properties_t *output_properties(void *data)
@@ -2101,6 +2384,27 @@ static obs_properties_t *output_properties(void *data)
 						       obs_module_text("Output.Label"),
 						       OBS_TEXT_DEFAULT);
 	obs_property_set_long_description(label, obs_module_text("Output.Label.Hint"));
+
+	/*
+	 * OBS-10: what the picture leaves as. Uncompressed first — it is what
+	 * every receiver on a plant takes — then every codec in the codec
+	 * directory that can encode. A codec the settings name but this
+	 * machine does not have is still listed, marked, so a setting is never
+	 * silently lost and the reason a start fails is on the panel.
+	 */
+	obs_property_t *codec = obs_properties_add_list(props, S_CODEC,
+							obs_module_text("Output.Codec"),
+							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(codec, obs_module_text("Output.Codec.Raw"), CODEC_RAW);
+	char *listing = lunalux_codec_list(ll_codec_dir());
+	fill_codecs(codec, listing);
+	lunalux_string_free(listing);
+	obs_property_set_long_description(codec, obs_module_text("Output.Codec.Hint"));
+	obs_property_set_modified_callback(codec, codec_modified);
+
+	obs_property_t *bpp = obs_properties_add_float_slider(
+		props, S_BPP, obs_module_text("Output.Bpp"), 0.5, 12.0, 0.1);
+	obs_property_set_long_description(bpp, obs_module_text("Output.Bpp.Hint"));
 
 	obs_property_t *audio =
 		obs_properties_add_bool(props, S_AUDIO, obs_module_text("Output.Audio"));

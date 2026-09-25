@@ -74,6 +74,7 @@ add_library(lunalux-obs MODULE
     src/audio-fan.c
     src/audio-drift.c
     src/interface-name.c
+    src/codec-choice.c
     src/source-state.c)
 
 target_include_directories(lunalux-obs PRIVATE
@@ -157,3 +158,10 @@ add_executable(test-source-state tests/test_source_state.c src/source-state.c)
 target_include_directories(test-source-state PRIVATE src)
 target_compile_options(test-source-state PRIVATE -Wall -Wextra -Werror)
 add_test(NAME source-state COMMAND test-source-state)
+
+# OBS-10: the codec picker's list, what a source advertises it can decode,
+# and the verdict that refuses a rate the encoder cannot sustain.
+add_executable(test-codec-choice tests/test_codec_choice.c src/codec-choice.c)
+target_include_directories(test-codec-choice PRIVATE src)
+target_compile_options(test-codec-choice PRIVATE -Wall -Wextra -Werror)
+add_test(NAME codec-choice COMMAND test-codec-choice)
