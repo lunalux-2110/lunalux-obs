@@ -2288,10 +2288,12 @@ static void summarize(char *out, size_t len)
 		pthread_mutex_unlock(&ctx->frame_lock);
 		snprintf(encode, sizeof(encode),
 			 "\n\nEncode: %.2f ms a frame (worst %.2f), unpack %.2f ms.%s\n"
-			 "On the wire: %.1f Mbit/s. Frames the codec refused: %" PRIu64 ".",
+			 "On the wire: %.1f Mbit/s. Frames the codec refused: %" PRIu64 ".\n"
+			 "Frame slots skipped: %" PRIu64 " — a frame that took longer than its "
+			 "slot.",
 			 (double)stats.encode_mean_ns / 1e6, (double)stats.encode_worst_ns / 1e6,
 			 (double)stats.unpack_mean_ns / 1e6, now, megabits_per_second(ctx, &stats),
-			 stats.frames_dropped_encode);
+			 stats.frames_dropped_encode, stats.slots_skipped);
 	}
 
 	snprintf(out, len,

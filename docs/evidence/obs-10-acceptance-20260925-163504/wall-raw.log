@@ -1,0 +1,10 @@
+viewer-dev: OBS: playing L24 48000 Hz 2ch
+lunalux-multiview: lunalux-pattern — live 239.21.10.77:45380 1920x1080
+lunalux-multiview: OBS — live 127.0.0.1:45376 1920x1080
+viewer-dev: audio out: MacBook Air Speakers, 2 channels at 48000 Hz
+viewer-dev: rendering on Apple M2 (IntegratedGpu, metal backend, driver unreported)
+viewer-dev: wrote /Users/engineer/Desktop/Project 2110/lunalux-obs-obs10/build/obs10-acceptance/wall-raw.png
+lunalux-multiview: [lunalux-pattern] 572 frames ok, 0 damaged, 43 dropped (42 consumer, 0 no buffer); 2472159 packets placed, 0 lost in 1 events; rx 2473982 packets, 0 drops, 1360 kernel-tap drops
+lunalux-multiview: [lunalux-pattern] shown 486 / repeated 98 / skipped 42; upload 3.88 ms copy + 0.56 ms submit (worst 56.04 / 9.38) over 486 frames
+lunalux-multiview: [OBS] 662 frames ok, 0 damaged, 54 dropped (53 consumer, 0 no buffer); 2861987 packets placed, 0 lost in 1 events; rx 2863031 packets, 0 drops, 1360 kernel-tap drops
+lunalux-multiview: [OBS] shown 500 / repeated 84 / skipped 107; upload 3.98 ms copy + 0.45 ms submit (worst 84.73 / 8.23) over 500 frames

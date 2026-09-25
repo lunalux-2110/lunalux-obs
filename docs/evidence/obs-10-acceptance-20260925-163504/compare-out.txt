@@ -1,0 +1,2 @@
+  PSNR 66.00 dB, worst difference 1/255, over 1555200 samples (floor 40.0 dB): ok
+{"psnr_db": 66.0, "worst": 1, "samples": 1555200, "ok": true}
