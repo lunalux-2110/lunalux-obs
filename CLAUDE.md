@@ -67,6 +67,18 @@ boundary is a repo boundary (ADR 0003).
   AVFoundation, no ffmpeg. A script that records must wait for
   `GetRecordStatus` to say the recording is over before quitting OBS: an
   active output makes OBS ask on quit, and an unattended OBS hangs there.
+- `scripts/obs10-acceptance.sh` is PyroWave through OBS (OBS-10): out,
+  in, the node's adverts, quality against the same picture uncompressed,
+  LAT-01's latency pair through OBS, a source pairing the output's own
+  PyroWave and sound, and the refusal. It needs a PyroWave build
+  (`--codec-dir`, default `../lunalux-codec-pyrowave/build`) and LAT-01's
+  pattern and wall (`LUNALUX_LAT_ENGINE`). Everything shares one GPU on one
+  Mac, so read its latency with the sender's skipped-slot count beside it.
+- **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
+  or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
+  output's picker lists what that directory can encode; a source advertises
+  to NMOS every `video/<subtype>` it can decode, because a controller routes
+  by it.
 - **OBS 32 keeps the current scene collection in `user.ini`**, not
   `global.ini` — which is why the helper above restores both, or the user's
   next OBS opens an empty collection.
@@ -91,7 +103,7 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Five things about the output that are not obvious
+## Six things about the output that are not obvious
 - **OBS gives an output no user interface of its own.** The settings panel
   is a hidden *source* type whose properties are the output's, opened from
   the Tools menu with `obs_frontend_open_source_properties`. It is the only
@@ -106,7 +118,18 @@ boundary is a repo boundary (ADR 0003).
   the two RTP timelines functions of one epoch; NMOS gets two IS-04 senders
   with a single-essence transport file each. The cost is that changing what
   the transmission carries means restarting it, video included. See
-  decision 6 in `src/lunalux-output.c`.
+  decision 6 in `src/lunalux-output.c`. **Compressed (PyroWave) is the
+  exception**: the engine's -22 sender has no audio essence, so the sound
+  leaves as an audio-only session beside it — and both stamp their RTP
+  timestamps from the one clock (`rtp_from_clock`), which is what lets a
+  receiver pair them by `mediaclk`. The plugin does not see the difference;
+  the engine's sender handle carries both.
+- **A compressed transmission that cannot keep up is stopped, not left
+  dropping** (OBS-10, decision 7). Once a second the sender's thread cost
+  (encode + unpack) is judged against the frame period; three seconds over
+  stops the output, says why in the panel, and unticks Send.
+  `LUNALUX_OBS_ENCODE_BUDGET_MS` shrinks the budget to prove the refusal on
+  a machine fast enough never to need it.
 - **The output rebinds to OBS's video and audio on every start**
   (`obs_output_set_media` in `output_start`). Changing the canvas in Settings
   -> Video frees the old `video_t` and makes a new one. An output bound once,
