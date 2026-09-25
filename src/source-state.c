@@ -87,3 +87,30 @@ enum ll_departure ll_departure_of(const struct ll_scenes *scenes)
 	return (scenes->quitting || scenes->closing) ? LL_DEPARTURE_LEAVING
 						     : LL_DEPARTURE_REMOVED;
 }
+
+bool ll_sdp_has_audio(const char *sdp)
+{
+	if (!sdp)
+		return false;
+	const char *line = sdp;
+	while (*line) {
+		if (strncmp(line, "m=audio ", 8) == 0) {
+			const char *port = line + 8;
+			while (*port == ' ')
+				port++;
+			/* Port 0 is RFC 4566's "this stream is off". */
+			if (*port >= '1' && *port <= '9')
+				return true;
+		}
+		const char *next = strchr(line, '\n');
+		if (!next)
+			break;
+		line = next + 1;
+	}
+	return false;
+}
+
+bool ll_audio_may_start(bool measured, uint64_t waited_ns)
+{
+	return measured || waited_ns >= LL_AUDIO_ALIGN_WAIT_NS;
+}

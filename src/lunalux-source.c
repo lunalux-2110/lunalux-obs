@@ -8,13 +8,13 @@
  * option) any later version. See LICENSE.
  *
  * An OBS async video source that receives one ST 2110-20 flow and hands its
- * frames to OBS.
+ * frames to OBS — and, since OBS-09, the stream's ST 2110-30 audio with it.
  *
  * The shape is the simplest surface OBS has, and that is the point (O-01
  * recon §5): register an `obs_source_info` with OBS_SOURCE_ASYNC_VIDEO,
  * pull on the tick, call `obs_source_output_video2`. No output lifecycle,
  * no encoder interaction, no "Start Streaming" semantics to fight, no SDP
- * to generate, no pacing, no audio.
+ * to generate, no pacing.
  *
  * Three decisions are worth knowing before reading:
  *
@@ -63,6 +63,7 @@
  */
 
 #include "lunalux-source.h"
+#include "audio-fan.h"
 #include "repack.h"
 #include "interface-name.h"
 #include "source-state.h"
@@ -79,6 +80,38 @@
 #define S_MODE "mode"
 #define S_SDP "sdp"
 #define S_INTERFACE "interface"
+#define S_AUDIO_PAIR "audio_pair"
+
+/*
+ * OBS-09 — the audio, in one paragraph, because it is the part of this file
+ * that is not obvious from reading it.
+ *
+ * A description with an `m=audio` line opens a second receiver beside the
+ * picture's, from the same text. On every tick the source tells it which
+ * video frame it just showed (`lunalux_audio_receiver_note_video`), pulls
+ * every run of audio that is waiting, and hands each to OBS stamped with
+ * its `present_ns` — the arrival stamp of the video made at the same
+ * instant, which is exactly the stamp this source gives that video frame.
+ * libobs keeps an async source's audio and video on one timeline by their
+ * stamps, so that is lip-sync, by construction.
+ *
+ * OBS takes the first block's stamp and snaps later ones to contiguous
+ * (see `ll_audio_may_start`), so the first block waits — at most two
+ * seconds — for the pairing to be measured. Lost audio arrives filled with
+ * silence of its own length, and is counted in the panel. OBS hears one
+ * *pair* of the essence, 1–2 unless the panel says otherwise
+ * (`audio-fan.h` has the mapping and why).
+ *
+ * What is not done: the sender's clock and this Mac's drift apart by
+ * whatever their crystals do, and nothing resamples. OBS absorbs it until
+ * the two are 70 ms apart and then re-places the audio, which is a click.
+ * Against a plant clock this Mac's 0.2 ppm (the 2026-09-23 bench) is a
+ * click every four days; the counters say when it happens.
+ */
+
+/* How much one read can hold: 100 ms of the widest essence. A tick drains
+ * the queue in as many reads as it takes. */
+#define AUDIO_READ_FRAMES 4800
 
 /*
  * How long without a frame before the source goes blank.
@@ -141,6 +174,21 @@ struct lunalux_source {
 	uint64_t frames_skipped;
 	uint64_t last_frame_ns;
 	bool blanked;
+
+	/* OBS-09: the stream's audio, NULL when it has none or it would not
+	 * open — `audio_status` says which. */
+	LlAudioReceiver *audio;
+	LlAudioInfo audio_info;
+	/* One read of the essence at its own width, and the pair OBS hears. */
+	float *audio_wire;
+	float audio_heard[AUDIO_READ_FRAMES * 2];
+	/* The pair the operator picked, 1-based first channel (1 = 1–2). */
+	int audio_pair;
+	bool audio_started;
+	uint64_t audio_opened_ns;
+	uint64_t audio_frames_out;
+	uint64_t audio_frames_waited;
+	char audio_status[384];
 };
 
 /* ------------------------------------------------------------------ */
@@ -318,8 +366,71 @@ static void log_session_summary(const struct lunalux_source *ctx)
 	     stats.packets_lost, stats.loss_events);
 }
 
+/* The audio's half of the session summary, and the handle closed. */
+static void close_audio(struct lunalux_source *ctx)
+{
+	if (!ctx->audio)
+		return;
+	LlAudioStats stats;
+	if (lunalux_audio_receiver_stats(ctx->audio, &stats) == LL_OK)
+		blog(LOG_INFO,
+		     "[lunalux] '%s': audio session ended: %" PRIu64 " frames to OBS (%" PRIu64
+		     " dropped while aligning) | packets %" PRIu64 ", lost %" PRIu64 " in %" PRIu64
+		     " gaps, %" PRIu64 " late, %" PRIu64 " dropped by a slow tick | %" PRIu64
+		     " frames of silence filled in, %" PRIu64 " restarts | skew %.3f ms over %" PRIu64
+		     " measurements",
+		     name_of(ctx), ctx->audio_frames_out, ctx->audio_frames_waited,
+		     stats.packets_delivered, stats.packets_lost, stats.loss_events,
+		     stats.packets_late, stats.packets_dropped_consumer, stats.frames_filled,
+		     stats.resyncs, (double)stats.skew_mean_ns / 1e6, stats.skew_samples);
+	lunalux_audio_receiver_free(ctx->audio);
+	ctx->audio = NULL;
+	bfree(ctx->audio_wire);
+	ctx->audio_wire = NULL;
+}
+
+/*
+ * Open the stream's audio, if it has any. Never a reason the picture does
+ * not play: an audio essence this source cannot hear is a sentence in the
+ * panel, and the video goes on.
+ */
+static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char *sdp,
+		       const char *iface)
+{
+	ctx->audio_started = false;
+	ctx->audio_frames_out = 0;
+	ctx->audio_frames_waited = 0;
+	if (!ll_sdp_has_audio(sdp)) {
+		snprintf(ctx->audio_status, sizeof(ctx->audio_status),
+			 "Audio: none in this stream.\nThe source is video-only.");
+		return;
+	}
+	LlAudioReceiver *audio = NULL;
+	if (lunalux_audio_receiver_open_sdp(engine, sdp, iface, &audio) != LL_OK) {
+		snprintf(ctx->audio_status, sizeof(ctx->audio_status),
+			 "Audio: this stream has audio, but it would not open.\n%s\n"
+			 "The picture is unaffected.",
+			 lunalux_last_error());
+		blog(LOG_WARNING, "[lunalux] '%s': audio would not open: %s", name_of(ctx),
+		     lunalux_last_error());
+		return;
+	}
+	LlAudioInfo info;
+	lunalux_audio_receiver_info(audio, &info);
+	ctx->audio_wire = bmalloc(sizeof(float) * AUDIO_READ_FRAMES * (info.channels ? info.channels : 1));
+	ctx->audio = audio;
+	ctx->audio_info = info;
+	ctx->audio_opened_ns = os_gettime_ns();
+	ctx->audio_status[0] = '\0';
+	blog(LOG_INFO,
+	     "[lunalux] '%s': audio %" PRIu16 " ch L%" PRIu16 " at %" PRIu32
+	     " Hz, %" PRIu32 " sample frames a packet; aligning with the picture",
+	     name_of(ctx), info.channels, info.bits, info.sample_rate, info.packet_frames);
+}
+
 static void close_receiver(struct lunalux_source *ctx)
 {
+	close_audio(ctx);
 	if (!ctx->receiver)
 		return;
 	log_session_summary(ctx);
@@ -473,6 +584,8 @@ static void open_receiver(struct lunalux_source *ctx)
 		lunalux_string_free(path);
 	}
 
+	open_audio(ctx, engine, sdp, iface);
+
 	set_status(ctx,
 		   "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s%s",
 		   info.width, info.height, info.fps_num, info.fps_den,
@@ -589,6 +702,59 @@ static void watch_presence(struct lunalux_source *ctx)
 	lunalux_string_free(note);
 }
 
+/*
+ * Hand OBS every run of audio that is waiting (OBS-09; see the top of this
+ * file). Runs after the picture on the same tick, so the pairing has heard
+ * about the frame just shown.
+ */
+static void pump_audio(struct lunalux_source *ctx)
+{
+	if (!ctx->audio || !ctx->audio_wire)
+		return;
+	uint16_t heard = 0;
+	const uint16_t first =
+		lunalux_audio_pair_first(ctx->audio_info.channels, ctx->audio_pair, &heard);
+	for (;;) {
+		LlAudioRead run;
+		int rc = lunalux_audio_receiver_read(ctx->audio, ctx->audio_wire, AUDIO_READ_FRAMES,
+						     ctx->audio_info.channels, &run);
+		if (rc != LL_OK) {
+			if (rc != LL_AGAIN)
+				blog(LOG_WARNING, "[lunalux] '%s': audio read failed: %s",
+				     name_of(ctx), lunalux_last_error());
+			return;
+		}
+		if (!ctx->audio_started) {
+			bool measured = run.alignment == LlAvAlignment_Measured;
+			if (!ll_audio_may_start(measured, os_gettime_ns() - ctx->audio_opened_ns)) {
+				ctx->audio_frames_waited += run.frames;
+				continue;
+			}
+			ctx->audio_started = true;
+			blog(LOG_INFO, "[lunalux] '%s': audio starts, %s", name_of(ctx),
+			     measured ? "aligned to the picture by measurement"
+				      : "aligned by what the stream declares — nothing was measured "
+					"in two seconds");
+		}
+		lunalux_take_audio_channels(ctx->audio_wire, ctx->audio_heard, run.frames,
+					    ctx->audio_info.channels, first, heard);
+		struct obs_source_audio out = {0};
+		out.data[0] = (const uint8_t *)ctx->audio_heard;
+		out.frames = (uint32_t)run.frames;
+		out.speakers = heard == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
+		out.format = AUDIO_FORMAT_FLOAT;
+		out.samples_per_sec = run.sample_rate;
+		/* On the engine's clock, the one `frame.arrival_ns` is on (see
+		 * the video's timestamp below) — which is what puts the two on
+		 * one timeline in libobs. */
+		out.timestamp = (uint64_t)run.present_ns;
+		obs_source_output_audio(ctx->source, &out);
+		ctx->audio_frames_out += run.frames;
+	}
+}
+
+static void tick_video(struct lunalux_source *ctx);
+
 static void lunalux_source_tick(void *data, float seconds)
 {
 	UNUSED_PARAMETER(seconds);
@@ -602,6 +768,12 @@ static void lunalux_source_tick(void *data, float seconds)
 	if (!ctx->receiver)
 		return;
 
+	tick_video(ctx);
+	pump_audio(ctx);
+}
+
+static void tick_video(struct lunalux_source *ctx)
+{
 	LlVideoFrame frame;
 	size_t skipped = 0;
 	int rc = lunalux_receiver_try_recv_latest(ctx->receiver, &frame, &skipped);
@@ -623,6 +795,12 @@ static void lunalux_source_tick(void *data, float seconds)
 	}
 
 	ctx->frames_skipped += skipped;
+
+	/* The pairing is told about every frame this source shows, with the
+	 * two numbers it needs — whole or not, because the first packet's
+	 * arrival is what the stamp below is, either way. */
+	if (ctx->audio)
+		lunalux_audio_receiver_note_video(ctx->audio, frame.rtp_time, frame.arrival_ns);
 
 	/*
 	 * Geometry can change under us only if the stream did, which the
@@ -711,6 +889,7 @@ static void settings_to_context(struct lunalux_source *ctx, obs_data_t *settings
 	char iface_scratch[64];
 	ctx->iface = bstrdup(lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
 							 iface_scratch, sizeof(iface_scratch)));
+	ctx->audio_pair = (int)obs_data_get_int(settings, S_AUDIO_PAIR);
 }
 
 static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
@@ -808,6 +987,10 @@ static void lunalux_source_update(void *data, obs_data_t *settings)
 	 * black. Only the settings that define the stream trigger one — and
 	 * in NMOS mode the SDP box is hidden and not one of them.
 	 */
+	/* Which pair OBS hears is not the stream: it takes effect on the next
+	 * tick, with nothing reopened. */
+	ctx->audio_pair = (int)obs_data_get_int(settings, S_AUDIO_PAIR);
+
 	bool same_stream = mode == ctx->mode &&
 			   (mode == LL_MODE_NMOS || same_string(ctx->sdp, sdp)) &&
 			   same_string(ctx->iface, iface);
@@ -852,6 +1035,7 @@ static void lunalux_source_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_string(settings, S_MODE, LL_MODE_NMOS_VALUE);
 	obs_data_set_default_string(settings, S_SDP, "");
+	obs_data_set_default_int(settings, S_AUDIO_PAIR, 1);
 	char *media = lunalux_media_interface();
 	obs_data_set_default_string(settings, S_INTERFACE, media ? media : "");
 	if (!media)
@@ -974,6 +1158,47 @@ static bool reconnect_clicked(obs_properties_t *props, obs_property_t *property,
 	return true;
 }
 
+/*
+ * The panel's audio paragraph: what the essence is, which pair OBS hears,
+ * whether it is in step with the picture and on what evidence, and what was
+ * lost. Short lines — it sits under the video's.
+ */
+static void audio_summary(const struct lunalux_source *ctx, char *out, size_t len)
+{
+	if (!ctx->audio) {
+		snprintf(out, len, "%s", ctx->audio_status[0] ? ctx->audio_status : "Audio: none.");
+		return;
+	}
+	const LlAudioInfo *info = &ctx->audio_info;
+	uint16_t heard = 0;
+	const uint16_t first = lunalux_audio_pair_first(info->channels, ctx->audio_pair, &heard);
+	char hearing[96];
+	if (heard == 1)
+		snprintf(hearing, sizeof(hearing), "heard as mono");
+	else if (ctx->audio_pair >= 1 && first + 1 != (uint16_t)ctx->audio_pair && info->channels > 2)
+		snprintf(hearing, sizeof(hearing),
+			 "hearing %u–%u (the stream has no %d–%d)", first + 1, first + 2,
+			 ctx->audio_pair, ctx->audio_pair + 1);
+	else
+		snprintf(hearing, sizeof(hearing), "hearing %u–%u", first + 1, first + 2);
+
+	LlAudioStats stats;
+	memset(&stats, 0, sizeof(stats));
+	lunalux_audio_receiver_stats(ctx->audio, &stats);
+	char *sync = lunalux_audio_receiver_sync_note(ctx->audio);
+	const double lost_ms =
+		info->sample_rate ? (double)stats.frames_filled * 1000.0 / info->sample_rate : 0.0;
+	snprintf(out, len,
+		 "Audio: %" PRIu16 " ch L%" PRIu16 " at %" PRIu32 " Hz, %s.\n"
+		 "%s\n"
+		 "%s.\n"
+		 "Lost %.1f ms, filled with silence, in %" PRIu64 " gap(s).",
+		 info->channels, info->bits, info->sample_rate, hearing,
+		 ctx->audio_started ? "Playing." : "Aligning with the picture…",
+		 sync ? sync : "No sync figure", lost_ms, stats.gaps_filled);
+	lunalux_string_free(sync);
+}
+
 static obs_properties_t *lunalux_source_properties(void *data)
 {
 	struct lunalux_source *ctx = data;
@@ -1034,6 +1259,18 @@ static obs_properties_t *lunalux_source_properties(void *data)
 		obs_property_text_set_info_type(note, OBS_TEXT_INFO_WARNING);
 	}
 
+	/* OBS-09: which pair of the stream's audio OBS hears. */
+	obs_property_t *pair = obs_properties_add_list(props, S_AUDIO_PAIR,
+						       obs_module_text("AudioPair"),
+						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
+	for (int first = 1; first <= 15; first += 2) {
+		char label[64];
+		snprintf(label, sizeof(label), "%d–%d%s", first, first + 1,
+			 first == 1 ? obs_module_text("AudioPair.First") : "");
+		obs_property_list_add_int(pair, label, first);
+	}
+	obs_property_set_long_description(pair, obs_module_text("AudioPair.Hint"));
+
 	obs_properties_add_button2(props, "reconnect", obs_module_text("Reconnect"),
 				   reconnect_clicked, ctx);
 
@@ -1043,17 +1280,19 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	 * as of then — what an operator wants here is "did it work, and if
 	 * not, why".
 	 */
-	char summary[1024];
+	char summary[2048];
 	if (ctx && ctx->receiver) {
 		LlReceiverStats stats = {0};
 		lunalux_receiver_stats(ctx->receiver, &stats);
+		char audio[768];
+		audio_summary(ctx, audio, sizeof(audio));
 		snprintf(summary, sizeof(summary),
 			 "%s\n\n"
 			 "Frames shown %" PRIu64 ", skipped by newest-wins %" PRIu64 ".\n"
 			 "Complete %" PRIu64 ", damaged %" PRIu64 ", packets lost %" PRIu64
-			 " in %" PRIu64 " gaps.",
+			 " in %" PRIu64 " gaps.\n\n%s",
 			 ctx->status, ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
-			 stats.frames_damaged, stats.packets_lost, stats.loss_events);
+			 stats.frames_damaged, stats.packets_lost, stats.loss_events, audio);
 	} else {
 		snprintf(summary, sizeof(summary), "%s", ctx ? ctx->status : "");
 	}
@@ -1068,7 +1307,7 @@ static obs_properties_t *lunalux_source_properties(void *data)
 struct obs_source_info lunalux_source_info = {
 	.id = "lunalux_2110_source",
 	.type = OBS_SOURCE_TYPE_INPUT,
-	.output_flags = OBS_SOURCE_ASYNC_VIDEO | OBS_SOURCE_DO_NOT_DUPLICATE,
+	.output_flags = OBS_SOURCE_ASYNC_VIDEO | OBS_SOURCE_AUDIO | OBS_SOURCE_DO_NOT_DUPLICATE,
 	.get_name = lunalux_source_name,
 	.create = lunalux_source_create,
 	.destroy = lunalux_source_destroy,

@@ -118,3 +118,28 @@ void ll_scenes_note(struct ll_scenes *scenes, enum ll_scenes_event event);
  * libobs host) nothing is ever noted, and every destroy is a removal —
  * the behaviour before N-08, and the safe way to be wrong. */
 enum ll_departure ll_departure_of(const struct ll_scenes *scenes);
+
+/*
+ * OBS-09: whether a stream description carries an audio essence this
+ * source could hear — a line `m=audio <port> …` with a port that is not 0
+ * (RFC 4566's "this stream is off"). The engine is the authority on whether
+ * that audio is *receivable*; this only decides whether to ask it, so a
+ * video-only stream is never an error, just a video-only source.
+ */
+bool ll_sdp_has_audio(const char *sdp);
+
+/*
+ * When the first audio may go to OBS.
+ *
+ * OBS places an async source's audio by the timestamp of its *first* block
+ * and snaps every later one within 70 ms of where it expected it (libobs
+ * `TS_SMOOTHING_THRESHOLD`), so the first block is where lip-sync is set,
+ * and a better figure a moment later does not move it. The source therefore
+ * waits for the pairing's *measured* skew — Sender Reports, or a shared
+ * `mediaclk`, both of which normally arrive within a second — and starts on
+ * the description's declared figure only if that does not come in
+ * LL_AUDIO_ALIGN_WAIT_NS. Audio pulled while waiting is dropped, not
+ * queued: the wait is at most two seconds at the start of a stream.
+ */
+#define LL_AUDIO_ALIGN_WAIT_NS (2000000000ULL)
+bool ll_audio_may_start(bool measured, uint64_t waited_ns);

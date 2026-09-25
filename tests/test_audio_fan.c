@@ -262,6 +262,49 @@ static void digital_silence_peaks_at_zero(void)
 	CHECK(lunalux_audio_peak(block, 0) == 0.0f, "an empty block peaks at zero");
 }
 
+/*
+ * OBS-09, the receive direction: OBS hears a pair, 1-2 unless an operator
+ * picks another, and a pair the essence does not have falls back to 1-2
+ * rather than reading past it.
+ */
+static void the_pair_heard_is_one_two_unless_another_is_asked_for(void)
+{
+	uint16_t heard = 0;
+	CHECK(lunalux_audio_pair_first(16, 1, &heard) == 0 && heard == 2, "16ch default is 1-2");
+	CHECK(lunalux_audio_pair_first(16, 3, &heard) == 2 && heard == 2, "3-4 is wire 3 and 4");
+	CHECK(lunalux_audio_pair_first(16, 15, &heard) == 14, "15-16 is the last pair");
+	CHECK(lunalux_audio_pair_first(16, 17, &heard) == 0, "a pair past 16 falls back");
+	CHECK(lunalux_audio_pair_first(16, 2, &heard) == 0, "an even start is not a pair");
+	CHECK(lunalux_audio_pair_first(2, 3, &heard) == 0 && heard == 2,
+	      "a stereo essence has only 1-2");
+	CHECK(lunalux_audio_pair_first(1, 1, &heard) == 0 && heard == 1, "mono is heard as mono");
+}
+
+static void taking_a_pair_takes_exactly_that_pair(void)
+{
+	const size_t frames = 3;
+	float in[3 * WIRE];
+	float out[3 * 2];
+	for (size_t frame = 0; frame < frames; frame++)
+		for (size_t ch = 0; ch < WIRE; ch++)
+			in[frame * WIRE + ch] = (float)(frame * 100 + ch + 1);
+
+	lunalux_take_audio_channels(in, out, frames, WIRE, 2, 2);
+	for (size_t frame = 0; frame < frames; frame++) {
+		CHECK(out[frame * 2 + 0] == (float)(frame * 100 + 3), "left is wire 3");
+		CHECK(out[frame * 2 + 1] == (float)(frame * 100 + 4), "right is wire 4");
+	}
+	/* A channel past the essence is silence, not a read past it. */
+	lunalux_take_audio_channels(in, out, frames, WIRE, 15, 2);
+	CHECK(out[0] == 16.0f && out[1] == 0.0f, "past the last wire channel is silence");
+	/* And it is the inverse of the send carve. */
+	float mix[3 * 2] = {0.1f, -0.1f, 0.2f, -0.2f, 0.3f, -0.3f};
+	float wire[3 * WIRE];
+	lunalux_fan_out_audio(mix, wire, frames, 2, WIRE);
+	lunalux_take_audio_channels(wire, out, frames, WIRE, 0, 2);
+	CHECK(memcmp(mix, out, sizeof(mix)) == 0, "fan out then take back is the mix");
+}
+
 int main(void)
 {
 	a_stereo_mix_lands_on_the_first_pair();
@@ -276,6 +319,8 @@ int main(void)
 	replicate_refuses_nulls_quietly();
 	the_peak_is_the_largest_magnitude();
 	digital_silence_peaks_at_zero();
+	the_pair_heard_is_one_two_unless_another_is_asked_for();
+	taking_a_pair_takes_exactly_that_pair();
 
 	if (failures) {
 		printf("%d check(s) failed\n", failures);

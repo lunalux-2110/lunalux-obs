@@ -110,3 +110,46 @@ void lunalux_replicate_audio(const float *in, float *out, size_t frames, uint16_
  * no ballistics, no weighting — just enough to tell sound from none.
  */
 float lunalux_audio_peak(const float *samples, size_t count);
+
+/*
+ * The other direction (OBS-09): which of a received essence's channels OBS
+ * hears, and the copy that takes them out.
+ *
+ * # The mapping, which is the inverse of the one above
+ *
+ * **Wire channel `first + n` becomes OBS channel n.** The source hears a
+ * *pair* — stereo — because that is what a programme on a 2110 plant is,
+ * and because OBS would treat anything wider as a speaker layout: sixteen
+ * wire channels handed over as 7.1 would be downmixed by OBS with channel 3
+ * as centre and 4 as LFE, which is a guess about somebody's audio this
+ * plugin will not make.
+ *
+ * | essence | OBS hears | default |
+ * |---|---|---|
+ * | 1 channel  | it, as mono | — |
+ * | 2 channels | 1–2, as stereo | — |
+ * | 16 (a converter's native shape) | one pair, as stereo | 1–2 |
+ *
+ * 1–2 by default for the same reason the send carve puts a mix there: it
+ * is SDI group 1 pair 1, where a programme is and where anybody looks
+ * first. The pair is the operator's to change in the source's panel, because
+ * the 2026-09-23 bench heard a converter's embed on 3 and up.
+ */
+
+/* Which pair an essence of `channels` gives OBS, from the pair an operator
+ * asked for (`requested_first`, 1-based: 1 for 1–2, 3 for 3–4, …). Returns
+ * the 0-based first wire channel, and writes how many channels OBS hears
+ * (1 or 2) to `*heard`. A pair the essence does not have falls back to
+ * 1–2 — the caller says so — rather than reading past the essence. */
+uint16_t lunalux_audio_pair_first(uint16_t channels, int requested_first, uint16_t *heard);
+
+/*
+ * Copy `out_channels` channels starting at wire channel `first` (0-based)
+ * out of `frames` of interleaved `in_channels`-wide float into `out`
+ * (`frames * out_channels`). A channel past the essence is silence rather
+ * than a read past the buffer.
+ *
+ * Same constraints as the carves above: no allocation, bounded.
+ */
+void lunalux_take_audio_channels(const float *in, float *out, size_t frames, uint16_t in_channels,
+				 uint16_t first, uint16_t out_channels);
