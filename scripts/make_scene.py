@@ -104,6 +104,12 @@ def main():
         help="also add a looping media source playing this file, so the scene has "
         "sound for the OBS output to send",
     )
+    parser.add_argument(
+        "--hear",
+        action="store_true",
+        help="put the LunaLux source on every audio track (OBS-09), so what it hears "
+        "reaches the mix a recording or an output reads — `mixers: 0` is on none",
+    )
     parser.add_argument("--interface", default="")
     parser.add_argument("--size", default="1280x720")
     parser.add_argument("--source-name", default="LunaLux Bars")
@@ -124,6 +130,7 @@ def main():
             args.source_name,
             SOURCE_ID,
             {"sdp": sdp, "interface": args.interface},
+            extra={"mixers": 255} if args.hear else None,
         )
     sources = [lunalux]
     items = [item(args.source_name, lunalux["uuid"], 1, width, height)]
