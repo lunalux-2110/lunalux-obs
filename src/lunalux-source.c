@@ -66,6 +66,7 @@
 #include "audio-fan.h"
 #include "repack.h"
 #include "interface-name.h"
+#include "codec-choice.h"
 #include "source-state.h"
 
 #include <obs-module.h>
@@ -169,6 +170,9 @@ struct lunalux_source {
 	 * complete sentence; never empty. */
 	char status[512];
 	char path_report[256];
+	/* OBS-10: what this source is receiving, as a sentence —
+	 * "ST 2110-20, uncompressed" or "ST 2110-22, decoded by PyroWave…". */
+	char essence[256];
 
 	uint64_t frames_out;
 	uint64_t frames_skipped;
@@ -310,10 +314,21 @@ static void register_with_node(struct lunalux_source *ctx, const char *name)
 	}
 	if (!ctx->on_node)
 		ctx->presence.known = false; /* log the state it is in from here */
-	lunalux_node_register_receiver(lunalux_node(), ctx->nmos_key,
-				       name ? name : "LunaLux 2110 Source",
-				       "A LunaLux 2110 source in OBS on this machine",
-				       (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL);
+	/* OBS-10: what it can be given — uncompressed always, and every
+	 * compressed type a decoder in the codec directory handles, because
+	 * that is exactly what `open_receiver` will manage to open. A
+	 * controller routes by it: listing a codec nothing here decodes would
+	 * be a route that shows nothing, and leaving one out would hide this
+	 * source from the PyroWave senders it can show. */
+	char *listing = lunalux_codec_list(ll_codec_dir());
+	char accepts[256];
+	ll_decodable_media_types(listing, accepts, sizeof(accepts));
+	lunalux_string_free(listing);
+	lunalux_node_register_receiver_accepting(lunalux_node(), ctx->nmos_key,
+						 name ? name : "LunaLux 2110 Source",
+						 "A LunaLux 2110 source in OBS on this machine",
+						 (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL,
+						 accepts);
 	ctx->on_node = true;
 }
 
@@ -364,6 +379,13 @@ static void log_session_summary(const struct lunalux_source *ctx)
 	     stats.frames_damaged,
 	     stats.frames_dropped_consumer, stats.frames_dropped_no_buffer, stats.packets_placed,
 	     stats.packets_lost, stats.loss_events);
+	if (stats.compressed)
+		blog(LOG_INFO,
+		     "[lunalux] '%s': decode %.2f ms a frame (worst %.2f), pack %.2f ms | "
+		     "refused by the codec %" PRIu64 ", coded units lost %" PRIu64,
+		     name_of(ctx), (double)stats.decode_mean_ns / 1e6,
+		     (double)stats.decode_worst_ns / 1e6, (double)stats.pack_mean_ns / 1e6,
+		     stats.frames_dropped_decode, stats.units_lost);
 }
 
 /* The audio's half of the session summary, and the handle closed. */
@@ -517,7 +539,10 @@ static void open_receiver(struct lunalux_source *ctx)
 
 	const char *iface = (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL;
 	LlReceiver *receiver = NULL;
-	int rc = lunalux_receiver_open_sdp(engine, sdp, iface, &receiver);
+	/* OBS-10: compressed or not — the engine reads which from the SDP and
+	 * decodes a -22 stream through the codec plugin that answers to it. */
+	int rc = lunalux_receiver_open_sdp_with_codecs(engine, sdp, iface, ll_codec_dir(),
+						       &receiver);
 	if (rc != LL_OK) {
 		set_status(ctx, "Could not open the stream.\n%s", lunalux_last_error());
 		blog(LOG_WARNING, "[lunalux] '%s': open failed (%d): %s", name_of(ctx), rc,
@@ -583,21 +608,28 @@ static void open_receiver(struct lunalux_source *ctx)
 		snprintf(ctx->path_report, sizeof(ctx->path_report), "%s", path);
 		lunalux_string_free(path);
 	}
+	/* OBS-10: the source says which it is receiving. Two streams that look
+	 * the same once decoded are not the same stream: one cost 3 Gbit/s and
+	 * no GPU, the other a tenth of that and a decode every frame. */
+	char *essence = lunalux_receiver_essence(receiver);
+	snprintf(ctx->essence, sizeof(ctx->essence), "%s",
+		 essence ? essence : "ST 2110-20, uncompressed");
+	lunalux_string_free(essence);
 
 	open_audio(ctx, engine, sdp, iface);
 
 	set_status(ctx,
-		   "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s%s",
+		   "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s.\n%s%s",
 		   info.width, info.height, info.fps_num, info.fps_den,
 		   colorimetry_name(info.colorimetry), iface ? iface : "the system's choice",
-		   ctx->path_report,
+		   ctx->essence, ctx->path_report,
 		   ctx->mode == LL_MODE_NMOS ? "\nRouted here by a controller." : "");
 	blog(LOG_INFO,
 	     "[lunalux] '%s': receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
-	     " %s on %s — receive path: %s",
+	     " %s on %s — %s — receive path: %s",
 	     name_of(ctx), info.width, info.height, info.fps_num, info.fps_den,
 	     colorimetry_name(info.colorimetry), iface ? iface : "the default interface",
-	     ctx->path_report);
+	     ctx->essence, ctx->path_report);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1286,13 +1318,25 @@ static obs_properties_t *lunalux_source_properties(void *data)
 		lunalux_receiver_stats(ctx->receiver, &stats);
 		char audio[768];
 		audio_summary(ctx, audio, sizeof(audio));
+		/* OBS-10: what decoding costs, against the frame it has. */
+		char decode[256] = "";
+		if (stats.compressed)
+			snprintf(decode, sizeof(decode),
+				 "\nDecode: %.2f ms a frame (worst %.2f), pack %.2f ms, of %.2f ms.\n"
+				 "Frames the codec refused %" PRIu64 ", coded units lost %" PRIu64 ".",
+				 (double)stats.decode_mean_ns / 1e6,
+				 (double)stats.decode_worst_ns / 1e6,
+				 (double)stats.pack_mean_ns / 1e6,
+				 ctx->info.fps_num ? 1000.0 * ctx->info.fps_den / ctx->info.fps_num
+						   : 0.0,
+				 stats.frames_dropped_decode, stats.units_lost);
 		snprintf(summary, sizeof(summary),
 			 "%s\n\n"
 			 "Frames shown %" PRIu64 ", skipped by newest-wins %" PRIu64 ".\n"
 			 "Complete %" PRIu64 ", damaged %" PRIu64 ", packets lost %" PRIu64
-			 " in %" PRIu64 " gaps.\n\n%s",
+			 " in %" PRIu64 " gaps.%s\n\n%s",
 			 ctx->status, ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
-			 stats.frames_damaged, stats.packets_lost, stats.loss_events, audio);
+			 stats.frames_damaged, stats.packets_lost, stats.loss_events, decode, audio);
 	} else {
 		snprintf(summary, sizeof(summary), "%s", ctx ? ctx->status : "");
 	}

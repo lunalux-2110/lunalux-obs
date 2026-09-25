@@ -110,6 +110,21 @@ def main():
         help="put the LunaLux source on every audio track (OBS-09), so what it hears "
         "reaches the mix a recording or an output reads — `mixers: 0` is on none",
     )
+    parser.add_argument(
+        "--nmos-source",
+        metavar="NAME",
+        help="also add a LunaLux source in NMOS mode with nothing routed to it (OBS-10): "
+        "it registers on this machine's node, which is how a run reads what a source "
+        "advertises it can decode; with no stream it draws nothing",
+    )
+    parser.add_argument(
+        "--monitor-source",
+        metavar="NAME",
+        help="also add a hidden LunaLux source in SDP mode with no SDP yet (OBS-10): a run "
+        "points it at this OBS's own output once that has started, to receive what the "
+        "output sends. Hidden and on no audio track, so it feeds nothing back into the "
+        "programme it is watching",
+    )
     parser.add_argument("--interface", default="")
     parser.add_argument("--size", default="1280x720")
     parser.add_argument("--source-name", default="LunaLux Bars")
@@ -160,6 +175,19 @@ def main():
         )
         sources.append(tone)
         items.append(item("Tone", tone["uuid"], 2, width, height))
+
+    if args.monitor_source:
+        monitor = source(args.monitor_source, SOURCE_ID,
+                         {"mode": "sdp", "sdp": "", "interface": args.interface})
+        sources.append(monitor)
+        hidden = item(args.monitor_source, monitor["uuid"], len(items) + 1, width, height)
+        hidden["visible"] = False
+        items.append(hidden)
+
+    if args.nmos_source:
+        listening = source(args.nmos_source, SOURCE_ID, {"mode": "nmos", "interface": args.interface})
+        sources.append(listening)
+        items.append(item(args.nmos_source, listening["uuid"], len(items) + 1, width, height))
 
     scene = source(
         args.scene_name,

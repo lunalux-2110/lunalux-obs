@@ -1,0 +1,20 @@
+v=0
+o=- 524605692 1 IN IP4 127.0.0.1
+s=OBS
+t=0 0
+m=video 45376 RTP/AVP 96
+c=IN IP4 127.0.0.1
+a=rtcp:45377
+a=rtpmap:96 raw/90000
+a=fmtp:96 sampling=YCbCr-4:2:2;width=1920;height=1080;exactframerate=60;depth=10;colorimetry=BT709;PM=2110GPM;SSN=ST2110-20:2017;TP=2110TPW;MAXUDP=1220
+a=ts-refclk:localmac=1C-57-DC-3F-E6-F6
+a=mediaclk:direct=0
+a=sendonly
+m=audio 45378 RTP/AVP 97
+c=IN IP4 127.0.0.1
+a=rtcp:45379
+a=rtpmap:97 L24/48000/2
+a=ptime:1
+a=ts-refclk:localmac=1C-57-DC-3F-E6-F6
+a=mediaclk:direct=0
+a=sendonly
