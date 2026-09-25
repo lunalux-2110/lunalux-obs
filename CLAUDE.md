@@ -47,10 +47,21 @@ boundary is a repo boundary (ADR 0003).
   `owner_output_hold_off` unless the output is the thing under test — an
   owner who left the output on would otherwise have every acceptance OBS
   send 1080p60 onto the media network. It restores obs-websocket's config,
-  `global.ini`, `user.ini` and `output.json` byte for byte, and removes one
-  only if the run created it: `output.json` holds the output's `nmos_key`,
-  and deleting it gives the machine a new NMOS identity. Do not hand-roll
-  another copy.
+  `global.ini`, `user.ini`, `output.json` and `output.json.bak` byte for
+  byte, and removes one only if the run created it: `output.json` holds the
+  output's `nmos_key`, and deleting it gives the machine a new NMOS
+  identity. The `.bak` is there because the plugin saves the way libobs
+  does (the old file becomes the `.bak`) and *loads* the `.bak` when
+  `output.json` is missing or unreadable (TOOL-04). Do not hand-roll
+  another copy, and do not delete the `.bak` in a script's own cleanup:
+  that runs after the restore. Every one of these scripts traps
+  `EXIT INT TERM HUP QUIT`; without `HUP`, a dropped SSH session skips the
+  restore. **The trap handler must end in `exit`.** One that returns lets
+  the script carry on after a signal: a TERMed `obs07-acceptance.sh`
+  restored, then launched OBS twice more over the owner's configuration
+  with nothing left to restore it (TOOL-04).
+  `scripts/lib/test-owner-obs-config.sh` tests the helper, and checks both
+  rules over every script.
 - `scripts/obs06-acceptance.sh` checks what is *in* the audio essence (a
   capture, per wire channel), and that the output survives a canvas change.
   `scripts/obs06-embed-check.sh` is the owner's run-and-hold at a converter.
@@ -58,8 +69,11 @@ boundary is a repo boundary (ADR 0003).
   45 s runs (a +77 and a -77 ppm test offset, and the real clocks), each
   checked for a break in the tone on the wire. `scripts/obs07-soak.sh` is
   the owner's any-length run; it writes `docs/evidence/obs-07-soak-*/summary.md`
-  for a session to read afterwards. Precise drift figures need minutes —
-  a 45 s run can only show the loop sees the offset.
+  for a session to read afterwards. Precise drift figures need minutes.
+  The loop's period is 90 s and its integral is held off for 20 s, so a
+  45 s run checks only the *sign* of the loop's correction. The figure,
+  the loop's estimate against the measured drift, is in the soak's
+  summary (TOOL-04). Do not put a ppm threshold back into the 45 s runs.
 - `scripts/obs09-acceptance.sh` is the source's *audio* (OBS-09): a tone
   on OBS's mixer and unbroken in OBS's own recording, and a sync-test's
   beeps on their flashes. It records QuickTime with 24-bit PCM (set in the

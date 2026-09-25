@@ -20,12 +20,21 @@
 # - Scripts that *did* back it up deleted it on the way out whenever there
 #   was no backup — including when they had exited before taking one. That
 #   deleted the output's `nmos_key`, its NMOS identity (OBS-07).
+# - The plugin saves `output.json` the way libobs saves safely: a temporary
+#   file, then the old one moved to `output.json.bak` (OBS-10 found it).
+#   So after a run the `.bak` held the *run's* settings, and the plugin
+#   reads the `.bak` whenever `output.json` is missing or unreadable
+#   (`obs_data_create_from_json_file_safe`). An owner with no `output.json`
+#   would have loaded the last acceptance run's output, `send: true`
+#   included. The `.bak` is the owner's too — OBS-07 recovered the
+#   output's `nmos_key` from it — so it is kept like the other files, not
+#   deleted.
 #
 # So the rule, once, here:
 #
-# 1. Each file is put back **byte for byte** if it existed, and removed
-#    only if it did not exist before *and* the run created it. Nothing is
-#    touched if `owner_config_save` never ran.
+# 1. Each file, the `.bak` included, is put back **byte for byte** if it
+#    existed, and removed only if it did not exist before *and* the run
+#    created it. Nothing is touched if `owner_config_save` never ran.
 # 2. The backups live in a folder of this run's own, never in a work folder
 #    a later run empties, so a run killed with -9 leaves them where the
 #    next person can find them (the path is printed).
@@ -44,10 +53,11 @@ OWNER_FILES=(
     "$OBS_DIR/global.ini"
     "$OBS_DIR/user.ini"
     "$OWNER_OUTPUT_CONFIG"
+    "$OWNER_OUTPUT_CONFIG.bak"
 )
 OWNER_BACKUP=""
 
-# Back up the owner's four files. Call before changing any of them.
+# Back up the owner's five files. Call before changing any of them.
 owner_config_save() {
     OWNER_BACKUP="$REPO/build/owner-obs-config/$(date +%Y%m%d-%H%M%S)-$$"
     mkdir -p "$OWNER_BACKUP" || { OWNER_BACKUP=""; return 1; }
@@ -82,7 +92,7 @@ if settings.get("send"):
 PY
 }
 
-# Put the four files back exactly. Safe to call more than once and when
+# Put the five files back exactly. Safe to call more than once and when
 # nothing was saved.
 owner_config_restore() {
     [ -n "$OWNER_BACKUP" ] && [ -d "$OWNER_BACKUP" ] || return 0
@@ -100,5 +110,5 @@ owner_config_restore() {
     done
     rm -rf "$OWNER_BACKUP"
     OWNER_BACKUP=""
-    echo "restored the owner's OBS configuration (websocket, global.ini, user.ini, output.json)"
+    echo "restored the owner's OBS configuration (websocket, global.ini, user.ini, output.json and its .bak)"
 }

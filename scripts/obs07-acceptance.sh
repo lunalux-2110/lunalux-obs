@@ -20,15 +20,32 @@
 # level is primed, and a capture of wire channels 1-2 is tested sample by
 # sample for a break in the tone (wire_probe.py --check-continuity).
 #
-# What 45 s cannot show is a precise figure. The sender pulls a video frame
-# of audio at a time, so the level is seen through a staircase, and ~20 s
-# of measurement (all a 45 s run has after priming and settling) is good
-# to tens of ppm at best. So the runs check that the loop has found the
-# offset — its own estimate (`loop_ppm`, the integral) reads A clearly fast,
-# B clearly slow, A - B near 154 ppm where the real clocks cancel — from the
-# whole-run line the stop writes. "The correction matches the measured
-# drift" needs minutes to hours: that is the unit test (simulated, < 1 ppm)
-# and the owner's run, scripts/obs07-soak.sh.
+# What 45 s cannot show is a figure. The sender pulls a video frame of
+# audio at a time, so the level is seen through a staircase. The loop's
+# integral is held off for its first 20 s, and its natural period is 90 s.
+# So at 45 s its estimate (`loop_ppm`) has integrated for about 20 s, a
+# fraction of one period, and is still climbing. And over 20 s, OBS's
+# lateness looks like a clock: run C, with no offset and the real clocks
+# 1-3 ppm apart, has measured anywhere from +53 to -594 ppm of "drift",
+# and its loop has read from +19 to -134 ppm (five runs, 2026-09-23/25).
+#
+# So these runs check only what 45 s can show: that the loop's correction
+# leans the right way, fast in A and slow in B. They do not check how far.
+# Even the sign is not guaranteed. C's -134 is bigger than the offset, so
+# a bad 20 s could flip A. It has held in every recorded run so far
+# (A +40 to +52, B -26 to -148, six pairs). If it fails with every
+# mechanism check passing, look at C's figure before suspecting the loop.
+# A figure check was here until TOOL-04. It read B at -27.4 against a -40
+# threshold on a run where every mechanism check passed: it failed by
+# construction, not because anything was wrong.
+#
+# The figure lives in the owner's long run instead, scripts/obs07-soak.sh.
+# Its summary gives the loop's estimate beside the measured drift and
+# checks the two agree (use --test-ppm 77 to push the offset through a
+# real OBS). The runs here were not lengthened: that would be an
+# agent-attended run of minutes, which the bench rule keeps to a human.
+# "The correction matches the measured drift" is the unit test's result
+# (simulated, < 1 ppm) and the soak's.
 #
 # Every stream goes to 127.0.0.1. If this machine's PTP service is already
 # running and locked, it is used as it is; otherwise one is started that
@@ -99,6 +116,7 @@ stop_obs() {
 }
 
 cleanup() {
+    status=$?
     trap - EXIT INT TERM HUP QUIT
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
@@ -114,6 +132,7 @@ cleanup() {
     rm -f "$WORK/tone.wav"
     echo
     echo "restored OBS's configuration (websocket, global.ini, user.ini, output settings)"
+    exit $status
 }
 trap cleanup EXIT INT TERM HUP QUIT
 
@@ -349,21 +368,20 @@ case "$ONLY" in *B*) run B -77 ;; esac
 case "$ONLY" in *C*) run C "" ;; esac
 [ "$ONLY" != ABC ] && { echo; echo "(OBS07_ONLY=$ONLY: a partial run, not the acceptance)"; exit "$FAILED"; }
 
-note "the loop sees the offset"
+note "the loop's correction leans the right way (the sign only; see the header)"
 python3 - "${DRIFT_A:-nan}" "${DRIFT_B:-nan}" "${DRIFT_C:-nan}" <<'PY'
-import math, sys
+import sys
 a, b, c = (float(x) for x in sys.argv[1:4])
 checks = [
-    ("the loop finds OBS fast in A (+77 offset)", a > 40.0, f"{a:+.1f} ppm"),
-    ("the loop finds OBS slow in B (-77 offset)", b < -40.0, f"{b:+.1f} ppm"),
-    ("A - B is the 154 ppm between the offsets, the real clocks cancelling",
-     abs((a - b) - 154.0) < 60.0, f"{a - b:.1f} ppm"),
+    ("the loop corrects OBS as fast in A (+77 offset)", a > 0.0, f"{a:+.1f} ppm"),
+    ("the loop corrects OBS as slow in B (-77 offset)", b < 0.0, f"{b:+.1f} ppm"),
 ]
 bad = False
 for what, ok, figure in checks:
     print(f"    {'PASS' if ok else 'FAIL'}  {what}: {figure}")
     bad = bad or not ok
-print(f"    (C, the real clocks: {c:+.1f} ppm over ~20 s, informational)")
+print(f"    (informational, ~20 s of integration: A - B {a - b:.1f} of 154 ppm; "
+      f"C, the real clocks, {c:+.1f} ppm. The figure is the soak's.)")
 sys.exit(1 if bad else 0)
 PY
 [ $? = 0 ] || FAILED=1

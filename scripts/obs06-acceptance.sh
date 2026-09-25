@@ -87,6 +87,7 @@ stop_obs() {
 }
 
 cleanup() {
+    status=$?
     trap - EXIT INT TERM HUP QUIT
     stop_obs
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
@@ -99,6 +100,7 @@ cleanup() {
     [ -f "$WORK/ptp-clock.v1.bak" ] && mv "$WORK/ptp-clock.v1.bak" "$REGION"
     echo
     echo "restored OBS's configuration (websocket, global.ini, user.ini, output settings)"
+    exit $status
 }
 trap cleanup EXIT INT TERM HUP QUIT
 
