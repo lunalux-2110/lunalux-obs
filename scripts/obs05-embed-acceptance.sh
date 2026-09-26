@@ -67,7 +67,8 @@ BENCH_PID=""
 OBS_PID=""
 
 cleanup() {
-    trap - EXIT INT TERM
+    status=$?
+    trap - EXIT INT TERM HUP QUIT
     [ -n "$OBS_PID" ] && kill "$OBS_PID" 2>/dev/null
     [ -n "$BENCH_PID" ] && kill "$BENCH_PID" 2>/dev/null
     wait 2>/dev/null
@@ -79,8 +80,9 @@ cleanup() {
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     rm -f "$HOME/Library/Caches/LunaLux/ptp-clock.v1"
+    exit $status
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT INT TERM HUP QUIT
 
 note "0. what this run needs"
 if [ ! -d "$OBS_DIR/plugins/lunalux-obs.plugin" ]; then

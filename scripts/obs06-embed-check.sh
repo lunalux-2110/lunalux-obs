@@ -86,6 +86,7 @@ stop_obs() {
 }
 
 restore() {
+    status=$?
     trap - EXIT INT TERM HUP QUIT
     echo
     echo "==> putting everything back"
@@ -98,6 +99,7 @@ restore() {
     [ -f "$WORK/obs.log" ] && grep "\[lunalux\]" "$WORK/obs.log" > "$OUT/obs-lunalux.log"
     echo "    OBS configuration restored"
     echo "    your answers: $ANSWERS"
+    exit $status
 }
 trap restore EXIT INT TERM HUP QUIT
 

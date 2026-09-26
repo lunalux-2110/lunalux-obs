@@ -95,7 +95,8 @@ fi
 
 # ------------------------------------------------- 2. reset, then patch
 restore() {
-    trap - EXIT INT TERM
+    status=$?
+    trap - EXIT INT TERM HUP QUIT
     echo
     echo "==> unpatching SDI 1 and SDI 1/Audio"
     for id in "$VID" "$AUD"; do
@@ -104,8 +105,9 @@ restore() {
             "$CONN/$id/staged" > /dev/null || true
     done
     echo "    done. The table for your answer is in $OUT/."
+    exit $status
 }
-trap restore EXIT INT TERM
+trap restore EXIT INT TERM HUP QUIT
 
 echo
 echo "==> resetting SDI 1's receivers"

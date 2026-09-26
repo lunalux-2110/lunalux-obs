@@ -1,0 +1,5 @@
+/Users/engineer/Desktop/Project 2110/lunalux-obs-tool04/build/obs07-acceptance-20260925-194559/C-audio.pcap: is the tone unbroken?
+  41058 packets, 16 channels, timestamp step 12; 246348 of 481092 sample frames captured (51%), 10.0 s
+  wire 1 (500 Hz): 172342 consecutive triples checked, 0 breaks, worst residual 8.5e-05 of the tone
+  wire 2 (1000 Hz): 172342 consecutive triples checked, 0 breaks, worst residual 8.5e-05 of the tone
+  the tone is unbroken wherever the capture can see

@@ -23,7 +23,8 @@
 #
 # Bench runs throughout, on this run's own settings file (so its node's
 # routing memory is this run's too, beside that file). OBS configuration is
-# backed up and restored exactly as scripts/obs08-acceptance.sh does.
+# backed up and restored by scripts/lib/owner-obs-config.sh, with the
+# owner's output held off for the run.
 set -u
 
 cd "$(dirname "$0")/.."
@@ -31,10 +32,9 @@ REPO="$PWD"
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
+
+. "$REPO/scripts/lib/owner-obs-config.sh"
 WS_CONFIG="$OBS_DIR/plugin_config/obs-websocket/config.json"
-GLOBAL="$OBS_DIR/global.ini"
-USER_INI="$OBS_DIR/user.ini"
-OUTPUT_CONFIG="$OBS_DIR/plugin_config/lunalux-obs/output.json"
 NAME="LunaLuxN08Acceptance"
 OTHER="LunaLuxN08AcceptanceOther"
 SCENE_FILE="$OBS_DIR/basic/scenes/$NAME.json"
@@ -99,22 +99,7 @@ cleanup() {
     stop_obs
     stop_bench
     [ -n "$PATTERN_PID" ] && kill "$PATTERN_PID" 2>/dev/null
-    if [ -f "$WORK/websocket-config.bak" ]; then
-        cp "$WORK/websocket-config.bak" "$WS_CONFIG"
-        echo "restored obs-websocket config"
-    fi
-    if [ -f "$WORK/global.ini.bak" ]; then
-        cp "$WORK/global.ini.bak" "$GLOBAL"
-        echo "restored global.ini"
-    fi
-    if [ -f "$WORK/user.ini.bak" ]; then
-        cp "$WORK/user.ini.bak" "$USER_INI"
-        echo "restored user.ini"
-    fi
-    if [ -f "$WORK/output.json.bak" ]; then
-        cp "$WORK/output.json.bak" "$OUTPUT_CONFIG"
-        echo "restored the output's settings"
-    fi
+    owner_config_restore
     rm -f "$SCENE_FILE" "$SCENE_FILE.bak" "$OTHER_FILE" "$OTHER_FILE.bak"
     rm -rf "$PROFILE_DIR"
     echo "removed the acceptance scene collections and profile"
@@ -340,19 +325,8 @@ done
 [ -s "$WORK/stream.sdp" ] || { echo "error: lunalux-pattern produced no SDP" >&2; exit 1; }
 
 note "OBS configuration (backed up, restored on exit)"
-cp "$WS_CONFIG" "$WORK/websocket-config.bak"
-cp "$GLOBAL" "$WORK/global.ini.bak"
-[ -f "$USER_INI" ] && cp "$USER_INI" "$WORK/user.ini.bak"
-if [ -f "$OUTPUT_CONFIG" ]; then
-    cp "$OUTPUT_CONFIG" "$WORK/output.json.bak"
-    python3 - "$OUTPUT_CONFIG" <<'PY'
-import json, sys
-path = sys.argv[1]
-config = json.load(open(path))
-config["send"] = False
-json.dump(config, open(path, "w"))
-PY
-fi
+owner_config_save || exit 1
+owner_output_hold_off
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
 path = sys.argv[1]

@@ -74,7 +74,7 @@ cleanup() {
     fi
     [ -n "$PATTERN_PID" ] && kill "$PATTERN_PID" 2>/dev/null
     owner_config_restore
-    rm -f "$PROGRAM_SDP" "$PLUGIN_CONFIG_DIR/output.json.bak" "$SCENE_FILE" "$SCENE_FILE.bak"
+    rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
     exit $status
 }

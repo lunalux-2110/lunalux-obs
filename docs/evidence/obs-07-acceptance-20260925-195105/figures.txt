@@ -1,0 +1,3 @@
+A drift=+78.848 correction=+78.956 loop=+46.64 ptp=2.51..2.15 gaps=0 lost=0 dropped=0
+B drift=-101.081 correction=-96.615 loop=-57.98 ptp=2.21..0.95 gaps=0 lost=0 dropped=0
+C drift=+53.108 correction=+23.895 loop=+18.55 ptp=3.40..1.24 gaps=0 lost=0 dropped=0

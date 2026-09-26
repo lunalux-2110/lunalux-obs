@@ -16,6 +16,9 @@
 #
 #   - the log's audio-clock lines (one every 10 minutes, and one for the
 #     whole run at the end): measured drift, correction, gaps, lost;
+#   - the loop's own estimate of the offset at the stop, checked against
+#     the measured drift. The 45 s acceptance runs only check its sign
+#     (TOOL-04); `--test-ppm 77` is the way to see it find a real offset;
 #   - the engine's own summary: `dropped` must be 0;
 #   - a 20 s capture of the audio every 15 minutes, each tested sample by
 #     sample for a break in the tone;
@@ -46,7 +49,7 @@ while [ $# -gt 0 ]; do
         --seconds) SECONDS_LIMIT="$2"; FIRST_CAPTURE=10; shift 2 ;;
         --test-ppm) TEST_PPM="$2"; shift 2 ;;
         --every) EVERY_MINUTES="$2"; shift 2 ;;
-        -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -154,6 +157,7 @@ take_capture() {
 }
 
 finish() {
+    status=$?
     trap - EXIT INT TERM HUP QUIT
     echo
     say "stopping"
@@ -180,6 +184,7 @@ finish() {
     summarize
     echo
     echo "evidence: $OUT  (summary.md first)"
+    exit $status
 }
 trap finish EXIT INT TERM HUP QUIT
 
@@ -216,6 +221,24 @@ if run:
     # minute or so to settle it. 120 frames over the run, plus 0.2 ppm.
     tol = 120 / (secs * 48000) * 1e6 + 0.2
     verdict.append((f"correction matches drift (within {tol:.2f} ppm)", abs(corr - drift) < tol))
+    # The loop's own estimate of the offset (its integral), as the stop
+    # found it — the figure obs07-acceptance.sh's 45 s runs are too short
+    # to check (TOOL-04). It is a value at one instant, not an average: in
+    # the simulation's 10-minute runs it ends within 4.7 ppm of the run's
+    # drift (worst: -82.2 against -77.5), so twice that is the bar. Under
+    # five minutes the integral has not had enough periods to be judged.
+    loop = field(r, "loop_ppm")
+    if loop is not None:
+        md += [f"**The loop's estimate at the stop:** **{loop:+.2f} ppm**, against the "
+               f"measured drift {drift:+.3f} (difference {loop - drift:+.2f})."
+               + (f" With the {test_ppm:+.1f} ppm test offset, the drift is the offset "
+                  f"plus the real clocks' difference." if test_ppm else ""), ""]
+        if secs >= 300:
+            verdict.append(("the loop's estimate matches the measured drift (within 10 ppm)",
+                            abs(loop - drift) < 10.0))
+        else:
+            md += [f"(Not judged: {secs:.0f} s measured is too short for the loop's "
+                   f"estimate. It needs five minutes or more.)", ""]
     verdict.append(("no gaps, nothing lost", gaps == 0 and lost == 0))
 else:
     md += ["**No whole-run audio-clock line in the log** — the output may not have "

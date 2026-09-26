@@ -1,0 +1,14 @@
+info: [lunalux] loaded version 0.3.0 (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+warning: [lunalux] TEST: OBS's sound is being made -77.0 ppm fast before the audio clock correction (LUNALUX_OBS_AUDIO_TEST_PPM). Unset it for real use.
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 127.0.0.1:5214 on lo0, uncompressed (ST 2110-20)
+info: [lunalux] sending L24 48000 Hz, 16 channels to 127.0.0.1:5216
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] transmission ended: frames from OBS 2501, submitted 2501, sent 2500 | dropped no-buffer 0, queue-full 0, slots skipped 1 | packets 6330657, late 146 (worst 1900920 ns), blocked 0
+info: [lunalux] audio ended: sample frames from OBS 2000028, dropped 0, silence 2364, clipped samples 0 | buffer peak 2748 frames (57.2 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock over the run: OBS's sound runs -103.09 ppm against the media clock (measured over 19 s); the resampler corrects -103.89 ppm; low-water 19.5 ms, lowest 16.2 ms; OBS's longest wait between blocks 27.2 ms; gaps 0 (0 frames), lost 0; events set aside 0 (0 frames) (TEST OFFSET IN FORCE) [drift_ppm=-103.090 correction_ppm=-103.887 seconds=19 level_ms=19.5 lowest_ms=16.2 obs_wait_ms=27.2 gaps=0 gap_frames=0 lost=0 events=0 loop_ppm=-52.43 test_ppm=-77.0]
+info: [lunalux] audio clock: that is under a minute of measurement, so it is good to tens of ppm at best; the figures firm up over minutes.
+info: [lunalux] unloaded
