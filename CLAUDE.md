@@ -95,6 +95,12 @@ boundary is a repo boundary (ADR 0003).
   (`--codec-dir`, default `../lunalux-codec-pyrowave/build`) and LAT-01's
   pattern and wall (`LUNALUX_LAT_ENGINE`). Everything shares one GPU on one
   Mac, so read its latency with the sender's skipped-slot count beside it.
+- `scripts/obs11-acceptance.sh` is the planar path (OBS-11): the raw
+  output's frames reassembled off lo0 and hashed (`obs11_frame_hash.py`;
+  `--main-plugin` compares against a build of main), PyroWave before
+  (`LUNALUX_OBS_CODEC_PGROUPS=1`) and after on one build, after again on an
+  I444 canvas, quality, and LAT-01's latency for all three. It installs its
+  own plugin build and puts back whatever was installed.
 - **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
   or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
   output's picker lists what that directory can encode; a source advertises
@@ -133,7 +139,7 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Six things about the output that are not obvious
+## Seven things about the output that are not obvious
 - **OBS gives an output no user interface of its own.** The settings panel
   is a hidden *source* type whose properties are the output's, opened from
   the Tools menu with `obs_frontend_open_source_properties`. It is the only
@@ -160,6 +166,16 @@ boundary is a repo boundary (ADR 0003).
   stops the output, says why in the panel, and unticks Send.
   `LUNALUX_OBS_ENCODE_BUDGET_MS` shrinks the budget to prove the refusal on
   a machine fast enough never to need it.
+- **A compressed output never hands its codec pgroups** (OBS-11). It asks
+  libobs for 4:4:4 — I444 from an 8-bit canvas, P416 from a deeper one —
+  and writes it through `lunalux_sender_fill_planar` straight into the
+  codec's IOSurfaces (`fill_planar`, `repack.c`'s `ll_planar444_from_*`).
+  libobs converts an output's frames **on the CPU** (swscale, on its video
+  thread) whenever the output asks for anything but the canvas's Color
+  Format, so a canvas already in I444 costs OBS nothing for this output.
+  The uncompressed output is untouched: I210 in, pgroups out, and
+  `obs11-acceptance.sh` hashes its frames against main's to keep it so.
+  `LUNALUX_OBS_CODEC_PGROUPS=1` brings back OBS-10's path for comparison.
 - **The output rebinds to OBS's video and audio on every start**
   (`obs_output_set_media` in `output_start`). Changing the canvas in Settings
   -> Video frees the old `video_t` and makes a new one. An output bound once,

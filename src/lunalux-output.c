@@ -64,6 +64,17 @@
  *    drop frames quietly (`watch_encoder`). The sound leaves exactly as it
  *    did; the engine sends it as its own session on the picture's clock.
  *
+ *    OBS-11 changed the pixel path under it, for the codec only. Packed
+ *    4:2:2 was the expensive way in: the engine unpacked every frame
+ *    (2 ms at 1080p) and, the frames then being 4:2:2 against a codec
+ *    configured 4:4:4, handed them over as host memory for the codec to
+ *    convert again. So a compressed output asks libobs for **4:4:4**
+ *    instead — I444 from an 8-bit canvas, P416 from a deeper one — and
+ *    writes it straight into the codec's own planes, on a Mac its
+ *    IOSurfaces, through `lunalux_sender_fill_planar` (`fill_planar`).
+ *    Nothing unpacks and nothing converts after that one pass. The
+ *    uncompressed output is untouched: I210 in, pgroups out.
+ *
  * O-04 added a sixth, and it is the one to read before changing anything
  * here:
  *
@@ -163,6 +174,10 @@
  * period, for proving the refusal on a machine fast enough never to need
  * it. Said in the log, loudly, like the audio test offset. */
 #define ENCODE_BUDGET_ENV "LUNALUX_OBS_ENCODE_BUDGET_MS"
+/* LUNALUX_OBS_CODEC_PGROUPS=1: hand a codec packed 4:2:2 pgroups, as
+ * OBS-10 did, instead of OBS-11's planar 4:4:4 — the "before" of a
+ * before/after measurement on one build. Said in the log, loudly. */
+#define CODEC_PGROUPS_ENV "LUNALUX_OBS_CODEC_PGROUPS"
 /* How often the encoder's cost is judged: once a second, the interval the
  * engine's counters are designed around (C-08). */
 #define ENCODE_CHECK_MS 1000
@@ -297,6 +312,22 @@ struct lunalux_output {
 	uint64_t frames_in;
 	uint64_t frames_no_buffer;
 	uint64_t frames_unpackable;
+
+	/* OBS-11: what libobs is asked for when the codec takes planar 4:4:4
+	 * frames (I444 or P416), or VIDEO_FORMAT_NONE when the frames are
+	 * pgroups — which the uncompressed output always sends. */
+	enum video_format planar_from;
+	/* The time `raw_video` spends putting OBS's pixels where the engine
+	 * reads them — the pgroup pack, or the planar fill — summed, and the
+	 * sums at the last once-a-second check. Written under `frame_lock`.
+	 * It is this output's own share of a frame's cost, and sits on
+	 * libobs's video thread rather than the sender's, so it is shown
+	 * beside the encode and never folded into the refusal's figure. */
+	uint64_t pixel_ns;
+	uint64_t pixel_frames;
+	uint64_t pixel_ns_checked;
+	uint64_t pixel_frames_checked;
+	double last_pixel_ms;
 	uint64_t audio_blocks_in;
 	uint64_t audio_blocks_refused;
 
@@ -762,6 +793,42 @@ static bool audio_destination_of(obs_data_t *settings, char *out, size_t len)
 	return true;
 }
 
+/* LUNALUX_OBS_CODEC_PGROUPS: see its define. */
+static bool codec_pgroups_forced(void)
+{
+	const char *forced = getenv(CODEC_PGROUPS_ENV);
+	return forced && *forced && strcmp(forced, "0") != 0;
+}
+
+/*
+ * OBS-11: the 4:4:4 format to ask libobs for, given the canvas's own.
+ *
+ * libobs converts an output's frames on the CPU (swscale, on its video
+ * thread) whenever the output asks for something other than the canvas's
+ * Color Format — so a canvas already in I444 or P416 is asked for exactly
+ * that, and costs no conversion at all. Otherwise: I444 from an 8-bit
+ * canvas (OBS's default NV12 among them), because 16-bit samples of an
+ * 8-bit picture would be twice the bytes through that conversion for no
+ * more picture; P416 from anything deeper, so none of its bits is lost.
+ */
+static enum video_format planar_format_for(enum video_format canvas)
+{
+	switch (canvas) {
+	case VIDEO_FORMAT_P416:
+	case VIDEO_FORMAT_P010:
+	case VIDEO_FORMAT_I010:
+	case VIDEO_FORMAT_P216:
+	case VIDEO_FORMAT_I210:
+	case VIDEO_FORMAT_I412:
+	case VIDEO_FORMAT_YA2L:
+	case VIDEO_FORMAT_V210:
+	case VIDEO_FORMAT_R10L:
+		return VIDEO_FORMAT_P416;
+	default:
+		return VIDEO_FORMAT_I444;
+	}
+}
+
 static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSenderConfig *config,
 			char *iface_scratch, size_t iface_scratch_len, char *audio,
 			size_t audio_len, char *why, size_t why_len)
@@ -800,6 +867,10 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 	 * engine for an uncompressed sender. */
 	config->codec = codec_of(settings);
 	config->codec_dir = ll_codec_dir();
+	/* OBS-11: a codec takes planar 4:4:4, written straight into its own
+	 * frames. Only a codec: ST 2110-20 is pgroups. */
+	config->frames = (config->codec && !codec_pgroups_forced()) ? LL_FRAMES_PLANAR_444
+								    : LL_FRAMES_PGROUPS;
 	{
 		double bpp = obs_data_get_double(settings, S_BPP);
 		if (bpp <= 0.0)
@@ -1085,6 +1156,20 @@ static void log_session_summary(struct lunalux_output *ctx)
 		     ctx->codec, (double)stats.encode_mean_ns / 1e6,
 		     (double)stats.encode_worst_ns / 1e6, (double)stats.unpack_mean_ns / 1e6,
 		     stats.frames_dropped_encode, megabits_per_second(ctx, &stats));
+	/* OBS-11: this output's own pass over the pixels, on OBS's video
+	 * thread — the pgroup pack or the planar fill — and what the codec
+	 * was handed. A script reads the bracketed tail. */
+	blog(LOG_INFO,
+	     "[lunalux] frames from OBS: %s, %.3f ms a frame to write "
+	     "[pixels=%s from=%s pixel_ms=%.3f surface=%d]",
+	     ctx->planar_from != VIDEO_FORMAT_NONE ? "planar 4:4:4 into the codec's frames"
+						   : "4:2:2 pixel groups",
+	     ctx->pixel_frames ? (double)ctx->pixel_ns / (double)ctx->pixel_frames / 1e6 : 0.0,
+	     ctx->planar_from != VIDEO_FORMAT_NONE ? "planar444" : "pgroups",
+	     get_video_format_name(ctx->planar_from != VIDEO_FORMAT_NONE ? ctx->planar_from
+									 : VIDEO_FORMAT_I210),
+	     ctx->pixel_frames ? (double)ctx->pixel_ns / (double)ctx->pixel_frames / 1e6 : 0.0,
+	     ctx->info.surface_path);
 	if (stats.audio_frames_pushed || stats.audio_frames_dropped) {
 		/* A word rather than "-inf dBFS" for the one case this number
 		 * exists to catch. */
@@ -1376,8 +1461,21 @@ static bool output_start(void *data)
 	 * `video_t` the output is bound to. Stated, it cannot be a size from
 	 * some earlier canvas. This output never scales either way.
 	 */
+	/*
+	 * OBS-11: a codec that takes planar frames is asked for 4:4:4 in
+	 * their place (`planar_format_for`). Same size, range and colorspace;
+	 * only the chroma structure and the spelling differ.
+	 */
+	ctx->planar_from = ctx->info.planar ? planar_format_for(ovi.output_format)
+					    : VIDEO_FORMAT_NONE;
+	if (ctx->info.compressed && codec_pgroups_forced())
+		blog(LOG_WARNING,
+		     "[lunalux] TEST: the codec is handed packed 4:2:2 pgroups, as before OBS-11 "
+		     "(%s). Unset it for real use.",
+		     CODEC_PGROUPS_ENV);
 	struct video_scale_info conversion = {
-		.format = VIDEO_FORMAT_I210,
+		.format = ctx->planar_from != VIDEO_FORMAT_NONE ? ctx->planar_from
+								: VIDEO_FORMAT_I210,
 		.width = ovi.output_width,
 		.height = ovi.output_height,
 		.range = VIDEO_RANGE_PARTIAL,
@@ -1404,6 +1502,11 @@ static bool output_start(void *data)
 	ctx->frames_in = 0;
 	ctx->frames_no_buffer = 0;
 	ctx->frames_unpackable = 0;
+	ctx->pixel_ns = 0;
+	ctx->pixel_frames = 0;
+	ctx->pixel_ns_checked = 0;
+	ctx->pixel_frames_checked = 0;
+	ctx->last_pixel_ms = 0.0;
 	ctx->audio_blocks_in = 0;
 	ctx->audio_blocks_refused = 0;
 
@@ -1491,8 +1594,18 @@ static bool output_start(void *data)
 	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface",
 	     ctx->codec[0] ? "compressed (ST 2110-22)" : "uncompressed (ST 2110-20)");
 	if (ctx->codec[0])
-		blog(LOG_INFO, "[lunalux] codec: %s at %.1f bpp; the encoder has %.2f ms a frame",
-		     ctx->codec, ctx->bpp, (double)ctx->encode_budget_ns / 1e6);
+		blog(LOG_INFO,
+		     "[lunalux] codec: %s at %.1f bpp; the encoder has %.2f ms a frame; it is "
+		     "handed %s%s",
+		     ctx->codec, ctx->bpp, (double)ctx->encode_budget_ns / 1e6,
+		     ctx->planar_from != VIDEO_FORMAT_NONE ? "planar 4:4:4 from OBS's "
+							   : "4:2:2 pixel groups",
+		     ctx->planar_from == VIDEO_FORMAT_NONE ? ""
+		     : ctx->info.surface_path
+			     ? (ctx->planar_from == VIDEO_FORMAT_P416 ? "P416, in IOSurfaces"
+								      : "I444, in IOSurfaces")
+			     : (ctx->planar_from == VIDEO_FORMAT_P416 ? "P416, in host memory"
+								      : "I444, in host memory"));
 	if (ctx->audio_channels)
 		blog(LOG_INFO,
 		     "[lunalux] sending L24 %" PRIu32 " Hz, %u channels to %s",
@@ -1599,6 +1712,71 @@ static void output_stop(void *data, uint64_t ts)
  * program that falls behind should send the current picture rather than
  * crawl through a backlog.
  */
+/* What `fill_planar` needs: the output, and the frame libobs handed it. */
+struct planar_fill {
+	const struct lunalux_output *ctx;
+	const struct video_data *frame;
+};
+
+/* `fill_planar`'s own refusal, distinct from every LL_ code. */
+#define FILL_UNFILLABLE 100
+
+/*
+ * OBS-11: one of libobs's 4:4:4 frames into the planes the codec will read
+ * — called by `lunalux_sender_fill_planar` with them mapped, so this is
+ * the one pass the pixels take between OBS and the encoder.
+ */
+static int32_t fill_planar(void *user, const LlPlanarFrame *out)
+{
+	const struct planar_fill *fill = user;
+	const struct video_data *frame = fill->frame;
+	if (out->width != fill->ctx->info.width || out->height != fill->ctx->info.height)
+		return FILL_UNFILLABLE;
+	bool filled;
+	if (fill->ctx->planar_from == VIDEO_FORMAT_P416) {
+		const uint8_t *const planes[2] = {frame->data[0], frame->data[1]};
+		const uint32_t strides[2] = {frame->linesize[0], frame->linesize[1]};
+		filled = ll_planar444_from_p416(out->planes, out->strides, out->lens, out->width,
+						out->height, planes, strides);
+	} else {
+		const uint8_t *const planes[3] = {frame->data[0], frame->data[1], frame->data[2]};
+		const uint32_t strides[3] = {frame->linesize[0], frame->linesize[1],
+					     frame->linesize[2]};
+		filled = ll_planar444_from_i444(out->planes, out->strides, out->lens, out->width,
+						out->height, planes, strides);
+	}
+	return filled ? LL_OK : FILL_UNFILLABLE;
+}
+
+/*
+ * The planar half of `output_raw_video`, under `frame_lock`. The same
+ * policy as the pgroup half: a busy pool drops this frame, and a frame that
+ * cannot be filled is never sent.
+ */
+static void send_planar(struct lunalux_output *ctx, struct video_data *frame)
+{
+	struct planar_fill fill = {.ctx = ctx, .frame = frame};
+	const uint64_t began = os_gettime_ns();
+	const int rc = lunalux_sender_fill_planar(ctx->sender, fill_planar, &fill);
+	if (rc == LL_OK) {
+		ctx->pixel_ns += os_gettime_ns() - began;
+		ctx->pixel_frames++;
+		return;
+	}
+	if (rc == LL_AGAIN) {
+		ctx->frames_no_buffer++;
+		return;
+	}
+	if (ctx->frames_unpackable++ == 0)
+		blog(LOG_WARNING,
+		     "[lunalux] a frame from OBS could not be written for the codec (%ux%u %s, "
+		     "strides %u/%u/%u): %s — stop and start the output",
+		     ctx->info.width, ctx->info.height, get_video_format_name(ctx->planar_from),
+		     frame->linesize[0], frame->linesize[1], frame->linesize[2],
+		     rc == FILL_UNFILLABLE ? "its geometry is not the sender's"
+					   : lunalux_last_error());
+}
+
 static void output_raw_video(void *data, struct video_data *frame)
 {
 	struct lunalux_output *ctx = data;
@@ -1611,6 +1789,12 @@ static void output_raw_video(void *data, struct video_data *frame)
 
 	ctx->frames_in++;
 
+	if (ctx->planar_from != VIDEO_FORMAT_NONE) {
+		send_planar(ctx, frame);
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+
 	LlSenderFrame out;
 	if (lunalux_sender_acquire(ctx->sender, &out) != LL_OK) {
 		ctx->frames_no_buffer++;
@@ -1620,6 +1804,7 @@ static void output_raw_video(void *data, struct video_data *frame)
 
 	const uint8_t *const planes[3] = {frame->data[0], frame->data[1], frame->data[2]};
 	const uint32_t strides[3] = {frame->linesize[0], frame->linesize[1], frame->linesize[2]};
+	const uint64_t began = os_gettime_ns();
 	if (!ll_pgroups_pack_i210(out.data, out.len, out.row_bytes, ctx->info.width,
 				  ctx->info.height, planes, strides)) {
 		/*
@@ -1640,6 +1825,8 @@ static void output_raw_video(void *data, struct video_data *frame)
 		return;
 	}
 
+	ctx->pixel_ns += os_gettime_ns() - began;
+	ctx->pixel_frames++;
 	lunalux_sender_submit(ctx->sender, &out);
 	pthread_mutex_unlock(&ctx->frame_lock);
 }
@@ -2074,6 +2261,12 @@ static void watch_encoder(void)
 		ctx->last_interval = interval;
 		ctx->have_interval = true;
 	}
+	/* OBS-11: this output's own share of the same second. */
+	if (ctx->pixel_frames > ctx->pixel_frames_checked)
+		ctx->last_pixel_ms = (double)(ctx->pixel_ns - ctx->pixel_ns_checked) /
+				     (double)(ctx->pixel_frames - ctx->pixel_frames_checked) / 1e6;
+	ctx->pixel_ns_checked = ctx->pixel_ns;
+	ctx->pixel_frames_checked = ctx->pixel_frames;
 	const uint64_t cost = interval.mean_ns + interval.unpack_mean_ns;
 	const enum ll_encode_verdict verdict =
 		ll_encode_watch_step(&ctx->encode_watch, interval.frames, cost, ctx->encode_budget_ns);
@@ -2274,9 +2467,10 @@ static void summarize(char *out, size_t len)
 	/* OBS-10: what compression is costing, beside what it saves. The
 	 * last second's figure is the one the refusal judges; the run's mean
 	 * and worst are for comparing machines. */
-	char encode[512] = {0};
+	char encode[768] = {0};
 	if (stats.compressed) {
 		char now[160] = {0};
+		char frames[224] = {0};
 		pthread_mutex_lock(&ctx->frame_lock);
 		if (ctx->have_interval)
 			snprintf(now, sizeof(now),
@@ -2285,15 +2479,30 @@ static void summarize(char *out, size_t len)
 					  ctx->last_interval.unpack_mean_ns) / 1e6,
 				 (double)ctx->last_interval.unpack_mean_ns / 1e6,
 				 (double)ctx->encode_budget_ns / 1e6);
+		/* OBS-11: how OBS's pixels reach the codec, and what that costs
+		 * on OBS's own video thread. */
+		if (ctx->planar_from != VIDEO_FORMAT_NONE)
+			snprintf(frames, sizeof(frames),
+				 "\nFrames: 4:4:4 (%s from OBS), written straight into the "
+				 "codec's %s: %.2f ms a frame.",
+				 get_video_format_name(ctx->planar_from),
+				 ctx->info.surface_path ? "surfaces" : "planes",
+				 ctx->last_pixel_ms);
+		else
+			snprintf(frames, sizeof(frames),
+				 "\nFrames: 4:2:2 pixel groups, packed from OBS's I210: %.2f ms "
+				 "a frame.",
+				 ctx->last_pixel_ms);
 		pthread_mutex_unlock(&ctx->frame_lock);
 		snprintf(encode, sizeof(encode),
-			 "\n\nEncode: %.2f ms a frame (worst %.2f), unpack %.2f ms.%s\n"
+			 "\n\nEncode: %.2f ms a frame (worst %.2f), unpack %.2f ms.%s%s\n"
 			 "On the wire: %.1f Mbit/s. Frames the codec refused: %" PRIu64 ".\n"
 			 "Frame slots skipped: %" PRIu64 " — a frame that took longer than its "
 			 "slot.",
 			 (double)stats.encode_mean_ns / 1e6, (double)stats.encode_worst_ns / 1e6,
-			 (double)stats.unpack_mean_ns / 1e6, now, megabits_per_second(ctx, &stats),
-			 stats.frames_dropped_encode, stats.slots_skipped);
+			 (double)stats.unpack_mean_ns / 1e6, now, frames,
+			 megabits_per_second(ctx, &stats), stats.frames_dropped_encode,
+			 stats.slots_skipped);
 	}
 
 	snprintf(out, len,

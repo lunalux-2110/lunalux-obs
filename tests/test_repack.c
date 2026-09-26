@@ -341,6 +341,178 @@ static void impossible_pack_input_is_refused(void)
 	      "an exact fit");
 }
 
+/*
+ * OBS-11. The destination of a planar fill, as the engine lends it: three
+ * planes with padded rows (a surface's stride is what the system chose),
+ * pre-filled with a sentinel so a write past a row's samples shows up.
+ */
+#define PAD_SENTINEL 0xA5
+struct planar_dst {
+	uint8_t *plane[3];
+	size_t stride[3];
+	size_t len[3];
+};
+
+static void planar_dst_init(struct planar_dst *d, uint32_t width, uint32_t height)
+{
+	for (int p = 0; p < 3; p++) {
+		/* Rounded up to 64 bytes and then some, as a surface would. */
+		d->stride[p] = (((size_t)width * 2 + 63) / 64) * 64 + 32;
+		d->len[p] = d->stride[p] * height;
+		d->plane[p] = malloc(d->len[p]);
+		memset(d->plane[p], PAD_SENTINEL, d->len[p]);
+	}
+}
+
+static void planar_dst_free(struct planar_dst *d)
+{
+	for (int p = 0; p < 3; p++)
+		free(d->plane[p]);
+}
+
+static uint16_t sample_at(const struct planar_dst *d, int p, uint32_t x, uint32_t y)
+{
+	uint16_t v;
+	memcpy(&v, d->plane[p] + (size_t)y * d->stride[p] + (size_t)x * 2, 2);
+	return v;
+}
+
+static bool padding_untouched(const struct planar_dst *d, uint32_t width, uint32_t height)
+{
+	for (int p = 0; p < 3; p++)
+		for (uint32_t y = 0; y < height; y++)
+			for (size_t b = (size_t)width * 2; b < d->stride[p]; b++)
+				if (d->plane[p][(size_t)y * d->stride[p] + b] != PAD_SENTINEL)
+					return false;
+	return true;
+}
+
+/*
+ * I444 into the codec's planes: every 8-bit sample `v` lands as ruling 3's
+ * full-range spelling of the 10-bit `v << 2`, and a 10-bit decoder's `>> 6`
+ * gives back exactly `v << 2` — the value the uncompressed output's I210
+ * carries for the same pixel. Every 8-bit value, on every plane.
+ */
+static void i444_lands_at_ruling_three_scaling(uint32_t width, uint32_t height)
+{
+	const uint32_t linesize[3] = {width + 16, width + 8, width};
+	uint8_t *src[3];
+	for (int p = 0; p < 3; p++) {
+		src[p] = malloc((size_t)linesize[p] * height);
+		for (uint32_t y = 0; y < height; y++)
+			for (uint32_t x = 0; x < width; x++)
+				src[p][(size_t)y * linesize[p] + x] =
+					(uint8_t)((x + y * 3 + (uint32_t)p * 85) & 0xFF);
+	}
+	struct planar_dst d;
+	planar_dst_init(&d, width, height);
+
+	const uint8_t *const planes[3] = {src[0], src[1], src[2]};
+	CHECK(ll_planar444_from_i444(d.plane, d.stride, d.len, width, height, planes, linesize),
+	      "a %ux%u I444 frame fills", width, height);
+	for (int p = 0; p < 3; p++)
+		for (uint32_t y = 0; y < height; y++)
+			for (uint32_t x = 0; x < width; x++) {
+				const uint16_t v = src[p][(size_t)y * linesize[p] + x];
+				const uint16_t c = (uint16_t)(v << 2);
+				const uint16_t got = sample_at(&d, p, x, y);
+				if (got != (uint16_t)(c << 6 | c >> 4) || (got >> 6) != c) {
+					CHECK(false, "plane %d (%u,%u): 8-bit %u became %u, not %u",
+					      p, x, y, v, got, (uint16_t)(c << 6 | c >> 4));
+					goto done;
+				}
+			}
+	CHECK(padding_untouched(&d, width, height), "nothing written past a row");
+done:
+	planar_dst_free(&d);
+	for (int p = 0; p < 3; p++)
+		free(src[p]);
+}
+
+/*
+ * P416 into the codec's planes: luma copied, the interleaved chroma pairs
+ * split — Cb from the even samples, Cr from the odd — with every 16-bit
+ * value exactly as it was.
+ */
+static void p416_is_copied_and_split(uint32_t width, uint32_t height)
+{
+	const uint32_t linesize[2] = {width * 2 + 32, width * 4 + 64};
+	uint8_t *luma = malloc((size_t)linesize[0] * height);
+	uint8_t *pairs = malloc((size_t)linesize[1] * height);
+	for (uint32_t y = 0; y < height; y++)
+		for (uint32_t x = 0; x < width; x++) {
+			const uint16_t yv = (uint16_t)(x * 257 + y * 4099);
+			const uint16_t cb = (uint16_t)(x * 131 + y * 7 + 1);
+			const uint16_t cr = (uint16_t)(65535 - x * 131 - y * 7);
+			memcpy(luma + (size_t)y * linesize[0] + (size_t)x * 2, &yv, 2);
+			memcpy(pairs + (size_t)y * linesize[1] + (size_t)x * 4, &cb, 2);
+			memcpy(pairs + (size_t)y * linesize[1] + (size_t)x * 4 + 2, &cr, 2);
+		}
+	struct planar_dst d;
+	planar_dst_init(&d, width, height);
+
+	const uint8_t *const planes[2] = {luma, pairs};
+	CHECK(ll_planar444_from_p416(d.plane, d.stride, d.len, width, height, planes, linesize),
+	      "a %ux%u P416 frame fills", width, height);
+	for (uint32_t y = 0; y < height; y++)
+		for (uint32_t x = 0; x < width; x++) {
+			const uint16_t yv = (uint16_t)(x * 257 + y * 4099);
+			const uint16_t cb = (uint16_t)(x * 131 + y * 7 + 1);
+			const uint16_t cr = (uint16_t)(65535 - x * 131 - y * 7);
+			if (sample_at(&d, 0, x, y) != yv || sample_at(&d, 1, x, y) != cb ||
+			    sample_at(&d, 2, x, y) != cr) {
+				CHECK(false, "(%u,%u): got %u/%u/%u, want %u/%u/%u", x, y,
+				      sample_at(&d, 0, x, y), sample_at(&d, 1, x, y),
+				      sample_at(&d, 2, x, y), yv, cb, cr);
+				goto done;
+			}
+		}
+	CHECK(padding_untouched(&d, width, height), "nothing written past a row");
+done:
+	planar_dst_free(&d);
+	free(luma);
+	free(pairs);
+}
+
+static void impossible_planar_input_is_refused(void)
+{
+	struct planar_dst d;
+	planar_dst_init(&d, 64, 4);
+	uint8_t src[64 * 4 * 4] = {0};
+	const uint8_t *const i444[3] = {src, src, src};
+	const uint32_t i444_lines[3] = {64, 64, 64};
+	const uint8_t *const p416[2] = {src, src};
+	const uint32_t p416_lines[2] = {128, 256};
+
+	CHECK(ll_planar444_from_i444(d.plane, d.stride, d.len, 64, 4, i444, i444_lines),
+	      "an exact fit");
+	CHECK(ll_planar444_from_p416(d.plane, d.stride, d.len, 64, 4, p416, p416_lines),
+	      "an exact fit");
+
+	const uint32_t short_i444[3] = {64, 63, 64};
+	CHECK(!ll_planar444_from_i444(d.plane, d.stride, d.len, 64, 4, i444, short_i444),
+	      "a source row shorter than the raster");
+	const uint32_t short_p416[2] = {128, 255};
+	CHECK(!ll_planar444_from_p416(d.plane, d.stride, d.len, 64, 4, p416, short_p416),
+	      "a chroma row shorter than the raster's pairs");
+
+	size_t narrow[3] = {d.stride[0], 64 * 2 - 2, d.stride[2]};
+	CHECK(!ll_planar444_from_i444(d.plane, narrow, d.len, 64, 4, i444, i444_lines),
+	      "a destination stride narrower than a row");
+	size_t small[3] = {d.len[0], d.len[1], d.stride[2] * 3};
+	CHECK(!ll_planar444_from_p416(d.plane, d.stride, small, 64, 4, p416, p416_lines),
+	      "a destination plane too short for the rows");
+	uint8_t *missing[3] = {d.plane[0], NULL, d.plane[2]};
+	CHECK(!ll_planar444_from_i444(missing, d.stride, d.len, 64, 4, i444, i444_lines),
+	      "a missing destination plane");
+	const uint8_t *const no_chroma[2] = {src, NULL};
+	CHECK(!ll_planar444_from_p416(d.plane, d.stride, d.len, 64, 4, no_chroma, p416_lines),
+	      "a missing source plane");
+	CHECK(!ll_planar444_from_i444(d.plane, d.stride, d.len, 0, 4, i444, i444_lines),
+	      "no width");
+	planar_dst_free(&d);
+}
+
 int main(void)
 {
 	round_trip_is_the_identity(64, 4);
@@ -356,6 +528,13 @@ int main(void)
 	the_output_and_the_source_are_inverses(1920, 8);
 	a_sample_above_ten_bits_cannot_corrupt_its_neighbour();
 	impossible_pack_input_is_refused();
+	i444_lands_at_ruling_three_scaling(64, 4);
+	i444_lands_at_ruling_three_scaling(1920, 3);
+	i444_lands_at_ruling_three_scaling(1, 1);
+	p416_is_copied_and_split(64, 4);
+	p416_is_copied_and_split(1920, 3);
+	p416_is_copied_and_split(1, 1);
+	impossible_planar_input_is_refused();
 
 	if (failures) {
 		printf("\n%d check(s) failed\n", failures);

@@ -1,0 +1,11 @@
+encode_ms=8.03
+encode_worst_ms=14.22
+unpack_ms=2.03
+pixels=pgroups
+from=I210
+pixel_ms=0.536
+surface=0
+slots_skipped=1
+packets_late=242
+obs_lag_skipped=0
+obs_cpu=89.9

@@ -109,3 +109,44 @@ bool ll_i210_unpack_pgroups(struct ll_i210 *image, const uint8_t *src, size_t sr
 bool ll_pgroups_pack_i210(uint8_t *dst, size_t dst_len, size_t dst_row_bytes, uint32_t width,
 			  uint32_t height, const uint8_t *const plane[3],
 			  const uint32_t linesize[3]);
+
+/*
+ * OBS-11: OBS's 4:4:4 frames into the planar frame a compressed sender's
+ * codec reads (`lunalux_sender_fill_planar`) — the path with no pgroups in
+ * it at all.
+ *
+ * The destination is three full-size planes of native-endian uint16 at the
+ * codec boundary's **full-range** scaling (`codec-plugin.md` ruling 3): a
+ * 10-bit sample `c` is `c << 6 | c >> 4`. On a Mac they are the codec's own
+ * IOSurfaces, mapped for the call, so these loops are the only pass the
+ * pixels take between OBS and the encoder. `dst_stride` is the engine's,
+ * never `width * 2`: surface rows are padded.
+ *
+ * Still no colour conversion: libobs hands over YCbCr 4:4:4 at the canvas's
+ * colorimetry and narrow range, and these only change how the samples are
+ * spelled.
+ */
+
+/*
+ * From I444: three 8-bit planes. An 8-bit narrow-range sample `v` is the
+ * 10-bit sample `v << 2` (BT.709's own definition of the two), which at
+ * ruling 3's scaling is `v << 8 | v >> 2` — so a 10-bit decoder sees
+ * exactly `v << 2`, the value the uncompressed output's I210 carries for
+ * the same pixel. Asked for when the canvas is 8-bit (OBS's default NV12,
+ * or I444 itself): 16-bit samples of an 8-bit picture would be twice the
+ * bytes through OBS's own conversion for no more picture.
+ */
+bool ll_planar444_from_i444(uint8_t *const dst[3], const size_t dst_stride[3],
+			    const size_t dst_len[3], uint32_t width, uint32_t height,
+			    const uint8_t *const plane[3], const uint32_t linesize[3]);
+
+/*
+ * From P416: a uint16 luma plane and one plane of interleaved Cb,Cr uint16
+ * pairs, both already at full 16-bit scale (libobs `set_p416_sizes`:
+ * linesizes width*2 and width*4). Luma is copied; chroma is de-interleaved.
+ * Asked for when the canvas has more than 8 bits (P010, I010, P216, P416,
+ * I412), so none of them is lost on the way to the codec.
+ */
+bool ll_planar444_from_p416(uint8_t *const dst[3], const size_t dst_stride[3],
+			    const size_t dst_len[3], uint32_t width, uint32_t height,
+			    const uint8_t *const plane[2], const uint32_t linesize[2]);
