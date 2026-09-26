@@ -18,6 +18,7 @@
 #include "source-state.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static int failures = 0;
@@ -144,6 +145,124 @@ static void audio_starts_when_measured_or_after_two_seconds(void)
 	CHECK(ll_audio_may_start(false, LL_AUDIO_ALIGN_WAIT_NS), "but not for ever");
 }
 
+/* N-10: a converter's two transport files, as its NMOS senders publish
+ * them (the SDI 1 pair), joined into the one the audio is aligned from. */
+static const char *CONVERTER_VIDEO =
+	"v=0\r\n"
+	"o=- 2626469105 185 IN IP4 10.0.0.2\r\n"
+	"s=SDI 1\r\n"
+	"t=0 0\r\n"
+	"m=video 5004 RTP/AVP 96\r\n"
+	"c=IN IP4 239.10.10.1/255\r\n"
+	"a=source-filter:incl IN IP4 239.10.10.1 10.0.0.2\r\n"
+	"a=rtpmap:96 raw/90000\r\n"
+	"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+	"a=mediaclk:direct=0\r\n";
+
+static const char *CONVERTER_AUDIO =
+	"v=0\r\n"
+	"o=- 2626469106 185 IN IP4 10.0.0.2\r\n"
+	"s=SDI 1/Audio\r\n"
+	"t=0 0\r\n"
+	"m=audio 5004 RTP/AVP 97\r\n"
+	"c=IN IP4 239.10.10.2/255\r\n"
+	"a=source-filter:incl IN IP4 239.10.10.2 10.0.0.2\r\n"
+	"a=rtpmap:97 L24/48000/16\r\n"
+	"a=ptime:0.125\r\n"
+	"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+	"a=mediaclk:direct=0\r\n";
+
+static void two_routed_descriptions_join_into_one(void)
+{
+	char *joined = ll_sdp_combine(CONVERTER_VIDEO, CONVERTER_AUDIO);
+	const char *expected =
+		"v=0\r\n"
+		"o=- 2626469105 185 IN IP4 10.0.0.2\r\n"
+		"s=SDI 1\r\n"
+		"t=0 0\r\n"
+		"m=video 5004 RTP/AVP 96\r\n"
+		"c=IN IP4 239.10.10.1/255\r\n"
+		"a=source-filter:incl IN IP4 239.10.10.1 10.0.0.2\r\n"
+		"a=rtpmap:96 raw/90000\r\n"
+		"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+		"a=mediaclk:direct=0\r\n"
+		"m=audio 5004 RTP/AVP 97\r\n"
+		"c=IN IP4 239.10.10.2/255\r\n"
+		"a=source-filter:incl IN IP4 239.10.10.2 10.0.0.2\r\n"
+		"a=rtpmap:97 L24/48000/16\r\n"
+		"a=ptime:0.125\r\n"
+		"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+		"a=mediaclk:direct=0\r\n";
+	CHECK(joined && strcmp(joined, expected) == 0, "the converter's pair:\n%s",
+	      joined ? joined : "(null)");
+	CHECK(ll_sdp_has_audio(joined), "the result has the sound");
+	free(joined);
+}
+
+/* A sender that says its transport at session level: once joined, the
+ * session is the video's, so the audio's own lines go into its section. */
+static void the_sounds_session_lines_move_into_its_section(void)
+{
+	const char *audio = "v=0\n"
+			    "o=- 1 1 IN IP4 10.0.0.9\n"
+			    "s=Tone\n"
+			    "c=IN IP4 239.30.0.2/32\n"
+			    "t=0 0\n"
+			    "a=ts-refclk:localmac=00-11-22-33-44-55\n"
+			    "a=mediaclk:direct=1234\n"
+			    "a=source-filter:incl IN IP4 239.30.0.2 10.0.0.9\n"
+			    "m=audio 6000 RTP/AVP 97\n"
+			    "a=rtpmap:97 L24/48000/2\n";
+	char *joined = ll_sdp_combine(CONVERTER_VIDEO, audio);
+	const char *section = joined ? strstr(joined, "m=audio") : NULL;
+	CHECK(section != NULL, "joined");
+	if (section) {
+		CHECK(strcmp(section, "m=audio 6000 RTP/AVP 97\r\n"
+				      "c=IN IP4 239.30.0.2/32\r\n"
+				      "a=rtpmap:97 L24/48000/2\r\n"
+				      "a=ts-refclk:localmac=00-11-22-33-44-55\r\n"
+				      "a=mediaclk:direct=1234\r\n"
+				      "a=source-filter:incl IN IP4 239.30.0.2 10.0.0.9\r\n") == 0,
+		      "moved in:\n%s", section);
+		CHECK(!strstr(joined, "s=Tone"), "the audio's own session is not kept");
+	}
+	free(joined);
+}
+
+/* A picture that brings its own sound: the routed sound replaces it, and
+ * a section's own lines are never doubled by the session's. */
+static void the_routed_sound_replaces_the_pictures_own(void)
+{
+	const char *pattern = "v=0\r\n"
+			      "o=- 1 1 IN IP4 10.0.0.100\r\n"
+			      "s=Pattern\r\n"
+			      "c=IN IP4 239.21.10.1/64\r\n"
+			      "t=0 0\r\n"
+			      "m=video 6000 RTP/AVP 96\r\n"
+			      "a=rtpmap:96 raw/90000\r\n"
+			      "m=audio 6002 RTP/AVP 97\r\n"
+			      "a=rtpmap:97 L24/48000/2\r\n";
+	char *joined = ll_sdp_combine(pattern, CONVERTER_AUDIO);
+	CHECK(joined && !strstr(joined, "m=audio 6002"), "the pattern's sound is dropped");
+	CHECK(joined && strstr(joined, "m=audio 5004"), "the routed sound is there");
+	CHECK(joined && strstr(joined, "c=IN IP4 239.21.10.1/64"), "the video's session c= stays");
+	/* One c= in the audio section: its own, not the session's too. */
+	const char *section = joined ? strstr(joined, "m=audio") : NULL;
+	CHECK(section && strstr(section, "c=") == strstr(section, "c=IN IP4 239.10.10.2") &&
+		      !strstr(strstr(section, "c=") + 2, "c="),
+	      "one connection line");
+	free(joined);
+}
+
+static void nothing_to_join_is_null(void)
+{
+	CHECK(!ll_sdp_combine(CONVERTER_AUDIO, CONVERTER_AUDIO), "no picture");
+	CHECK(!ll_sdp_combine(CONVERTER_VIDEO, CONVERTER_VIDEO), "no sound");
+	CHECK(!ll_sdp_combine(NULL, CONVERTER_AUDIO), "nothing routed to the picture");
+	CHECK(!ll_sdp_combine(CONVERTER_VIDEO, NULL), "nothing routed to the sound");
+	CHECK(!ll_sdp_combine("", ""), "empty");
+}
+
 int main(void)
 {
 	a_fresh_source_is_an_nmos_source();
@@ -157,6 +276,10 @@ int main(void)
 	closing_a_collection_is_leaving();
 	audio_is_found_in_a_description_that_carries_it();
 	audio_starts_when_measured_or_after_two_seconds();
+	two_routed_descriptions_join_into_one();
+	the_sounds_session_lines_move_into_its_section();
+	the_routed_sound_replaces_the_pictures_own();
+	nothing_to_join_is_null();
 	if (failures) {
 		printf("%d failure(s)\n", failures);
 		return 1;

@@ -143,3 +143,27 @@ bool ll_sdp_has_audio(const char *sdp);
  */
 #define LL_AUDIO_ALIGN_WAIT_NS (2000000000ULL)
 bool ll_audio_may_start(bool measured, uint64_t waited_ns);
+
+/*
+ * N-10: one description the audio can be lined up from, out of the two a
+ * controller routes separately.
+ *
+ * A converter publishes its picture and its sound as two NMOS senders with
+ * a transport file each, and the source registers two receivers to take
+ * them. But the engine lines the sound up with the picture from *one*
+ * description that carries both — it needs both sections' `mediaclk` and
+ * RTP clocks to pair them — and an audio-only file gives it nothing to
+ * pair against. This is `scripts/sdp_combine.py` in C: the video's session
+ * lines and its `m=video` section, then the audio's `m=audio` section.
+ *
+ * The audio's session-level `c=`, `a=ts-refclk`, `a=mediaclk` and
+ * `a=source-filter` lines move into its section when the section has none
+ * of its own, because once the two are joined the session level belongs to
+ * the video. Nothing else is rewritten. Any `m=audio` in the video's file
+ * is dropped: the route to the sound receiver is the operator's statement
+ * of which sound this is.
+ *
+ * Returns text the caller frees with `free`, or NULL when the video has no
+ * `m=video` section or the audio no `m=audio` one.
+ */
+char *ll_sdp_combine(const char *video, const char *audio);

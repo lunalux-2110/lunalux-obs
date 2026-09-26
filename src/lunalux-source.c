@@ -56,6 +56,13 @@
  *   receiver the controller cannot see. Its identity is kept, so switching
  *   back brings the same NMOS resource back.
  *
+ * N-10 gave it a second destination: **its sound**. A converter publishes
+ * its picture and its sound as two NMOS senders, so the source registers
+ * two receivers, in the converter's own shape — `Cam 1` and `Cam 1/Audio` —
+ * and a controller routes each. The audio is then opened from one
+ * description joined out of both (`ll_sdp_combine`), because that is what
+ * lets the engine line it up with the picture. See `reopen_audio`.
+ *
  * And a new source joins on **the machine's media interface** — the one
  * Bench's settings name, else the route-free NIC — never "the kernel's
  * choice", which on a two-NIC machine is the management network (OBS-08
@@ -160,6 +167,13 @@ struct lunalux_source {
 	 * something they typed. */
 	char *patched_sdp;
 
+	/* N-10: the sound's own destination on the node, `<nmos_key>-audio`
+	 * (the output names its sound the same way), and the description a
+	 * controller routed to it — owned, not persisted, NULL when nothing
+	 * is. */
+	char *audio_key;
+	char *patched_audio_sdp;
+
 	/* Whether this source is registered on the node right now — true
 	 * only in NMOS mode — and what the node last said about it, so a
 	 * change is logged and an open panel redrawn. */
@@ -188,6 +202,9 @@ struct lunalux_source {
 	float audio_heard[AUDIO_READ_FRAMES * 2];
 	/* The pair the operator picked, 1-based first channel (1 = 1–2). */
 	int audio_pair;
+	/* N-10: whether the open audio came from the route to the sound's own
+	 * receiver, rather than from the picture's description. */
+	bool audio_routed;
 	bool audio_started;
 	uint64_t audio_opened_ns;
 	uint64_t audio_frames_out;
@@ -307,8 +324,10 @@ static void register_with_node(struct lunalux_source *ctx, const char *name)
 	if (ctx->mode != LL_MODE_NMOS) {
 		/* SDP mode: off the node, identity kept (see the top of this
 		 * file). */
-		if (ctx->on_node)
+		if (ctx->on_node) {
 			lunalux_node_remove(lunalux_node(), ctx->nmos_key);
+			lunalux_node_remove(lunalux_node(), ctx->audio_key);
+		}
 		ctx->on_node = false;
 		return;
 	}
@@ -324,11 +343,23 @@ static void register_with_node(struct lunalux_source *ctx, const char *name)
 	char accepts[256];
 	ll_decodable_media_types(listing, accepts, sizeof(accepts));
 	lunalux_string_free(listing);
-	lunalux_node_register_receiver_accepting(lunalux_node(), ctx->nmos_key,
-						 name ? name : "LunaLux 2110 Source",
-						 "A LunaLux 2110 source in OBS on this machine",
-						 (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL,
+	/* N-10: the picture and the sound are named as a converter names
+	 * them, `Cam 1` and `Cam 1/Audio`, description and label alike. That
+	 * is what pairs them for a controller that carries the sound along
+	 * with the picture (Bench's Connections page does): the same device
+	 * and the same name before the slash. Every source on this machine
+	 * hangs off one device, so a description they all shared would pair
+	 * one source's picture with another's sound. */
+	const char *label = name ? name : "LunaLux 2110 Source";
+	const char *iface = (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL;
+	lunalux_node_register_receiver_accepting(lunalux_node(), ctx->nmos_key, label, label, iface,
 						 accepts);
+	/* What `lunalux_audio_receiver_open_sdp` takes: ST 2110-30's two
+	 * sample formats. */
+	char audio_label[256];
+	snprintf(audio_label, sizeof(audio_label), "%s/Audio", label);
+	lunalux_node_register_receiver_accepting(lunalux_node(), ctx->audio_key, audio_label,
+						 audio_label, iface, "audio/L24,audio/L16");
 	ctx->on_node = true;
 }
 
@@ -423,8 +454,12 @@ static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char 
 	ctx->audio_frames_out = 0;
 	ctx->audio_frames_waited = 0;
 	if (!ll_sdp_has_audio(sdp)) {
-		snprintf(ctx->audio_status, sizeof(ctx->audio_status),
-			 "Audio: none in this stream.\nThe source is video-only.");
+		if (ctx->mode == LL_MODE_NMOS)
+			snprintf(ctx->audio_status, sizeof(ctx->audio_status),
+				 "Audio: none routed here.\nRoute a sound to %s/Audio.", name_of(ctx));
+		else
+			snprintf(ctx->audio_status, sizeof(ctx->audio_status),
+				 "Audio: none in this stream.\nThe source is video-only.");
 		return;
 	}
 	LlAudioReceiver *audio = NULL;
@@ -448,6 +483,36 @@ static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char 
 	     "[lunalux] '%s': audio %" PRIu16 " ch L%" PRIu16 " at %" PRIu32
 	     " Hz, %" PRIu32 " sample frames a packet; aligning with the picture",
 	     name_of(ctx), info.channels, info.bits, info.sample_rate, info.packet_frames);
+}
+
+/*
+ * (Re)open the audio from whatever this source is now meant to hear
+ * (N-10), leaving the picture alone.
+ *
+ * In NMOS mode a sound routed to this source's own audio receiver wins: a
+ * controller routing it is the operator saying which sound goes with this
+ * picture. It is opened joined to the picture's description, because the
+ * engine lines the two up only from one description that carries both —
+ * an audio-only file has no picture in it, and `note_video` would have
+ * nothing to pair against. With no picture routed, the sound plays on its
+ * own, placed by when it arrives.
+ *
+ * With no sound routed, the picture's own description is heard, as OBS-09
+ * built it: a pasted SDP, or a stream that carries both essences.
+ */
+static void reopen_audio(struct lunalux_source *ctx)
+{
+	close_audio(ctx);
+	LlEngine *engine = lunalux_engine();
+	if (!engine)
+		return;
+	const char *iface = (ctx->iface && ctx->iface[0]) ? ctx->iface : NULL;
+	const char *video = active_sdp(ctx);
+	const char *routed = ctx->mode == LL_MODE_NMOS ? ctx->patched_audio_sdp : NULL;
+	char *joined = routed ? ll_sdp_combine(video, routed) : NULL;
+	ctx->audio_routed = routed != NULL;
+	open_audio(ctx, engine, joined ? joined : routed ? routed : video, iface);
+	free(joined);
 }
 
 static void close_receiver(struct lunalux_source *ctx)
@@ -508,7 +573,7 @@ static void log_interface_warning(const struct lunalux_source *ctx)
 }
 
 /*
- * (Re)open the receiver from the current settings.
+ * Open the picture from the current settings.
  *
  * Every failure path leaves `ctx->receiver` NULL and `ctx->status` a
  * sentence an operator can act on — which is the whole point of the ABI's
@@ -516,10 +581,8 @@ static void log_interface_warning(const struct lunalux_source *ctx)
  * parse, the config and the socket open are three separate refusals on the
  * Rust side, and each names what was wrong.
  */
-static void open_receiver(struct lunalux_source *ctx)
+static void open_video(struct lunalux_source *ctx)
 {
-	close_receiver(ctx);
-
 	LlEngine *engine = lunalux_engine();
 	if (!engine) {
 		set_status(ctx, "The LunaLux engine is not running. See the OBS log.");
@@ -616,8 +679,6 @@ static void open_receiver(struct lunalux_source *ctx)
 		 essence ? essence : "ST 2110-20, uncompressed");
 	lunalux_string_free(essence);
 
-	open_audio(ctx, engine, sdp, iface);
-
 	set_status(ctx,
 		   "Receiving %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 ", %s, on %s.\n%s.\n%s%s",
 		   info.width, info.height, info.fps_num, info.fps_den,
@@ -630,6 +691,19 @@ static void open_receiver(struct lunalux_source *ctx)
 	     name_of(ctx), info.width, info.height, info.fps_num, info.fps_den,
 	     colorimetry_name(info.colorimetry), iface ? iface : "the default interface",
 	     ctx->essence, ctx->path_report);
+}
+
+/*
+ * (Re)open the picture and the sound from the current settings. The sound
+ * opens whether or not the picture did: a routed sound is heard with no
+ * picture routed, and a picture this source refuses is not a reason to
+ * stay silent.
+ */
+static void open_receiver(struct lunalux_source *ctx)
+{
+	close_receiver(ctx);
+	open_video(ctx);
+	reopen_audio(ctx);
 }
 
 /* ------------------------------------------------------------------ */
@@ -706,6 +780,51 @@ static void pump_node(struct lunalux_source *ctx)
 }
 
 /*
+ * The sound's half of `pump_node` (N-10): the same three states, reconciled
+ * the same way, against the sound's own receiver. A change here reopens the
+ * audio only — the picture carries on untouched.
+ */
+static void pump_node_audio(struct lunalux_source *ctx)
+{
+	if (!ctx->audio_key || !lunalux_node() || !ctx->on_node)
+		return;
+
+	LlNodeChange change;
+	if (lunalux_node_take_change(lunalux_node(), ctx->audio_key, &change) != LL_OK)
+		return;
+
+	if (change.receiving && change.sdp && change.sdp[0]) {
+		if (!ctx->patched_audio_sdp || strcmp(ctx->patched_audio_sdp, change.sdp) != 0) {
+			bfree(ctx->patched_audio_sdp);
+			ctx->patched_audio_sdp = bstrdup(change.sdp);
+			blog(LOG_INFO, "[lunalux] '%s': a controller routed sound (%s) here",
+			     name_of(ctx), change.group ? change.group : "a stream");
+			reopen_audio(ctx);
+			if (!ctx->audio)
+				lunalux_node_receiver_closed(lunalux_node(), ctx->audio_key);
+			obs_source_update_properties(ctx->source);
+		}
+	} else if (change.receiving) {
+		/* As for the picture: a group with no description says nothing
+		 * of the channels or the sample format. */
+		lunalux_node_receiver_closed(lunalux_node(), ctx->audio_key);
+		snprintf(ctx->audio_status, sizeof(ctx->audio_status),
+			 "Audio: a controller routed sound here with no stream description.\n"
+			 "Route it from a controller that sends the SDP.");
+		obs_source_update_properties(ctx->source);
+	} else if (ctx->patched_audio_sdp) {
+		bfree(ctx->patched_audio_sdp);
+		ctx->patched_audio_sdp = NULL;
+		blog(LOG_INFO, "[lunalux] '%s': a controller unrouted this source's sound",
+		     name_of(ctx));
+		reopen_audio(ctx);
+		obs_source_update_properties(ctx->source);
+	}
+
+	lunalux_node_change_release(&change);
+}
+
+/*
  * Notice when the node's answer about this source changes, and show it.
  *
  * The node client keeps trying by itself — every two seconds while there is
@@ -757,16 +876,21 @@ static void pump_audio(struct lunalux_source *ctx)
 			return;
 		}
 		if (!ctx->audio_started) {
+			/* A sound with no picture in its description has nothing
+			 * to wait for (N-10: routed with no picture). */
+			bool unpaired = run.alignment == LlAvAlignment_Unpaired;
 			bool measured = run.alignment == LlAvAlignment_Measured;
-			if (!ll_audio_may_start(measured, os_gettime_ns() - ctx->audio_opened_ns)) {
+			if (!unpaired &&
+			    !ll_audio_may_start(measured, os_gettime_ns() - ctx->audio_opened_ns)) {
 				ctx->audio_frames_waited += run.frames;
 				continue;
 			}
 			ctx->audio_started = true;
 			blog(LOG_INFO, "[lunalux] '%s': audio starts, %s", name_of(ctx),
-			     measured ? "aligned to the picture by measurement"
-				      : "aligned by what the stream declares — nothing was measured "
-					"in two seconds");
+			     unpaired   ? "on its own — there is no picture to align it with"
+			     : measured ? "aligned to the picture by measurement"
+					: "aligned by what the stream declares — nothing was measured "
+					  "in two seconds");
 		}
 		lunalux_take_audio_channels(ctx->audio_wire, ctx->audio_heard, run.frames,
 					    ctx->audio_info.channels, first, heard);
@@ -795,12 +919,13 @@ static void lunalux_source_tick(void *data, float seconds)
 	/* Before the receiver check, not after: a source showing nothing is
 	 * exactly the one a controller is most likely to be routing to. */
 	pump_node(ctx);
+	pump_node_audio(ctx);
 	watch_presence(ctx);
 
-	if (!ctx->receiver)
-		return;
-
-	tick_video(ctx);
+	/* The sound is pumped with no picture too: a sound routed on its own
+	 * is heard (N-10). */
+	if (ctx->receiver)
+		tick_video(ctx);
 	pump_audio(ctx);
 }
 
@@ -945,6 +1070,11 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 	 * which is exactly what an NMOS resource key has to be.
 	 */
 	ctx->nmos_key = bstrdup(obs_source_get_uuid(source));
+	if (ctx->nmos_key) {
+		char audio_key[128];
+		snprintf(audio_key, sizeof(audio_key), "%s-audio", ctx->nmos_key);
+		ctx->audio_key = bstrdup(audio_key);
+	}
 	register_with_node(ctx, obs_source_get_name(source));
 	signal_handler_connect(obs_source_get_signal_handler(source), "rename", on_rename, ctx);
 
@@ -976,19 +1106,23 @@ static void lunalux_source_destroy(void *data)
 			     "a controller's route to it is kept",
 			     name_of(ctx));
 			lunalux_node_leave(lunalux_node(), ctx->nmos_key);
+			lunalux_node_leave(lunalux_node(), ctx->audio_key);
 		} else {
 			blog(LOG_INFO,
 			     "[lunalux] '%s': deleted, so it is off the node and "
 			     "a controller's route to it is forgotten",
 			     name_of(ctx));
 			lunalux_node_remove(lunalux_node(), ctx->nmos_key);
+			lunalux_node_remove(lunalux_node(), ctx->audio_key);
 		}
 	}
 
 	close_receiver(ctx);
 	ll_i210_free(&ctx->image);
 	bfree(ctx->nmos_key);
+	bfree(ctx->audio_key);
 	bfree(ctx->patched_sdp);
+	bfree(ctx->patched_audio_sdp);
 	bfree(ctx->sdp);
 	bfree(ctx->iface);
 	bfree(ctx);
@@ -1026,13 +1160,17 @@ static void lunalux_source_update(void *data, obs_data_t *settings)
 	bool same_stream = mode == ctx->mode &&
 			   (mode == LL_MODE_NMOS || same_string(ctx->sdp, sdp)) &&
 			   same_string(ctx->iface, iface);
-	if (ctx->receiver && same_stream)
+	/* The sound alone counts as playing: a settings change that is not
+	 * the stream must not reopen a sound routed with no picture. */
+	if ((ctx->receiver || ctx->audio) && same_stream)
 		return;
 
 	/* Leaving NMOS mode lets go of whatever a controller had routed. */
-	if (mode != LL_MODE_NMOS && ctx->patched_sdp) {
+	if (mode != LL_MODE_NMOS) {
 		bfree(ctx->patched_sdp);
 		ctx->patched_sdp = NULL;
+		bfree(ctx->patched_audio_sdp);
+		ctx->patched_audio_sdp = NULL;
 	}
 
 	bool iface_changed = !same_string(ctx->iface, iface);
@@ -1222,11 +1360,14 @@ static void audio_summary(const struct lunalux_source *ctx, char *out, size_t le
 		info->sample_rate ? (double)stats.frames_filled * 1000.0 / info->sample_rate : 0.0;
 	snprintf(out, len,
 		 "Audio: %" PRIu16 " ch L%" PRIu16 " at %" PRIu32 " Hz, %s.\n"
-		 "%s\n"
+		 "%s%s\n"
 		 "%s.\n"
 		 "Lost %.1f ms, filled with silence, in %" PRIu64 " gap(s).",
 		 info->channels, info->bits, info->sample_rate, hearing,
-		 ctx->audio_started ? "Playing." : "Aligning with the picture…",
+		 ctx->audio_started ? "Playing" : "Aligning with the picture…",
+		 !ctx->audio_started ? ""
+		 : ctx->audio_routed ? ", routed to its own receiver."
+				     : ", from the picture's stream.",
 		 sync ? sync : "No sync figure", lost_ms, stats.gaps_filled);
 	lunalux_string_free(sync);
 }
@@ -1337,6 +1478,12 @@ static obs_properties_t *lunalux_source_properties(void *data)
 			 " in %" PRIu64 " gaps.%s\n\n%s",
 			 ctx->status, ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
 			 stats.frames_damaged, stats.packets_lost, stats.loss_events, decode, audio);
+	} else if (ctx && ctx->audio) {
+		/* N-10: a sound routed with no picture (or beside one this
+		 * source refused) is still playing, and says so. */
+		char audio[768];
+		audio_summary(ctx, audio, sizeof(audio));
+		snprintf(summary, sizeof(summary), "%s\n\n%s", ctx->status, audio);
 	} else {
 		snprintf(summary, sizeof(summary), "%s", ctx ? ctx->status : "");
 	}
