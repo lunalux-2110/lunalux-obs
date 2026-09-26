@@ -67,6 +67,13 @@ boundary is a repo boundary (ADR 0003).
   AVFoundation, no ffmpeg. A script that records must wait for
   `GetRecordStatus` to say the recording is over before quitting OBS: an
   active output makes OBS ask on quit, and an unattended OBS hangs there.
+- `scripts/n10-acceptance.sh` is the source's sound routed over NMOS
+  (N-10): a stand-in converter's `SDI 1` and `SDI 1/Audio` on the node,
+  patched from Bench's Connections API (the sound follows the picture),
+  the beeps on their flashes in OBS's recording, the sound unpatched and
+  patched alone, and a Bench restart, an OBS restart and a deletion each
+  applied to both receivers. Run it with `LUNALUX_ENGINE` pointing at the
+  engine the plugin was built against.
 - `scripts/obs10-acceptance.sh` is PyroWave through OBS (OBS-10): out,
   in, the node's adverts, quality against the same picture uncompressed,
   LAT-01's latency pair through OBS, a source pairing the output's own
@@ -85,7 +92,7 @@ boundary is a repo boundary (ADR 0003).
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
 
-## Three things about the source that are not obvious
+## Four things about the source that are not obvious
 - **The source's audio is placed by its first timestamp** (OBS-09). libobs
   snaps an async source's later audio blocks to contiguous unless one is
   70 ms off (`TS_SMOOTHING_THRESHOLD`), so lip-sync is set by the first
@@ -93,6 +100,15 @@ boundary is a repo boundary (ADR 0003).
   alignment before sending any, and stamps each block with the arrival
   stamp of the video of the same instant — the stamp the video frame
   already carries. A stream with no `m=audio` is a video-only source.
+- **A source is two NMOS receivers, and its sound is opened from both
+  descriptions** (N-10). `Cam 1` (video) and `Cam 1/Audio` (audio/L24,
+  audio/L16), named as a converter names its pair — description and label
+  alike, because that is what pairs them for Bench on a device every source
+  shares. The engine lines audio up with the picture only from *one*
+  description carrying both, so a routed sound is opened from
+  `ll_sdp_combine(picture, sound)`; an audio-only file alone would play
+  unaligned. A routed sound wins over the picture's own `m=audio`; with no
+  picture routed it plays alone.
 - **A fresh source's defaults are a working configuration, on purpose.**
   `get_defaults` asks the engine for the machine's media interface
   (`lunalux_media_interface`). Every test before OBS-08 used a configured

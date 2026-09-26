@@ -10,12 +10,18 @@ its picture and its sound as **two senders, each with its own SDP**. This
 joins them: the session lines are the video's, then the video's media
 section, then the audio's. Paste the result into the source (SDP mode).
 
-The audio's session-level `c=` line, if it has one, moves into its media
-section, because once the two are joined the session level belongs to the
-video. Nothing else is rewritten: each section keeps its own address,
-source filter, `ts-refclk` and `mediaclk`. When both declare the same PTP
-reference clock (a converter locked to the plant's grandmaster does), the
-source aligns the two by `mediaclk` at once.
+Routed over NMOS (N-10) the source does this itself: it has a receiver for
+the sound beside the one for the picture, and joins the two descriptions
+the same way (`ll_sdp_combine` in `src/source-state.c`). This script is the
+paste path's copy of that rule, and the two must agree.
+
+The audio's session-level `c=`, `a=ts-refclk`, `a=mediaclk` and
+`a=source-filter` lines move into its media section when the section has
+none of that kind, because once the two are joined the session level
+belongs to the video. Nothing else is rewritten: each section keeps its own
+address, source filter, `ts-refclk` and `mediaclk`. When both declare the
+same PTP reference clock (a converter locked to the plant's grandmaster
+does), the source aligns the two by `mediaclk` at once.
 
 Standard library only.
 """
@@ -53,11 +59,17 @@ def main():
         print(f"{sys.argv[2]} has no m=audio section", file=sys.stderr)
         return 1
 
-    # The audio's session-level connection line belongs to its section now.
-    audio_connection = [line for line in audio_session if line.startswith("c=")]
+    # The audio's session-level transport lines belong to its section now:
+    # the connection after the m= line, the attributes at the end.
     section = audio[0]
-    if audio_connection and not any(line.startswith("c=") for line in section):
-        section = [section[0]] + audio_connection + section[1:]
+    moved = {kind: [line for line in audio_session if line.startswith(kind)]
+             for kind in ("c=", "a=ts-refclk:", "a=mediaclk:", "a=source-filter:")}
+    lacks = {kind: not any(line.startswith(kind) for line in section) for kind in moved}
+    if lacks["c="]:
+        section = [section[0]] + moved["c="] + section[1:]
+    for kind in ("a=ts-refclk:", "a=mediaclk:", "a=source-filter:"):
+        if lacks[kind]:
+            section = section + moved[kind]
 
     out = video_session + video[0] + section
     sys.stdout.write("\r\n".join(out) + "\r\n")
