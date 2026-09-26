@@ -1,0 +1,15 @@
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:47644 on lo0.
+Picture: pyrowave at 2.0 bpp (ST 2110-22, compressed).
+A converter cannot receive this; a LunaLux viewer or source can.
+Clock: this machine's PTP clock.
+Audio: off — this output is sending pictures only.
+Started by a controller.
+Pending — stop and start the output to send destination 127.0.0.1:47640.
+
+Frames sent 18, dropped for want of a buffer 0.
+Packets 1716, late 25 (worst 4971591 ns), refused by the kernel 0.
+
+Encode: 4.00 ms a frame (worst 6.25), unpack 0.00 ms.
+Frames: 4:4:4 (I444 from OBS), written straight into the codec's surfaces: 0.00 ms a frame.
+On the wire: 45.0 Mbit/s. Frames the codec refused: 0.
+Frame slots skipped: 0 — a frame that took longer than its slot.
