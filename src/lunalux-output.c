@@ -75,6 +75,17 @@
  *    Nothing unpacks and nothing converts after that one pass. The
  *    uncompressed output is untouched: I210 in, pgroups out.
  *
+ * OBS-13 added an eighth:
+ *
+ * 8. **The node is told what the wire carries, never what the settings
+ *    say.** While a transmission runs, its NMOS senders are registered
+ *    from its own descriptions and what it was started with (`advert`,
+ *    `carriage.h`); stopped, from what the next start would send. Every
+ *    setting is one of three kinds (`ll_field_effect`): *live* (Send, the
+ *    name), *restarts the stream* (Picture, Audio, channels, shape — one
+ *    click each), or *next start* (the typed fields and the rate slider,
+ *    shown as pending). The panel says which beside each field.
+ *
  * O-04 added a sixth, and it is the one to read before changing anything
  * here:
  *
@@ -105,6 +116,7 @@
 #include "lunalux-source.h"
 #include "interface-name.h"
 #include "codec-choice.h"
+#include "carriage.h"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -276,14 +288,10 @@ struct lunalux_output {
 	uint64_t audio_silent_frames; /* consecutive, at the mix's rate */
 	bool audio_silence_reported;
 
-	/* What the running transmission's audio was started with, so the
-	 * panel can say when the settings have moved on from it — a shape
-	 * change takes effect at the next start, and an operator who does not
-	 * know that reads the old shape on the wire as the new one not
-	 * working. */
-	char running_shape[32];
-	long running_mix;
-	bool running_audio;
+	/* OBS-13: why the transmission starting now is a restart, said once
+	 * in its status and then cleared ("Restarted for the Picture change").
+	 * Empty for an ordinary start. */
+	char restart_note[160];
 
 	/* The engine this transmission's media clock comes from, when it is
 	 * not the module's.
@@ -388,6 +396,51 @@ static char *audio_nmos_key = NULL;
  * fix is on this side: do not tell the node about an essence this output is
  * not offering. */
 static bool audio_advertised = false;
+
+/*
+ * OBS-13: what the node is told comes from the transmission, not the
+ * settings.
+ *
+ * At the 2026-09-26 bench the output was sending ST 2110-20, the operator
+ * chose PyroWave in the panel, and every settings change re-registered the
+ * sender from the settings — so the node said `video/pyrowave` while the
+ * wire carried raw, Bench patched a PyroWave tile to it, and the tile
+ * showed NO SIGNAL. Now, while a transmission runs, the node is given its
+ * own descriptions and what it was started with (`ll_carriage_advertised`),
+ * and a settings change reaches the node only when it reaches the wire.
+ * Stopped, the node is given what the next start would send: a controller
+ * enabling a stopped sender *is* that start.
+ *
+ * Kept here rather than read off the sender, because the settings callback
+ * that re-advertises runs on OBS's UI thread and the sender is freed on
+ * whichever thread stops it. `lock` also serializes registrations, so a
+ * prediction cannot land after the running description it predates.
+ */
+static struct {
+	pthread_mutex_t lock;
+	bool sending;
+	struct ll_carriage carriage;
+	/* The running sender's own single-essence descriptions, video then
+	 * audio; the audio one NULL when the transmission carries none. */
+	char *sdp[2];
+} advert = {.lock = PTHREAD_MUTEX_INITIALIZER};
+
+/* The settings window, guarded because the node thread redraws it while
+ * the UI thread may be swapping it for a new one. */
+static pthread_mutex_t window_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* Set when the panel's status has changed under it (a start, a stop, a
+ * restart); the node thread redraws the window. From that thread rather
+ * than the one that set it, because the start that sets it may be running
+ * inside the window's own settings callback, and redrawing a properties
+ * view from inside its own callback rebuilds the widget being edited. */
+static volatile bool panel_redraw_due = false;
+
+/* What the operator's Send box last said, as acted on. The settings window
+ * edits the output's own settings object, so the old value cannot be read
+ * back afterwards; without this, any edit in a panel whose Send is unticked
+ * stopped a transmission a controller had started. */
+static bool send_applied = false;
 
 static pthread_t node_thread;
 static bool node_thread_running = false;
@@ -913,6 +966,32 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 }
 
 /*
+ * OBS-13: what these settings would put on the wire — every field
+ * `ll_carriage_diff` compares, resolved the way `config_from` resolves it,
+ * so an empty interface or audio destination compares as what it means.
+ */
+static void carriage_of(obs_data_t *settings, struct ll_carriage *out)
+{
+	memset(out, 0, sizeof(*out));
+	const char *codec = codec_of(settings);
+	snprintf(out->codec, sizeof(out->codec), "%s", codec ? codec : "");
+	out->bpp = obs_data_get_double(settings, S_BPP);
+	if (out->bpp <= 0.0)
+		out->bpp = 4.0;
+	const char *destination = obs_data_get_string(settings, S_DESTINATION);
+	snprintf(out->destination, sizeof(out->destination), "%s", destination ? destination : "");
+	char iface_scratch[64];
+	const char *iface = lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
+							iface_scratch, sizeof(iface_scratch));
+	snprintf(out->interface, sizeof(out->interface), "%s", iface ? iface : "");
+	out->audio = audio_destination_of(settings, out->audio_destination,
+					  sizeof(out->audio_destination));
+	out->mix = mix_channels(settings);
+	const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
+	snprintf(out->shape, sizeof(out->shape), "%s", shape ? shape : "");
+}
+
+/*
  * Tell this machine's node what this output is, and what it would send.
  *
  * Called at load, on every settings change, and again with the *running*
@@ -924,17 +1003,19 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
  * machine, all of this is written down and nothing happens, which is not an
  * error (ADR 0022 §"Degradation").
  */
-static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence essence)
+static void advertise_essence(obs_data_t *settings, const struct ll_carriage *carriage,
+			      const char *sdp, LlEssence essence)
 {
 	const char *key = essence == LlEssence_Audio ? audio_nmos_key : nmos_key;
 	if (!key || !lunalux_node())
 		return;
 
+	/* The name is the one setting that is live: renaming a sender changes
+	 * nothing on the wire. Everything else comes from `carriage` — the
+	 * running transmission's, while there is one (OBS-13). */
 	char scratch[160];
 	const char *name = label_of(settings, scratch, sizeof(scratch));
-	char iface_scratch[64];
-	const char *iface = lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
-							iface_scratch, sizeof(iface_scratch));
+	const char *iface = carriage->interface;
 
 	/* One device, two senders — and a controller's routing grid is a list
 	 * of labels, so each has to say which essence it is. */
@@ -943,7 +1024,7 @@ static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence e
 		 essence == LlEssence_Audio ? "audio" : "video");
 	const char *description = essence == LlEssence_Audio
 					  ? "What OBS is playing on this machine, as ST 2110-30"
-				  : codec_of(settings)
+				  : carriage->codec[0]
 					  ? "What OBS is showing on this machine, compressed, as ST 2110-22"
 					  : "What OBS is showing on this machine, as ST 2110-20";
 
@@ -1000,21 +1081,32 @@ static void advertise_essence(obs_data_t *settings, const char *sdp, LlEssence e
 /*
  * Advertise both essences, or take the one that is not there off the node.
  *
- * `sender` non-NULL asks each essence's description of the *running*
- * sender; NULL asks for the prediction. Either way an essence this output
- * is not carrying is **removed** rather than left behind: a controller
- * offered a sound sender that no longer exists is a controller about to
- * route to nothing.
+ * While a transmission runs, each essence is advertised with the running
+ * sender's own description and what it was started with; stopped, with the
+ * prediction from `settings`. A settings change made while sending reaches
+ * the node when it reaches the wire and not before (OBS-13) — the name on
+ * the network excepted, which is only a name.
+ *
+ * Either way an essence this output is not carrying is **removed** rather
+ * than left behind: a controller offered a sound sender that no longer
+ * exists is a controller about to route to nothing.
  */
-static void advertise(obs_data_t *settings, LlSender *sender)
+static void advertise(obs_data_t *settings)
 {
 	if (!lunalux_node())
 		return;
 
+	struct ll_carriage wanted;
+	carriage_of(settings, &wanted);
+
+	pthread_mutex_lock(&advert.lock);
+	const bool sending = advert.sending;
+	const struct ll_carriage *carriage =
+		ll_carriage_advertised(sending ? &advert.carriage : NULL, &wanted);
 	const LlEssence essences[2] = {LlEssence_Video, LlEssence_Audio};
 	for (int i = 0; i < 2; i++) {
-		char *sdp = sender ? lunalux_sender_sdp(sender, essences[i]) : NULL;
-		if (sender && !sdp) {
+		const char *sdp = sending ? advert.sdp[i] : NULL;
+		if (sending && !sdp) {
 			/* Running, and carrying no such essence. */
 			if (essences[i] == LlEssence_Audio && audio_nmos_key && audio_advertised) {
 				lunalux_node_remove(lunalux_node(), audio_nmos_key);
@@ -1022,17 +1114,41 @@ static void advertise(obs_data_t *settings, LlSender *sender)
 			}
 			continue;
 		}
-		advertise_essence(settings, sdp, essences[i]);
-		lunalux_string_free(sdp);
+		advertise_essence(settings, carriage, sdp, essences[i]);
 	}
 
 	/* Not running, and audio switched off in the settings: the sender
 	 * that would have carried it should not be on the node either. */
-	if (!sender && audio_nmos_key && audio_advertised &&
-	    !obs_data_get_bool(settings, S_AUDIO)) {
+	if (!sending && audio_nmos_key && audio_advertised && !wanted.audio) {
 		lunalux_node_remove(lunalux_node(), audio_nmos_key);
 		audio_advertised = false;
 	}
+	pthread_mutex_unlock(&advert.lock);
+}
+
+/*
+ * Record what the transmission starting now carries, or that there is
+ * none (`sender` NULL). Called before the node is told anything, so the
+ * next advertisement — from whichever thread — describes this.
+ */
+static void advert_set_running(LlSender *sender, const struct ll_carriage *carriage)
+{
+	pthread_mutex_lock(&advert.lock);
+	for (int i = 0; i < 2; i++) {
+		bfree(advert.sdp[i]);
+		advert.sdp[i] = NULL;
+	}
+	advert.sending = sender != NULL;
+	if (sender) {
+		advert.carriage = *carriage;
+		const LlEssence essences[2] = {LlEssence_Video, LlEssence_Audio};
+		for (int i = 0; i < 2; i++) {
+			char *sdp = lunalux_sender_sdp(sender, essences[i]);
+			advert.sdp[i] = sdp ? bstrdup(sdp) : NULL;
+			lunalux_string_free(sdp);
+		}
+	}
+	pthread_mutex_unlock(&advert.lock);
 }
 
 /*
@@ -1065,13 +1181,14 @@ static void log_presence(void)
 	lunalux_string_free(presence);
 }
 
-/* Re-advertise from whatever the output's settings are now. */
-static void advertise_current(LlSender *sender)
+/* Re-advertise: the running transmission if there is one, whatever the
+ * output's settings are now if not. */
+static void advertise_current(void)
 {
 	obs_data_t *settings = obs_output_get_settings(the_output);
 	if (!settings)
 		return;
-	advertise(settings, sender);
+	advertise(settings);
 	obs_data_release(settings);
 }
 
@@ -1216,6 +1333,10 @@ static void log_session_summary(struct lunalux_output *ctx)
 static bool output_start(void *data)
 {
 	struct lunalux_output *ctx = data;
+	/* Taken now so no failure below can leave it for a later start. */
+	char restart_note[sizeof(ctx->restart_note)];
+	snprintf(restart_note, sizeof(restart_note), "%s", ctx->restart_note);
+	ctx->restart_note[0] = '\0';
 
 	if (!lunalux_engine()) {
 		set_status(ctx, "The LunaLux engine is not running. See the OBS log.");
@@ -1268,6 +1389,11 @@ static bool output_start(void *data)
 	ctx->iface = bstrdup(config.interface ? config.interface : "");
 	char scratch[160];
 	ctx->label = bstrdup(label_of(settings, scratch, sizeof(scratch)));
+	/* OBS-13: what this transmission carries, taken from the same
+	 * settings the sender is opened with. From here until it stops, this
+	 * is what the node is told — whatever the settings go on to say. */
+	struct ll_carriage carriage;
+	carriage_of(settings, &carriage);
 	obs_data_release(settings);
 
 	LlSender *sender = NULL;
@@ -1296,6 +1422,9 @@ static bool output_start(void *data)
 			 (ctx->info.compressed && codec) ? codec : "");
 		ctx->bpp = obs_data_get_double(codec_settings, S_BPP);
 		obs_data_release(codec_settings);
+		/* The engine's word on the picture, over the settings'. */
+		snprintf(carriage.codec, sizeof(carriage.codec), "%s", ctx->codec);
+		carriage.audio = ctx->info.audio_channels != 0;
 	}
 	ctx->refused[0] = '\0';
 	ctx->started_ns = os_gettime_ns();
@@ -1323,11 +1452,6 @@ static bool output_start(void *data)
 		ctx->source_channels = embedding(shape_settings) ? (uint16_t)mix
 								 : ctx->audio_channels;
 		ctx->replicate = ctx->audio_channels && replicating(shape_settings);
-		const char *shape = obs_data_get_string(shape_settings, S_AUDIO_SHAPE);
-		snprintf(ctx->running_shape, sizeof(ctx->running_shape), "%s",
-			 shape ? shape : "");
-		ctx->running_mix = mix;
-		ctx->running_audio = obs_data_get_bool(shape_settings, S_AUDIO);
 		obs_data_release(shape_settings);
 	}
 
@@ -1563,24 +1687,30 @@ static bool output_start(void *data)
 	const bool rate_refused = converter_refuses_rate(ctx->info.fps_num, ctx->info.fps_den);
 	/* OBS-10: what the picture is, said first, because it decides who can
 	 * receive it — a converter cannot decode PyroWave. */
-	char carriage[160];
+	char picture[160];
 	if (ctx->codec[0])
-		snprintf(carriage, sizeof(carriage),
+		snprintf(picture, sizeof(picture),
 			 "\nPicture: %s at %.1f bpp (ST 2110-22, compressed).\n"
 			 "A converter cannot receive this; a LunaLux viewer or source can.",
 			 ctx->codec, ctx->bpp);
 	else
-		snprintf(carriage, sizeof(carriage), "\nPicture: uncompressed (ST 2110-20).");
+		snprintf(picture, sizeof(picture), "\nPicture: uncompressed (ST 2110-20).");
+	/* OBS-13: where the picture leaves from, beside where it goes. */
+	char from[96] = {0};
+	if (ctx->iface && ctx->iface[0])
+		snprintf(from, sizeof(from), " on %s", ctx->iface);
 	set_status(ctx,
-		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s.%s"
-		   "\nClock: %s.%s%s%s",
+		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s%s.%s"
+		   "\nClock: %s.%s%s%s%s%s",
 		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
-		   colorimetry_name(config.colorimetry), ctx->destination, carriage, clock_why, sound,
+		   colorimetry_name(config.colorimetry), ctx->destination, from, picture, clock_why,
+		   sound,
 		   rate_refused ? "\n\n30 fps: a Blackmagic 2110 converter refuses this rate."
 				  "\nIts patch fails with 400 \"SDP format refused\"."
 				  "\nFor a converter, set Settings → Video → FPS to 60."
 				: "",
-		   ctx->started_by_controller ? "\nStarted by a controller." : "");
+		   ctx->started_by_controller ? "\nStarted by a controller." : "",
+		   restart_note[0] ? "\n" : "", restart_note);
 	if (rate_refused)
 		blog(LOG_WARNING,
 		     "[lunalux] the canvas is 30 fps. Blackmagic 2110 converters refuse 30 fps "
@@ -1624,7 +1754,9 @@ static bool output_start(void *data)
 	 * the wire — in that order, so a controller that reads the node
 	 * between the two finds a sender it can route from rather than one
 	 * claiming to send something it has not described. */
-	advertise_current(ctx->sender);
+	advert_set_running(ctx->sender, &carriage);
+	advertise_current();
+	panel_redraw_due = true;
 	if (lunalux_node()) {
 		if (nmos_key)
 			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
@@ -1694,7 +1826,10 @@ static void output_stop(void *data, uint64_t ts)
 	}
 	ctx->audio_channels = 0;
 	ctx->source_channels = 0;
-	advertise_current(NULL);
+	/* Stopped: the node is told what the next start would send. */
+	advert_set_running(NULL, NULL);
+	advertise_current();
+	panel_redraw_due = true;
 }
 
 /*
@@ -2020,12 +2155,13 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 static void output_update(void *data, obs_data_t *settings)
 {
 	UNUSED_PARAMETER(data);
-	/* What this machine offers a controller is part of the settings, so a
-	 * change to any of it is re-advertised. A change that matters to the
-	 * transmission itself takes effect when it is next started — a live
-	 * sender is a group somebody is watching, and reopening it under them
-	 * to apply a typed character is not a kindness. */
-	advertise(settings, NULL);
+	/* Re-advertised on every change, and `advertise` decides what that
+	 * means: stopped, the node learns what the next start will send;
+	 * sending, it goes on hearing what the wire carries, renamed if the
+	 * name changed (OBS-13). Whether a change restarts the stream is the
+	 * panel's business (`apply_settings`), not this callback's — a
+	 * controller's own changes come through here too. */
+	advertise(settings);
 }
 
 static void output_destroy(void *data)
@@ -2112,6 +2248,49 @@ static void stop_sending(void)
 {
 	if (the_output && obs_output_active(the_output))
 		obs_output_stop(the_output);
+}
+
+/* How long a restart waits for libobs to finish stopping. The wait is for
+ * one thread to disconnect the raw callbacks, which takes milliseconds. */
+#define RESTART_WAIT_MS 3000
+
+/*
+ * Stop the transmission and start it again with the settings as they are
+ * now, keeping who started it. `why` goes in the log and, as `note`, in
+ * the new transmission's status.
+ *
+ * The wait is load-bearing. `output_stop` returns with libobs's `active`
+ * flag still set: `obs_output_end_data_capture` clears it on a thread of
+ * its own (`end_data_capture_thread`). `start_sending` reads an active
+ * output as already started, so starting straight after a stop could do
+ * nothing at all and leave the output stopped.
+ */
+static void restart_sending(const char *why, const char *note)
+{
+	if (!the_output || !obs_output_active(the_output))
+		return;
+	const bool theirs = the_context && the_context->started_by_controller;
+	blog(LOG_INFO, "[lunalux] restarting the transmission %s — the picture will break for a "
+		       "moment",
+	     why);
+	stop_sending();
+	for (int waited = 0; obs_output_active(the_output) && waited < RESTART_WAIT_MS;
+	     waited += 10)
+		os_sleep_ms(10);
+	if (obs_output_active(the_output)) {
+		blog(LOG_WARNING, "[lunalux] the output did not finish stopping within %d ms; "
+				  "not restarting it",
+		     RESTART_WAIT_MS);
+		if (the_context)
+			set_status(the_context, "Stopped to restart, and OBS did not finish "
+						"stopping in time.\nStart the output again.");
+		panel_redraw_due = true;
+		return;
+	}
+	if (the_context)
+		snprintf(the_context->restart_note, sizeof(the_context->restart_note), "%s",
+			 note ? note : "");
+	start_sending(theirs);
 }
 
 /*
@@ -2206,20 +2385,16 @@ static void pump_audio_node(void)
 	persist_settings(settings);
 
 	/*
-	 * Settings normally take effect at the next start — a live sender is
-	 * a group somebody is watching, and reopening it to apply a typed
-	 * character is not a kindness. This one is the exception, because the
-	 * controller asked for a *state* and "it will happen next time" is
-	 * not that state. The video goes with it for the length of one
-	 * restart; that cost is decision 6, and it is said out loud.
+	 * Audio on or off restarts the stream, from the panel and from a
+	 * controller alike (OBS-13, `ll_field_effect`): a controller asked for
+	 * a *state*, and "it will happen next time" is not that state. The
+	 * video goes with it for the length of one restart; that cost is
+	 * decision 6, and it is said out loud.
 	 */
-	if (obs_output_active(the_output)) {
-		const bool theirs = the_context && the_context->started_by_controller;
-		blog(LOG_INFO, "[lunalux] restarting the transmission to change what it carries "
-			       "— the video will break for a moment");
-		stop_sending();
-		start_sending(theirs);
-	}
+	restart_sending(wanted ? "for a controller switching the audio on"
+			       : "for a controller switching the audio off",
+			wanted ? "Restarted: a controller switched the audio on."
+			       : "Restarted: a controller switched the audio off.");
 	obs_data_release(settings);
 }
 
@@ -2295,10 +2470,33 @@ static void watch_encoder(void)
 	obs_data_t *settings = obs_output_get_settings(the_output);
 	if (settings) {
 		obs_data_set_bool(settings, S_SEND, false);
+		send_applied = false;
 		persist_settings(settings);
 		obs_data_release(settings);
 	}
 	stop_sending();
+}
+
+/*
+ * Redraw the settings window when what it says has changed under it — a
+ * start, a stop, a restart. The panel is drawn when it opens; without this
+ * an operator who changed the Picture read the old transmission's status
+ * until they closed and reopened it.
+ *
+ * On this thread, never the one that asked: see `panel_redraw_due`.
+ */
+static void redraw_panel(void)
+{
+	if (!panel_redraw_due)
+		return;
+	panel_redraw_due = false;
+	pthread_mutex_lock(&window_lock);
+	obs_source_t *window = settings_window ? obs_source_get_ref(settings_window) : NULL;
+	pthread_mutex_unlock(&window_lock);
+	if (!window)
+		return;
+	obs_source_update_properties(window);
+	obs_source_release(window);
 }
 
 static void *node_loop(void *unused)
@@ -2308,6 +2506,7 @@ static void *node_loop(void *unused)
 	while (!node_thread_stop) {
 		pump_node();
 		watch_encoder();
+		redraw_panel();
 		os_sleep_ms(NODE_POLL_MS);
 	}
 	return NULL;
@@ -2447,20 +2646,23 @@ static void summarize(char *out, size_t len)
 				 (double)ctx->info.audio_sample_rate,
 			 clock, level);
 
-	/* OBS-06: the settings have moved on from what is running. An audio
-	 * change takes effect at the next start (a live sender is a group
-	 * somebody is watching), and an operator who is not told so reads the
-	 * old shape on the wire as the new one not working. */
-	char pending[192] = {0};
+	/* OBS-06, widened by OBS-13: the settings have moved on from what is
+	 * running. A typed field waits for the next start, and an operator who
+	 * is not told so reads the old value on the wire as the new one not
+	 * working. One line, straight under the status, which is what the wire
+	 * carries now. */
+	char pending[512] = {0};
 	obs_data_t *settings = the_output ? obs_output_get_settings(the_output) : NULL;
 	if (settings) {
-		const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
-		if (obs_data_get_bool(settings, S_AUDIO) != ctx->running_audio ||
-		    strcmp(shape ? shape : "", ctx->running_shape) != 0 ||
-		    mix_channels(settings) != ctx->running_mix)
-			snprintf(pending, sizeof(pending),
-				 "\n\nThe audio settings have changed since this started.\n"
-				 "Stop and start the output to send them.");
+		struct ll_carriage wanted;
+		carriage_of(settings, &wanted);
+		char line[480] = {0};
+		pthread_mutex_lock(&advert.lock);
+		if (advert.sending)
+			ll_pending_line(&advert.carriage, &wanted, line, sizeof(line));
+		pthread_mutex_unlock(&advert.lock);
+		if (line[0])
+			snprintf(pending, sizeof(pending), "\n%s", line);
 		obs_data_release(settings);
 	}
 
@@ -2506,13 +2708,13 @@ static void summarize(char *out, size_t len)
 	}
 
 	snprintf(out, len,
-		 "%s\n\n"
+		 "%s%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s%s",
-		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound,
-		 pending);
+		 "kernel %" PRIu64 ".%s%s",
+		 ctx->status, pending, stats.frames_sent, ctx->frames_no_buffer,
+		 stats.packets_sent, stats.packets_late, stats.late_ns_max, stats.drops_send_blocked,
+		 encode, sound);
 }
 
 /* The codecs in `listing` that can encode, as picker entries: the codec
@@ -2586,9 +2788,9 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_set_long_description(destination, obs_module_text("Output.Destination.Hint"));
 
 	obs_property_t *iface =
-		obs_properties_add_list(props, S_INTERFACE, obs_module_text("Interface"),
+		obs_properties_add_list(props, S_INTERFACE, obs_module_text("Output.Interface"),
 					OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_property_set_long_description(iface, obs_module_text("Interface.Hint"));
+	obs_property_set_long_description(iface, obs_module_text("Output.Interface.Hint"));
 	fill_interfaces(iface);
 
 	obs_property_t *label = obs_properties_add_text(props, S_LABEL,
@@ -2729,20 +2931,68 @@ static void persist_settings(obs_data_t *settings)
 	obs_output_update(the_output, settings);
 }
 
+/*
+ * OBS-13: a change to a field that restarts the stream (`ll_field_effect`)
+ * made while sending restarts it now, so the wire and the node carry what
+ * the panel shows. The Picture restarts like the Audio does — one rule for
+ * both. A typed field or a slider waits for the next start and is shown as
+ * pending instead: restarting on every keystroke would be a stream that
+ * never settles.
+ *
+ * Decided against what the transmission was started with, not against the
+ * previous settings, so reverting a change before anything restarted is no
+ * change, and a restart picks up everything pending with it.
+ */
+static void restart_for(obs_data_t *settings)
+{
+	struct ll_carriage wanted;
+	carriage_of(settings, &wanted);
+	pthread_mutex_lock(&advert.lock);
+	const unsigned diff = advert.sending ? ll_carriage_diff(&advert.carriage, &wanted) : 0;
+	pthread_mutex_unlock(&advert.lock);
+	if (!ll_carriage_needs_restart(diff))
+		return;
+
+	char names[128];
+	ll_fields_named(diff, LL_EFFECT_RESTARTS, names, sizeof(names));
+	char also[160];
+	ll_fields_named(diff, LL_EFFECT_NEXT_START, also, sizeof(also));
+	const bool several = strstr(names, " and ") != NULL;
+	char why[192];
+	snprintf(why, sizeof(why), "to send the new %s", names);
+	char note[sizeof(the_context->restart_note)];
+	if (also[0])
+		snprintf(note, sizeof(note), "Restarted for the %s change%s.\n%s went with it.",
+			 names, several ? "s" : "", also);
+	else
+		snprintf(note, sizeof(note), "Restarted for the %s change%s.", names,
+			 several ? "s" : "");
+	restart_sending(why, note);
+}
+
 static void apply_settings(obs_data_t *settings)
 {
 	if (!the_output)
 		return;
 
 	const bool wanted = obs_data_get_bool(settings, S_SEND);
+	/* Only a change to Send starts or stops anything. The panel's Send is
+	 * the operator's own switch, and it reads unticked through a
+	 * transmission a controller started — so acting on its value rather
+	 * than on its change stopped that transmission whenever the operator
+	 * touched any other field. */
+	const bool send_changed = wanted != send_applied;
+	send_applied = wanted;
 	const bool active = obs_output_active(the_output);
 
 	persist_settings(settings);
 
 	if (wanted && !active)
 		start_sending(false);
-	else if (!wanted && active)
+	else if (!wanted && active && send_changed)
 		stop_sending();
+	else if (active)
+		restart_for(settings);
 }
 
 /* ------------------------------------------------------------------ */
@@ -2827,17 +3077,20 @@ static void open_settings(void *unused)
 	 * than when its window closed, because nothing tells a plugin that it
 	 * did. The window holds its own reference while it is open, so this
 	 * is safe even if the operator left it open. */
-	obs_source_release(settings_window);
-
 	obs_data_t *settings = obs_output_get_settings(the_output);
-	settings_window = obs_source_create_private(SETTINGS_ID, obs_module_text("Output.Name"),
-						   settings);
+	obs_source_t *window = obs_source_create_private(SETTINGS_ID, obs_module_text("Output.Name"),
+							 settings);
 	obs_data_release(settings);
-	if (!settings_window) {
+	pthread_mutex_lock(&window_lock);
+	obs_source_t *previous = settings_window;
+	settings_window = window;
+	pthread_mutex_unlock(&window_lock);
+	obs_source_release(previous);
+	if (!window) {
 		blog(LOG_WARNING, "[lunalux] could not open the output settings");
 		return;
 	}
-	obs_frontend_open_source_properties(settings_window);
+	obs_frontend_open_source_properties(window);
 }
 
 static void menu_start(void *unused)
@@ -2877,7 +3130,7 @@ static void frontend_event(enum obs_frontend_event event, void *unused)
 	}
 	obs_output_set_media(the_output, obs_get_video(), obs_get_audio());
 
-	advertise(settings, NULL);
+	advertise(settings);
 	log_presence();
 
 	node_thread_stop = false;
@@ -2886,7 +3139,8 @@ static void frontend_event(enum obs_frontend_event event, void *unused)
 		blog(LOG_WARNING, "[lunalux] no NMOS poller: a controller cannot start this "
 				  "machine's output");
 
-	if (obs_data_get_bool(settings, S_SEND)) {
+	send_applied = obs_data_get_bool(settings, S_SEND);
+	if (send_applied) {
 		blog(LOG_INFO, "[lunalux] the output was left on; starting it");
 		start_sending(false);
 	}
@@ -2960,8 +3214,11 @@ void lunalux_output_unload(void)
 	}
 	audio_advertised = false;
 
-	obs_source_release(settings_window);
+	pthread_mutex_lock(&window_lock);
+	obs_source_t *window = settings_window;
 	settings_window = NULL;
+	pthread_mutex_unlock(&window_lock);
+	obs_source_release(window);
 	obs_output_release(the_output);
 	the_output = NULL;
 	bfree(nmos_key);

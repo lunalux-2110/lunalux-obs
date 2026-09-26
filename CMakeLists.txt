@@ -75,6 +75,7 @@ add_library(lunalux-obs MODULE
     src/audio-drift.c
     src/interface-name.c
     src/codec-choice.c
+    src/carriage.c
     src/source-state.c)
 
 target_include_directories(lunalux-obs PRIVATE
@@ -165,3 +166,10 @@ add_executable(test-codec-choice tests/test_codec_choice.c src/codec-choice.c)
 target_include_directories(test-codec-choice PRIVATE src)
 target_compile_options(test-codec-choice PRIVATE -Wall -Wextra -Werror)
 add_test(NAME codec-choice COMMAND test-codec-choice)
+
+# OBS-13: what the node advertises is what the wire carries, and what each
+# setting needs to reach the wire.
+add_executable(test-carriage tests/test_carriage.c src/carriage.c)
+target_include_directories(test-carriage PRIVATE src)
+target_compile_options(test-carriage PRIVATE -Wall -Wextra -Werror)
+add_test(NAME carriage COMMAND test-carriage)
