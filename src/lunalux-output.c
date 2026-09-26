@@ -190,6 +190,10 @@
  * OBS-10 did, instead of OBS-11's planar 4:4:4 — the "before" of a
  * before/after measurement on one build. Said in the log, loudly. */
 #define CODEC_PGROUPS_ENV "LUNALUX_OBS_CODEC_PGROUPS"
+/* LUNALUX_OBS_TEST_SETTINGS: a path. A JSON file put there is applied to
+ * the running output exactly as a panel edit is, then deleted (OBS-13,
+ * `watch_test_settings`). Said in the log, loudly. */
+#define TEST_SETTINGS_ENV "LUNALUX_OBS_TEST_SETTINGS"
 /* How often the encoder's cost is judged: once a second, the interval the
  * engine's counters are designed around (C-08). */
 #define ENCODE_CHECK_MS 1000
@@ -2477,6 +2481,69 @@ static void watch_encoder(void)
 	stop_sending();
 }
 
+static void summarize(char *out, size_t len);
+static void apply_settings(obs_data_t *settings);
+
+/*
+ * LUNALUX_OBS_TEST_SETTINGS, on OBS's UI thread: merge the file's settings
+ * into the output's and apply them the way the settings window does —
+ * the window edits the output's own settings object and then calls
+ * `apply_settings` with it — then log what the panel would now say, so a
+ * script can read the status and the pending line.
+ */
+static void apply_test_settings(void *param)
+{
+	obs_data_t *changes = param;
+	if (!the_output) {
+		obs_data_release(changes);
+		return;
+	}
+	blog(LOG_WARNING, "[lunalux] TEST: applying settings as the panel would (%s): %s",
+	     TEST_SETTINGS_ENV, obs_data_get_json(changes));
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	obs_data_apply(settings, changes);
+	apply_settings(settings);
+	obs_data_release(settings);
+	obs_data_release(changes);
+
+	char panel[3072];
+	summarize(panel, sizeof(panel));
+	blog(LOG_INFO, "[lunalux] TEST: the panel says:\n%s\n[end of panel]", panel);
+}
+
+/*
+ * The one way an unattended run can edit a running output's settings. The
+ * panel is a private source, which obs-websocket cannot see, and writing
+ * `output.json` is read only at launch — so OBS-13's acceptance, which is
+ * about what happens when a setting changes *while sending*, had no way in.
+ * Off unless the variable is set; the file is read on this thread and
+ * applied on OBS's UI thread, where the panel's own edits run.
+ */
+static void watch_test_settings(void)
+{
+	static const char *path = NULL;
+	static bool looked = false;
+	if (!looked) {
+		looked = true;
+		const char *env = getenv(TEST_SETTINGS_ENV);
+		path = env && *env ? env : NULL;
+		if (path)
+			blog(LOG_WARNING,
+			     "[lunalux] TEST: a settings file at %s will be applied as a panel edit "
+			     "(%s). Unset it for real use.",
+			     path, TEST_SETTINGS_ENV);
+	}
+	if (!path || !os_file_exists(path))
+		return;
+	obs_data_t *changes = obs_data_create_from_json_file(path);
+	os_unlink(path);
+	if (!changes) {
+		blog(LOG_WARNING, "[lunalux] TEST: %s is not a JSON object; ignored", path);
+		return;
+	}
+	obs_queue_task(OBS_TASK_UI, apply_test_settings, changes, false);
+}
+
 /*
  * Redraw the settings window when what it says has changed under it — a
  * start, a stop, a restart. The panel is drawn when it opens; without this
@@ -2507,6 +2574,7 @@ static void *node_loop(void *unused)
 		pump_node();
 		watch_encoder();
 		redraw_panel();
+		watch_test_settings();
 		os_sleep_ms(NODE_POLL_MS);
 	}
 	return NULL;

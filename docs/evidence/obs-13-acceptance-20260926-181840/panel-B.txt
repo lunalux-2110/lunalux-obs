@@ -1,0 +1,14 @@
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:47640 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: L24 48000 Hz, 2 channels, to 127.0.0.1:47642.
+Pending — stop and start the output to send destination 127.0.0.1:47644 and audio destination 127.0.0.1:47646.
+
+Frames sent 90, dropped for want of a buffer 0.
+Packets 136531, late 709 (worst 3998452 ns), refused by the kernel 0.
+
+Audio sample frames 100322, dropped 0, silence 7664, clipped samples 0.
+Buffered 50.7 ms (peak 77.7 ms) — that is how far this machine's sound is behind its picture.
+Audio clock: measuring OBS against the media clock.
+The first figure takes about 81 s.
+Programme audio: peak -6.0 dBFS since this started.

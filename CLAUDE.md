@@ -101,6 +101,17 @@ boundary is a repo boundary (ADR 0003).
   (`LUNALUX_OBS_CODEC_PGROUPS=1`) and after on one build, after again on an
   I444 canvas, quality, and LAT-01's latency for all three. It installs its
   own plugin build and puts back whatever was installed.
+- `scripts/obs13-acceptance.sh` is "the node advertises what the wire
+  carries" (OBS-13): one OBS launch in which settings are changed *while
+  sending* — a destination (pending, no restart), the Picture to PyroWave
+  (a restart; the node sampled at 20 Hz through it), a rate, the name
+  (live), Audio off, and a panel edit over a controller's transmission.
+  It changes a running OBS's settings through the plugin's test hook,
+  `LUNALUX_OBS_TEST_SETTINGS` (a JSON file applied as a panel edit, after
+  which the plugin logs what the panel says) — the panel is a private
+  source obs-websocket cannot reach, and `output.json` is read only at
+  launch. It installs its own plugin build and puts back whatever was
+  installed.
 - **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
   or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
   output's picker lists what that directory can encode; a source advertises
@@ -139,7 +150,19 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Seven things about the output that are not obvious
+## Eight things about the output that are not obvious
+- **The node is told what the wire carries, never what the settings say**
+  (OBS-13). While sending, both NMOS senders are registered from the
+  running sender's own descriptions and what it was started with
+  (`advert` in `lunalux-output.c`); stopped, from what the next start
+  would send. Each setting is *live* (Send, the name), *restarts the
+  stream* (Picture, Audio, channels, shape) or *next start* (the typed
+  fields and the rate slider, shown as one pending line) —
+  `ll_field_effect` in `carriage.c` decides, and the panel says it beside
+  each field. The settings window edits the output's own settings object
+  in place, so the previous value of a field cannot be read back in the
+  update callback: a change is judged against the running carriage, and
+  Send against `send_applied`.
 - **OBS gives an output no user interface of its own.** The settings panel
   is a hidden *source* type whose properties are the output's, opened from
   the Tools menu with `obs_frontend_open_source_properties`. It is the only

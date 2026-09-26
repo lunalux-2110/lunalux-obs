@@ -1,0 +1,10 @@
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:47640 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: off — this output is sending pictures only.
+Started by a controller.
+Restarted for the Picture change.
+Destination went with it.
+
+Frames sent 0, dropped for want of a buffer 0.
+Packets 0, late 0 (worst 0 ns), refused by the kernel 0.
