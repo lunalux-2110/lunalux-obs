@@ -291,6 +291,12 @@ settings.update({
     # embed carve (OBS-05) made this run advertise 16 channels and fail
     # criterion 8 for a reason that had nothing to do with it (OBS-06).
     "audio_shape": "2110",
+    # Pinned for the same reason (OBS-13): an owner who last chose
+    # PyroWave made this run send it, and a compressed picture's sound is
+    # a session of its own, so criterion 9's receiver found no audio in the
+    # picture's description and failed for a reason that was not the
+    # output's.
+    "codec": "raw",
 })
 with open(path, "w") as handle:
     json.dump(settings, handle, indent=4)
