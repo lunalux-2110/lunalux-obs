@@ -1,0 +1,11 @@
+encode_ms=3.00
+encode_worst_ms=9.21
+unpack_ms=0.00
+pixels=planar444
+from=I444
+pixel_ms=0.526
+surface=1
+slots_skipped=0
+packets_late=62
+obs_lag_skipped=0
+obs_cpu=50.1
