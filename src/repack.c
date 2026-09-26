@@ -179,3 +179,67 @@ bool ll_pgroups_pack_i210(uint8_t *dst, size_t dst_len, size_t dst_row_bytes, ui
 	}
 	return true;
 }
+
+/* The three destination planes hold `height` rows of `width` uint16 each. */
+static bool planar444_fits(uint8_t *const dst[3], const size_t dst_stride[3],
+			   const size_t dst_len[3], uint32_t width, uint32_t height)
+{
+	if (!dst || !dst_stride || !dst_len || width == 0 || height == 0)
+		return false;
+	for (int p = 0; p < 3; p++) {
+		if (!dst[p] || dst_stride[p] < (size_t)width * 2)
+			return false;
+		if (dst_len[p] < dst_stride[p] * (height - 1) + (size_t)width * 2)
+			return false;
+	}
+	return true;
+}
+
+bool ll_planar444_from_i444(uint8_t *const dst[3], const size_t dst_stride[3],
+			    const size_t dst_len[3], uint32_t width, uint32_t height,
+			    const uint8_t *const plane[3], const uint32_t linesize[3])
+{
+	if (!planar444_fits(dst, dst_stride, dst_len, width, height) || !plane || !linesize)
+		return false;
+	for (int p = 0; p < 3; p++)
+		if (!plane[p] || linesize[p] < width)
+			return false;
+
+	for (int p = 0; p < 3; p++) {
+		for (uint32_t y = 0; y < height; y++) {
+			const uint8_t *in = plane[p] + (size_t)y * linesize[p];
+			uint16_t *out = (uint16_t *)(dst[p] + (size_t)y * dst_stride[p]);
+			/* A plain loop the compiler vectorises: widen, shift,
+			 * or. Nothing in it depends on the previous sample. */
+			for (uint32_t x = 0; x < width; x++) {
+				const uint16_t v = in[x];
+				out[x] = (uint16_t)((v << 8) | (v >> 2));
+			}
+		}
+	}
+	return true;
+}
+
+bool ll_planar444_from_p416(uint8_t *const dst[3], const size_t dst_stride[3],
+			    const size_t dst_len[3], uint32_t width, uint32_t height,
+			    const uint8_t *const plane[2], const uint32_t linesize[2])
+{
+	if (!planar444_fits(dst, dst_stride, dst_len, width, height) || !plane || !linesize)
+		return false;
+	if (!plane[0] || !plane[1] || linesize[0] < width * 2 || linesize[1] < width * 4)
+		return false;
+
+	for (uint32_t y = 0; y < height; y++) {
+		memcpy(dst[0] + (size_t)y * dst_stride[0], plane[0] + (size_t)y * linesize[0],
+		       (size_t)width * 2);
+
+		const uint16_t *pairs = (const uint16_t *)(plane[1] + (size_t)y * linesize[1]);
+		uint16_t *cb = (uint16_t *)(dst[1] + (size_t)y * dst_stride[1]);
+		uint16_t *cr = (uint16_t *)(dst[2] + (size_t)y * dst_stride[2]);
+		for (uint32_t x = 0; x < width; x++) {
+			cb[x] = pairs[2 * x];
+			cr[x] = pairs[2 * x + 1];
+		}
+	}
+	return true;
+}
