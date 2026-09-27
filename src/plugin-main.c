@@ -152,8 +152,10 @@ bool obs_module_load(void)
 	 * finished — see lunalux-output.c.
 	 */
 	lunalux_output_load();
-	blog(LOG_INFO, "[lunalux] loaded version %s (ST 2110-20 source and output, arm64 macOS)",
-	     PLUGIN_VERSION);
+	blog(LOG_INFO,
+	     "[lunalux] loaded version %s, built for OBS %s, engine %s "
+	     "(ST 2110-20 source and output, arm64 macOS)",
+	     PLUGIN_VERSION, PLUGIN_OBS_VERSION, lunalux_version());
 	return true;
 }
 

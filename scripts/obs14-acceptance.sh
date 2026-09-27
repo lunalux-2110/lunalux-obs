@@ -279,7 +279,7 @@ check $? "the output started and wrote its description"
 sleep 1.5
 report A '{"test_save_report": true}'
 R="$WORK/report-A.txt"
-[ -s "$R" ] && grep -q "^== Versions ==$" "$R" && grep -q "^Plugin: " "$R" && grep -q "^OBS: " "$R"
+[ -s "$R" ] && grep -q "^== Versions ==$" "$R" && grep -q "^Plugin " "$R" && grep -q "^OBS: " "$R"
 check $? "Save report… wrote a file, with the versions"
 four_lines A
 check $? "the panel opens with the four lines — Status, What, Where, Pending — then Details"

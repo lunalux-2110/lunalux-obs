@@ -64,6 +64,40 @@ lunalux_build_engine("${LUNALUX_ENGINE}" ENGINE_LIB ENGINE_INCLUDE_DIR)
 
 # --- the plugin ------------------------------------------------------------
 
+# OBS-12: which build this is, as `git describe` says it — the same form
+# the engine's `lunalux_version()` and Bench's `/api/status` use, so the
+# panel's three versions read alike. Every commit between releases shares
+# `PROJECT_VERSION`, which is the ambiguity that has cost bench days; that
+# stays the fallback (a source tarball has no git) and the bundle's own
+# numeric version, which macOS wants as dotted numbers.
+set(PLUGIN_VERSION "${PROJECT_VERSION}")
+find_package(Git QUIET)
+if(GIT_FOUND)
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" describe --tags --always --dirty
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _described
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        RESULT_VARIABLE _describe_result
+        ERROR_QUIET)
+    if(_describe_result EQUAL 0 AND NOT _described STREQUAL "")
+        set(PLUGIN_VERSION "${_described}")
+    endif()
+    # Configure again when the repo moves, or the header keeps saying the
+    # commit it was first configured at. The reflog is appended on every
+    # commit, checkout and pull; `--git-dir` finds it in a worktree too.
+    execute_process(
+        COMMAND "${GIT_EXECUTABLE}" rev-parse --absolute-git-dir
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE _git_dir
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+        ERROR_QUIET)
+    if(EXISTS "${_git_dir}/logs/HEAD")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_git_dir}/logs/HEAD")
+    endif()
+endif()
+message(STATUS "Plugin version ${PLUGIN_VERSION}")
+
 configure_file(src/plugin-version.h.in plugin-version.h @ONLY)
 
 add_library(lunalux-obs MODULE
