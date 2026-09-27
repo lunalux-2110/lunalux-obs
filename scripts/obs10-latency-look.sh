@@ -160,7 +160,7 @@ Right: the same pattern on OBS's canvas, sent by the OBS output as $CODEC.
 | ruler steps between the bars | ${STEPS:-—} |
 | steady over the look | ${STEADY:-—} |
 | machine read of the snapshot | ${MACHINE:-—} |
-| the OBS sender's own account | $(grep "transmission ended" "$OUT/obs.log" | sed 's/.*\[lunalux\] //; s/|/\\|/g' | tail -1) |
+| the OBS sender's own account | $(grep "\[lunalux\] transmission ended" "$OUT/obs.log" | sed 's/.*\[lunalux\] //; s/|/\\|/g' | tail -1) |
 | encode | $(grep ": encode .* ms a frame" "$OUT/obs.log" | sed 's/.*\[lunalux\] //; s/|/\\|/g' | tail -1) |
 
 ${NOTES:+Notes: $NOTES}

@@ -405,7 +405,7 @@ compressed_run() {
     local probed=$?
     stop_obs
     cp "$WORK/obs-$1.log" "$EVIDENCE/"
-    grep "\[lunalux\]" "$WORK/obs-$1.log" | grep -E "TEST|codec:|encode|frames from OBS|transmission ended" |
+    grep "\[lunalux\]" "$WORK/obs-$1.log" | grep -E "TEST|codec:|encode|frames from OBS|\[lunalux\] transmission ended" |
         sed 's/.*\[lunalux\] /  /'
     grep "encoding lag" "$WORK/obs-$1.log" | sed 's/^.*Video/  OBS: Video/'
     figures_of "$WORK/obs-$1.log" "$cpu" > "$WORK/figures-$1.txt"
@@ -474,7 +474,7 @@ latency_run() {
     stop_obs
     stop_pattern
     cp "$WORK/obs-latency-$name.log" "$EVIDENCE/"
-    grep "transmission ended" "$WORK/obs-latency-$name.log" | sed 's/.*\[lunalux\] /  /'
+    grep "\[lunalux\] transmission ended" "$WORK/obs-latency-$name.log" | sed 's/.*\[lunalux\] /  /'
     if [ -s "$WORK/wall-$name.png" ]; then
         python3 "$READ_WALL" "$WORK/wall-$name.png" | tee "$WORK/latency-$name.txt"
         cp "$WORK/wall-$name.png" "$WORK/latency-$name.txt" "$EVIDENCE/"

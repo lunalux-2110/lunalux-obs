@@ -650,14 +650,14 @@ note "10. criterion 4 — a controller stops it, and the run says what it did"
 patch_sender "$SENDER_ID" false
 STOPPED=1
 for _ in $(seq 1 30); do
-    if grep -q "transmission ended" "$WORK/obs.log" && [ ! -f "$PROGRAM_SDP" ]; then
+    if grep -q "\[lunalux\] transmission ended" "$WORK/obs.log" && [ ! -f "$PROGRAM_SDP" ]; then
         STOPPED=0
         break
     fi
     sleep 0.5
 done
 if [ $STOPPED -eq 0 ]; then
-    SUMMARY=$(grep "transmission ended" "$WORK/obs.log" | tail -1)
+    SUMMARY=$(grep "\[lunalux\] transmission ended" "$WORK/obs.log" | tail -1)
     echo "  ${SUMMARY#*\[lunalux\] }"
     # The counters are the evidence that packets really left: a "stopped"
     # that had never started would look identical without them.

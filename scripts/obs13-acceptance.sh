@@ -223,7 +223,7 @@ apply() {
 }
 
 restarts() { grep -c "restarting the transmission" "$OBS_LOG"; }
-endings() { grep -c "transmission ended" "$OBS_LOG"; }
+endings() { grep -c "\[lunalux\] transmission ended" "$OBS_LOG"; }
 
 wait_for_program_sdp() {
     for _ in $(seq 1 40); do
