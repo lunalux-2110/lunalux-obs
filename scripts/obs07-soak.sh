@@ -5,6 +5,9 @@
 #   scripts/obs07-soak.sh                 # until you press Enter
 #   scripts/obs07-soak.sh --minutes 120   # or for a set time
 #   scripts/obs07-soak.sh --test-ppm 77   # OBS made to look 77 ppm fast
+#   scripts/obs07-soak.sh --margin high   # the output's audio safety margin
+#                                         # for this run: low, normal (the
+#                                         # default) or high (OBS-15)
 #
 # What it is for. The 2026-09-23 bench ran OBS's output for 9.3 hours and
 # the log's summary said `dropped 123904` — whole ~21 ms blocks, one every
@@ -42,6 +45,10 @@ SECONDS_LIMIT=""
 FIRST_CAPTURE=$((4 * 60))   # once the loop has settled
 TEST_PPM=""
 EVERY_MINUTES=15
+# The output's Audio safety margin (OBS-15) for this run. Normal is the
+# plugin's own default, so a run that does not say gets what an operator
+# who never opened the panel gets — and the summary says which it was.
+MARGIN="normal"
 while [ $# -gt 0 ]; do
     case "$1" in
         --minutes) MINUTES="$2"; shift 2 ;;
@@ -49,10 +56,16 @@ while [ $# -gt 0 ]; do
         --seconds) SECONDS_LIMIT="$2"; FIRST_CAPTURE=10; shift 2 ;;
         --test-ppm) TEST_PPM="$2"; shift 2 ;;
         --every) EVERY_MINUTES="$2"; shift 2 ;;
-        -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
+        --margin) MARGIN="$2"; shift 2 ;;
+        -h|--help) sed -n '2,37p' "$0"; exit 0 ;;
         *) echo "unknown option: $1 (see --help)" >&2; exit 2 ;;
     esac
 done
+
+case "$MARGIN" in
+    low|normal|high) ;;
+    *) echo "--margin is low, normal or high, not '$MARGIN'" >&2; exit 2 ;;
+esac
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"
 
@@ -189,9 +202,10 @@ finish() {
 trap finish EXIT INT TERM HUP QUIT
 
 summarize() {
-    python3 - "$OUT" "$LOG" "$FIGURES" "${TEST_PPM:-0}" <<'PY'
+    python3 - "$OUT" "$LOG" "$FIGURES" "${TEST_PPM:-0}" "$MARGIN" <<'PY'
 import re, sys
 out, log, figures, test_ppm = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+margin = sys.argv[5]
 lines = open(log, errors="replace").read().splitlines() if log else []
 lunalux = [l[l.index("[lunalux]"):] for l in lines if "[lunalux]" in l]
 clock = [l for l in lunalux if l.startswith("[lunalux] audio clock")]
@@ -205,6 +219,18 @@ def field(line, name):
 
 md = ["# OBS-07 soak — summary", ""]
 verdict = []
+# The margin asked for, and what the plugin says it ran with — two
+# sources, so a build that ignored the setting shows as a mismatch rather
+# than as a figure quietly measured at the wrong margin.
+said = [l for l in lunalux if l.startswith("[lunalux] audio safety margin:")]
+if said:
+    md += [f"**Audio safety margin:** {margin} asked for; the output logged "
+           f"`{said[-1][len('[lunalux] '):]}`", ""]
+    verdict.append((f"the output ran at the {margin} margin asked for",
+                    said[-1].startswith(f"[lunalux] audio safety margin: {margin} ")))
+else:
+    md += [f"**Audio safety margin:** {margin} asked for; the output never said which "
+           f"margin it ran with (a build older than OBS-15?).", ""]
 if run:
     r = run[-1]
     drift, corr = field(r, "drift_ppm"), field(r, "correction_ppm")
@@ -301,9 +327,9 @@ config = json.load(open(path))
 config.update({"server_enabled": True, "auth_required": False, "server_port": 4455})
 json.dump(config, open(path, "w"), indent=2)
 PY
-python3 - "$OUTPUT_CONFIG" "$DESTINATION" <<'PY'
+python3 - "$OUTPUT_CONFIG" "$DESTINATION" "$MARGIN" <<'PY'
 import json, os, sys
-path, destination = sys.argv[1:3]
+path, destination, margin = sys.argv[1:4]
 settings = {}
 if os.path.exists(path):
     try:
@@ -312,7 +338,8 @@ if os.path.exists(path):
         settings = {}
 settings.update({"destination": destination, "interface": "lo0",
                  "label": "LunaLux OBS-07 Soak", "send": True, "audio": True,
-                 "audio_destination": "", "audio_channels": 2, "audio_shape": "sdi-embed"})
+                 "audio_destination": "", "audio_channels": 2, "audio_shape": "sdi-embed",
+                 "audio_margin": margin})
 json.dump(settings, open(path, "w"), indent=4)
 PY
 cat > "$PROFILE_DIR/basic.ini" <<EOF
@@ -334,7 +361,7 @@ python3 scripts/make_scene.py --out "$SCENE_FILE" --collection "$NAME" \
     --image "$WORK/bars.png" --audio "$WORK/tone.wav" --size 1920x1080 \
     --source-name "Bars" --scene-name "Program" > /dev/null
 
-say "OBS-07 soak: 1080p60, SDI embed, tone 500/1000 Hz, to 127.0.0.1"
+say "OBS-07 soak: 1080p60, SDI embed, tone 500/1000 Hz, to 127.0.0.1, audio margin $MARGIN"
 say "plugin: $(stat -f '%Sm' "$OBS_DIR/plugins/lunalux-obs.plugin/Contents/MacOS/lunalux-obs")"
 if [ -n "$BENCH_PORT" ]; then
     say "PTP: this machine's service is locked (Bench on :$BENCH_PORT) — media clock vs this Mac $(ptp_ppm) ppm"

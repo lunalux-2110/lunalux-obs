@@ -37,6 +37,11 @@
 #      audio group really does go quiet.
 #  11. `kill -9` clears **both** senders, not just the video one.
 #
+# OBS-16 added the other half of criterion 10: the audio sender a
+# controller switched off is still on the node, inactive, and switching it
+# on over IS-05 brings the sound back. (Before OBS-16 the disable removed
+# it, and the re-enable below answered 404 without anything checking.)
+#
 # Why not just look at it: looking proves it once, on one machine, to one
 # person. This says *which* criterion failed, and it can be re-run against a
 # new OBS major — which is not optional, because libobs has no stable ABI
@@ -112,11 +117,14 @@ export LUNALUX_CONFIG="$WORK/config.toml"
 BENCH_PID=""
 OBS_PID=""
 FAILURES=0
-CRITERIA=12
+# Counted as they are checked, rather than kept by hand: the hand count
+# said 12 long after the checks had grown past it.
+CRITERIA=0
 
 note() { echo; echo "=== $* ==="; }
 
 check() {
+    CRITERIA=$((CRITERIA + 1))
     if [ "$1" -eq 0 ]; then
         echo "PASS: $2"
     else
@@ -588,12 +596,55 @@ fi
 echo "  node answers /self: $NODE_ANSWER"
 echo "  video is still transmitting: $(sender_active "$SENDER_ID")"
 
-# Back on, so the stop test below measures a transmission carrying both.
-patch_sender "$AUDIO_SENDER_ID" true
-for _ in $(seq 1 30); do
-    [ -s "$PROGRAM_SDP" ] && grep -q "m=audio" "$PROGRAM_SDP" && break
-    sleep 0.5
-done
+note "9d. OBS-16 — the switched-off audio sender stays routable, and switches back on"
+# Still on the node, as the same resource, and not transmitting: a
+# controller that switched it off must be able to find it to switch it on.
+STILL_THERE=$(sender_id "$AUDIO_LABEL")
+echo "  audio sender after the disable: ${STILL_THERE:-gone}, transmitting: $(sender_active "${STILL_THERE:-none}")"
+if [ -n "$STILL_THERE" ] && [ "$STILL_THERE" = "$AUDIO_SENDER_ID" ] &&
+   [ "$(sender_active "$STILL_THERE")" = "no" ]; then
+    check 0 "a disabled audio sender stays on the node as the same, inactive sender"
+else
+    check 1 "a disabled audio sender stays on the node as the same, inactive sender"
+fi
+AUDIO_BACK=1
+if patch_sender "$AUDIO_SENDER_ID" true; then
+    for _ in $(seq 1 30); do
+        if [ -s "$PROGRAM_SDP" ] && grep -q "m=audio" "$PROGRAM_SDP"; then
+            AUDIO_BACK=0
+            break
+        fi
+        sleep 0.5
+    done
+fi
+if [ $AUDIO_BACK -eq 0 ]; then
+    # Sound on the wire again, asked of the socket.
+    python3 - "$((STREAM_PORT + 2))" <<'LOUD'
+import socket, sys, time
+port = int(sys.argv[1])
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.settimeout(1.5)
+try:
+    sock.bind(("127.0.0.1", port))
+except OSError as problem:
+    print(f"  could not listen on the audio port: {problem}")
+    sys.exit(1)
+heard = 0
+deadline = time.time() + 2.0
+while time.time() < deadline:
+    try:
+        sock.recv(2048)
+        heard += 1
+    except socket.timeout:
+        break
+print(f"  {heard} packets on the audio port in two seconds")
+sys.exit(0 if heard else 1)
+LOUD
+    AUDIO_BACK=$?
+fi
+[ "$(sender_active "$AUDIO_SENDER_ID")" = "yes" ] || AUDIO_BACK=1
+echo "  audio sender transmitting: $(sender_active "$AUDIO_SENDER_ID"), video: $(sender_active "$SENDER_ID")"
+check $AUDIO_BACK "enabling the audio sender over IS-05 puts the sound back on the wire, and it reads as active"
 
 note "10. criterion 4 — a controller stops it, and the run says what it did"
 patch_sender "$SENDER_ID" false

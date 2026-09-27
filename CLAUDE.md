@@ -215,6 +215,12 @@ boundary is a repo boundary (ADR 0003).
   timestamps from the one clock (`rtp_from_clock`), which is what lets a
   receiver pair them by `mediaclk`. The plugin does not see the difference;
   the engine's sender handle carries both.
+  **With Audio off, the audio sender stays on the node** (OBS-16): not
+  transmitting, described by what a start with Audio on would send
+  (`advertise_audio_off`). A controller's IS-05 enable on it is what turns
+  the sound back on (`pump_audio_node`: a restart while sending, a start
+  when not). O-04 removed it instead, and a controller that had switched the
+  sound off got a 404 switching it on again.
 - **A compressed transmission that cannot keep up is stopped, not left
   dropping** (OBS-10, decision 7). Once a second the sender's thread cost
   (encode + unpack) is judged against the frame period; three seconds over

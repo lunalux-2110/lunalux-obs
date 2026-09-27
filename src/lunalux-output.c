@@ -1196,7 +1196,36 @@ static void advertise_essence(obs_data_t *settings, const struct ll_carriage *ca
 }
 
 /*
- * Advertise both essences, or take the one that is not there off the node.
+ * OBS-16: the audio sender while audio is off — still on the node, not
+ * transmitting, and described by what switching it on would send.
+ *
+ * O-04 *removed* it, on the rule "an essence not carried is not offered".
+ * But a controller that disables a sender expects to find it again to
+ * enable it: after a disable, the re-enable answered 404, and only the
+ * panel could bring the sound back. So it stays, as an inactive sender
+ * (`master_enable: false`), and enabling it over IS-05 is what switches the
+ * audio on (`pump_audio_node`). The description is the prediction a start
+ * with audio on would send — `settings` with Audio ticked, defaults
+ * included, so every other field reads exactly as `config_from` would read
+ * it.
+ */
+static void advertise_audio_off(obs_data_t *settings, const struct ll_carriage *carriage)
+{
+	if (!audio_nmos_key)
+		return;
+	obs_data_t *on = obs_data_get_defaults(settings);
+	obs_data_apply(on, settings);
+	obs_data_set_bool(on, S_AUDIO, true);
+	advertise_essence(on, carriage, NULL, LlEssence_Audio);
+	obs_data_release(on);
+	/* Offered, and honestly not sending — which is also what a panel that
+	 * switched the audio off tells a controller. */
+	if (audio_advertised)
+		lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 0);
+}
+
+/*
+ * Advertise both essences.
  *
  * While a transmission runs, each essence is advertised with the running
  * sender's own description and what it was started with; stopped, with the
@@ -1204,9 +1233,9 @@ static void advertise_essence(obs_data_t *settings, const struct ll_carriage *ca
  * the node when it reaches the wire and not before (OBS-13) — the name on
  * the network excepted, which is only a name.
  *
- * Either way an essence this output is not carrying is **removed** rather
- * than left behind: a controller offered a sound sender that no longer
- * exists is a controller about to route to nothing.
+ * An audio essence this output is not carrying stays on the node as an
+ * inactive sender (OBS-16, `advertise_audio_off`), so a controller that
+ * switched it off can switch it on again.
  */
 static void advertise(obs_data_t *settings)
 {
@@ -1223,22 +1252,14 @@ static void advertise(obs_data_t *settings)
 	const LlEssence essences[2] = {LlEssence_Video, LlEssence_Audio};
 	for (int i = 0; i < 2; i++) {
 		const char *sdp = sending ? advert.sdp[i] : NULL;
-		if (sending && !sdp) {
-			/* Running, and carrying no such essence. */
-			if (essences[i] == LlEssence_Audio && audio_nmos_key && audio_advertised) {
-				lunalux_node_remove(lunalux_node(), audio_nmos_key);
-				audio_advertised = false;
-			}
+		/* Running and carrying no sound, or stopped with Audio off:
+		 * offered, inactive. */
+		const bool audio_off = sending ? !sdp : !wanted.audio;
+		if (essences[i] == LlEssence_Audio && audio_off) {
+			advertise_audio_off(settings, carriage);
 			continue;
 		}
 		advertise_essence(settings, carriage, sdp, essences[i]);
-	}
-
-	/* Not running, and audio switched off in the settings: the sender
-	 * that would have carried it should not be on the node either. */
-	if (!sending && audio_nmos_key && audio_advertised && !wanted.audio) {
-		lunalux_node_remove(lunalux_node(), audio_nmos_key);
-		audio_advertised = false;
 	}
 	pthread_mutex_unlock(&advert.lock);
 }
@@ -2536,8 +2557,12 @@ static void pump_node(void)
  * happens, because an unexplained glitch on a program feed is the worst
  * thing a plugin can do quietly.
  *
- * With nothing transmitting there is nothing to restart: the setting is
- * written and the next start picks it up.
+ * With nothing transmitting, switching it on starts the output and
+ * switching it off only writes the setting (OBS-16).
+ *
+ * This only works because the audio sender stays on the node while audio
+ * is off (`advertise_audio_off`): before OBS-16 a controller's disable
+ * removed it, and the enable that should have come back here answered 404.
  */
 static void pump_audio_node(void)
 {
@@ -2574,6 +2599,27 @@ static void pump_audio_node(void)
 	     wanted ? "on" : "off");
 	obs_data_set_bool(settings, S_AUDIO, wanted);
 	persist_settings(settings);
+
+	/*
+	 * Nothing transmitting (OBS-16). Switching the sound on is a start —
+	 * the sound has no session of its own to live in, and a sender a
+	 * controller enabled that then sends nothing would be the node saying
+	 * something untrue. The picture comes with it, as a controller
+	 * started it. Switching it off has nothing to stop: the node is told,
+	 * and the setting waits for the next start.
+	 */
+	if (!obs_output_active(the_output)) {
+		if (wanted) {
+			blog(LOG_INFO, "[lunalux] a controller switched the audio on with nothing "
+				       "sending, so the output starts");
+			start_sending(true);
+		} else {
+			advertise_current();
+		}
+		panel_redraw_due = true;
+		obs_data_release(settings);
+		return;
+	}
 
 	/*
 	 * Audio on or off restarts the stream, from the panel and from a
