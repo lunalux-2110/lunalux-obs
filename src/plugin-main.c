@@ -22,6 +22,7 @@
 #include "lunalux-output.h"
 #include "lunalux-source.h"
 #include "plugin-version.h"
+#include "panel.h"
 #include "source-state.h"
 
 OBS_DECLARE_MODULE()
@@ -116,9 +117,14 @@ static void note_scenes(enum obs_frontend_event event, void *unused)
 
 bool obs_module_load(void)
 {
+	/* First, so every line this plugin logs can go in a report (OBS-14,
+	 * `Save report…`). */
+	lunalux_log_capture_start();
+
 	engine = lunalux_engine_new();
 	if (!engine) {
 		blog(LOG_ERROR, "[lunalux] engine would not start: %s", lunalux_last_error());
+		lunalux_log_capture_stop();
 		return false;
 	}
 
@@ -182,5 +188,6 @@ void obs_module_unload(void)
 	node = NULL;
 	lunalux_engine_free(engine);
 	engine = NULL;
+	lunalux_log_capture_stop();
 	blog(LOG_INFO, "[lunalux] unloaded");
 }

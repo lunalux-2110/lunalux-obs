@@ -1,0 +1,129 @@
+/*
+ * LunaLux OBS — the panel's four lines, and the report behind them.
+ * Copyright (C) 2026 the LunaLux 2110 project
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version. See LICENSE.
+ *
+ * OBS-14. At the 2026-09-26 bench the owner called the output's panel "a
+ * wall of unknowable debug text": every brief had added its lines, and none
+ * of it could be selected, because OBS draws info text as a label. So each
+ * panel now opens with four lines an operator reads in five seconds — is it
+ * going, what, where, and what is waiting — and everything else is behind
+ * `Details…`. The copy path OBS does not give is a file: `Save report…`
+ * writes the whole block, the versions, the stream description and this
+ * plugin's last log lines beside the plugin's settings.
+ *
+ * This file is the part of that with no libobs in it, so
+ * `tests/test_report.c` can hold it to its word: the four lines as text,
+ * the report's layout, and the ring the log lines are kept in.
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <time.h>
+
+/*
+ * The four lines at the top of a panel. Each is a value; the panel puts
+ * its label beside it and the text form puts the label in front of it.
+ */
+struct ll_panel_top {
+	/* Green when true (sending, receiving), red when false. */
+	bool ok;
+	char state[512];
+	char what[384];
+	char where[512];
+	/* The output's pending change, or the source's sound. */
+	const char *fourth_label;
+	char fourth[512];
+};
+
+/* The labels, as the panel and the text both say them. */
+#define LL_LABEL_STATE "Status"
+#define LL_LABEL_WHAT "What"
+#define LL_LABEL_WHERE "Where"
+#define LL_LABEL_PENDING "Pending"
+#define LL_LABEL_SOUND "Sound"
+
+/*
+ * The four lines as text, one per line — `Status — Sending since
+ * 14:32:05.` — then a blank line and `details`. What the test hook logs and
+ * what a report carries.
+ */
+void ll_panel_text(const struct ll_panel_top *top, const char *details, char *out, size_t len);
+
+/* A frame rate for a person: `60`, `59.94`, `29.97`, `25`. */
+void ll_rate_text(uint32_t num, uint32_t den, char *out, size_t len);
+
+/* A wall-clock time as `14:32:05`, in this machine's time zone. */
+void ll_clock_text(time_t when, char *out, size_t len);
+
+/* `in` on one line: every run of newlines becomes a space. */
+void ll_one_line(const char *in, char *out, size_t len);
+
+/*
+ * A reason for the Status line: the whole of `text` on one line when that
+ * is at most `max` characters, else its first line and " See Details."
+ */
+void ll_brief(const char *text, size_t max, char *out, size_t len);
+
+/*
+ * Whether this app is on NMOS, in a few words for the Where line, from the
+ * engine's presence sentence (`lunalux_node_presence`): "on NMOS", or "not
+ * on NMOS (LunaLux Bench is not running)" — the sentence's second line is
+ * its reason. `presence` NULL means there is no node client at all.
+ */
+void ll_presence_brief(const char *presence, bool attached, char *out, size_t len);
+
+/*
+ * Where an SDP's `media` section (`video` or `audio`) is sent:
+ * `239.21.10.9:5004`, from its connection line and its port. The media
+ * section's own `c=` wins over the session's, as RFC 8866 says. False when
+ * the description has no such section or no address.
+ */
+bool ll_sdp_destination(const char *sdp, const char *media, char *out, size_t len);
+
+/* What a report is made of. Any string may be NULL. */
+struct ll_report {
+	/* "LunaLux 2110 Output", or the source's name. */
+	const char *title;
+	/* When it was saved, as a person reads it. */
+	const char *when;
+	/* One line each: plugin, OBS, machine. */
+	const char *versions;
+	/* `ll_panel_text`'s whole block. */
+	const char *panel;
+	/* The stream description being sent or received. */
+	const char *sdp;
+	/* The plugin's own log lines, oldest first. */
+	const char *log;
+};
+
+/* The report as one text, to free with `free`. NULL only if out of memory. */
+char *ll_report_compose(const struct ll_report *report);
+
+/*
+ * The plugin's own log lines, kept so a report can carry them.
+ *
+ * A ring of the last LL_LOG_LINES lines, each cut at LL_LOG_LINE_BYTES.
+ * Safe from any thread: the log is written from all of them.
+ */
+#define LL_LOG_LINES 200
+#define LL_LOG_LINE_BYTES 2048
+
+void ll_log_keep(const char *line);
+
+/*
+ * The kept lines, oldest first, one per line, into `out` (always
+ * NUL-terminated). Returns how many lines were written; when `out` is too
+ * small for all of them, the newest are kept and the oldest left out.
+ */
+size_t ll_log_lines(char *out, size_t len);
+
+/* Forget every kept line (tests). */
+void ll_log_clear(void);

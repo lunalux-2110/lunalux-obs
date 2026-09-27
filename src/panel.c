@@ -1,0 +1,310 @@
+/*
+ * LunaLux OBS — the panels' shared parts: the four lines, Details, and
+ * `Save report…` with the log it keeps.
+ * Copyright (C) 2026 the LunaLux 2110 project
+ *
+ * This program is free software; you can redistribute it and/or modify it
+ * under the terms of the GNU General Public License as published by the
+ * Free Software Foundation; either version 2 of the License, or (at your
+ * option) any later version. See LICENSE.
+ *
+ * OBS draws a panel's info text as a label nobody can select, and the owner
+ * was left to screenshot the panel and have a session read the picture. So
+ * the copy path is a file: the whole panel, the versions, the stream
+ * description and this plugin's last log lines, written beside the
+ * plugin's settings and shown in Finder — something to attach, paste from,
+ * or hand to a session on another machine.
+ */
+
+#include "panel.h"
+#include "plugin-version.h"
+
+#include <obs-module.h>
+#include <util/base.h>
+#include <util/platform.h>
+
+#include <pthread.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+/* ------------------------------------------------------------------ */
+/* The plugin's own log lines                                          */
+/* ------------------------------------------------------------------ */
+
+/*
+ * libobs has one log handler, and OBS's frontend owns it — it is what
+ * writes the log file. So this one goes in front of it and hands every
+ * message on unchanged, keeping a copy of the ones that are this plugin's.
+ * Every one of those starts `[lunalux]` in its format string, which is
+ * checked before anything is formatted: the rest of OBS's logging pays one
+ * `strstr`.
+ */
+static log_handler_t obs_handler = NULL;
+static void *obs_param = NULL;
+static bool capturing = false;
+
+static void keep_and_pass(int level, const char *format, va_list args, void *param)
+{
+	UNUSED_PARAMETER(param);
+	if (format && strstr(format, "[lunalux]")) {
+		char line[LL_LOG_LINE_BYTES];
+		/* The time as OBS's own log file writes it, so a line in a
+		 * report can be found in the file. */
+		struct timeval now;
+		struct tm local;
+		gettimeofday(&now, NULL);
+		localtime_r(&now.tv_sec, &local);
+		int at = (int)strftime(line, sizeof(line), "%H:%M:%S", &local);
+		at += snprintf(line + at, sizeof(line) - (size_t)at, ".%03d: ",
+			       (int)(now.tv_usec / 1000));
+		va_list copy;
+		va_copy(copy, args);
+		vsnprintf(line + at, sizeof(line) - (size_t)at, format, copy);
+		va_end(copy);
+		ll_log_keep(line);
+	}
+	if (obs_handler)
+		obs_handler(level, format, args, obs_param);
+}
+
+void lunalux_log_capture_start(void)
+{
+	if (capturing)
+		return;
+	base_get_log_handler(&obs_handler, &obs_param);
+	base_set_log_handler(keep_and_pass, NULL);
+	capturing = true;
+}
+
+void lunalux_log_capture_stop(void)
+{
+	if (!capturing)
+		return;
+	/* Put OBS's back only if ours is still the one in front: taking out
+	 * a handler somebody chained after ours would take theirs out too. */
+	log_handler_t current = NULL;
+	void *param = NULL;
+	base_get_log_handler(&current, &param);
+	if (current == keep_and_pass)
+		base_set_log_handler(obs_handler, obs_param);
+	capturing = false;
+}
+
+/* ------------------------------------------------------------------ */
+/* The file                                                            */
+/* ------------------------------------------------------------------ */
+
+/* One line each: this plugin, the OBS running it, and the machine. Whether
+ * it is on NMOS is in the panel's Where line and Details already. */
+static void versions(char *out, size_t len)
+{
+	char host[128] = "?";
+	gethostname(host, sizeof(host) - 1);
+	char macos[64] = "?";
+	size_t macos_len = sizeof(macos);
+	if (sysctlbyname("kern.osproductversion", macos, &macos_len, NULL, 0) != 0)
+		snprintf(macos, sizeof(macos), "?");
+	snprintf(out, len,
+		 "Plugin: %s, built for OBS %s\n"
+		 "OBS: %s\n"
+		 "Engine: this build does not say which (OBS-12)\n"
+		 "Machine: %s, macOS %s",
+		 PLUGIN_VERSION, PLUGIN_OBS_VERSION, obs_get_version_string(), host, macos);
+}
+
+/* `kind` and the time, as a file name a shell does not need quoting for. */
+static void file_name(const char *kind, time_t when, char *out, size_t len)
+{
+	struct tm local;
+	localtime_r(&when, &local);
+	char stamp[32];
+	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &local);
+	char safe[64];
+	size_t n = 0;
+	for (const char *p = kind; *p && n + 1 < sizeof(safe); p++) {
+		const char c = *p;
+		const bool plain = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+				   (c >= '0' && c <= '9') || c == '-' || c == '_';
+		safe[n++] = plain ? c : '-';
+	}
+	safe[n] = '\0';
+	snprintf(out, len, "report-%s-%s.txt", safe, stamp);
+}
+
+/* Finder, with the file selected. `open -R` returns as soon as Finder has
+ * been asked. */
+static void reveal_in_finder(const char *path)
+{
+	char *const argv[] = {"/usr/bin/open", "-R", (char *)path, NULL};
+	pid_t pid;
+	if (posix_spawn(&pid, argv[0], NULL, NULL, argv, environ) != 0) {
+		blog(LOG_WARNING, "[lunalux] could not show the report in Finder");
+		return;
+	}
+	int status;
+	waitpid(pid, &status, 0);
+}
+
+bool lunalux_report_save(const char *kind, const char *title, const char *panel, const char *sdp,
+			 bool reveal, char *path_out, size_t path_len)
+{
+	if (path_out && path_len)
+		path_out[0] = '\0';
+	const time_t now = time(NULL);
+	char when[64];
+	struct tm local;
+	localtime_r(&now, &local);
+	strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S %Z", &local);
+
+	char version_lines[1024];
+	versions(version_lines, sizeof(version_lines));
+
+	static char log[LL_LOG_LINES * LL_LOG_LINE_BYTES + 1];
+	static pthread_mutex_t log_lock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&log_lock);
+	ll_log_lines(log, sizeof(log));
+	const struct ll_report report = {
+		.title = title,
+		.when = when,
+		.versions = version_lines,
+		.panel = panel,
+		.sdp = sdp,
+		.log = log,
+	};
+	char *text = ll_report_compose(&report);
+	pthread_mutex_unlock(&log_lock);
+	if (!text) {
+		blog(LOG_WARNING, "[lunalux] could not put the report together");
+		return false;
+	}
+
+	char name[128];
+	file_name(kind, now, name, sizeof(name));
+	char *dir = obs_module_config_path("");
+	char *path = obs_module_config_path(name);
+	bool written = false;
+	if (dir && path) {
+		os_mkdirs(dir);
+		written = os_quick_write_utf8_file(path, text, strlen(text), false);
+	}
+	free(text);
+	if (written) {
+		blog(LOG_INFO, "[lunalux] saved a report to %s", path);
+		if (path_out)
+			snprintf(path_out, path_len, "%s", path);
+		if (reveal)
+			reveal_in_finder(path);
+	} else {
+		blog(LOG_WARNING, "[lunalux] could not write a report to %s", path ? path : "(no path)");
+	}
+	bfree(dir);
+	bfree(path);
+	return written;
+}
+
+/* ------------------------------------------------------------------ */
+/* The panel's parts                                                   */
+/* ------------------------------------------------------------------ */
+
+/* One of the four lines: its label, and the value beside it. */
+static void add_top_line(obs_properties_t *props, const char *name, const char *label,
+			 const char *value, enum obs_text_info_type type)
+{
+	obs_property_t *line = obs_properties_add_text(props, name, label, OBS_TEXT_INFO);
+	/* An info property with no value in the settings and a long
+	 * description is drawn as a label and a value, like a field. */
+	obs_property_set_long_description(line, value);
+	obs_property_text_set_info_type(line, type);
+}
+
+/* A value as the panel shows it: beside its label, it reads as a sentence
+ * — "nothing." is "Nothing.", "a pasted SDP" is "A pasted SDP". */
+static void add_value_line(obs_properties_t *props, const char *name, const char *label,
+			   const char *value)
+{
+	char shown[640];
+	snprintf(shown, sizeof(shown), "%s", value);
+	if (shown[0] >= 'a' && shown[0] <= 'z')
+		shown[0] = (char)(shown[0] - 'a' + 'A');
+	add_top_line(props, name, label, shown, OBS_TEXT_INFO_NORMAL);
+}
+
+void lunalux_panel_add_top(obs_properties_t *props, const struct ll_panel_top *top)
+{
+	/* OBS's themes have a red for info text and no green, so going is
+	 * drawn in one. */
+	char state[640];
+	if (top->ok)
+		snprintf(state, sizeof(state), "<span style=\"color:#3fb950;\">%s</span>", top->state);
+	else
+		snprintf(state, sizeof(state), "%s", top->state);
+	add_top_line(props, "top_state", LL_LABEL_STATE, state,
+		     top->ok ? OBS_TEXT_INFO_NORMAL : OBS_TEXT_INFO_ERROR);
+	add_value_line(props, "top_what", LL_LABEL_WHAT, top->what);
+	add_value_line(props, "top_where", LL_LABEL_WHERE, top->where);
+	add_value_line(props, "top_fourth", top->fourth_label ? top->fourth_label : LL_LABEL_PENDING,
+		       top->fourth);
+}
+
+/* What `details_modified` needs. Freed with the properties. */
+struct details_watch {
+	void (*opened)(void *priv);
+	void *priv;
+	/* Whether the box was ticked at the last look, so ticking it — and
+	 * only that — calls `opened`. The callback also runs every time the
+	 * panel is built, so a redraw of an open panel must not count. */
+	bool *was_open;
+};
+
+/*
+ * A checkable group hides nothing when unticked — Qt greys its content out.
+ * Hiding the content is what makes it collapse.
+ */
+static bool details_modified(void *priv, obs_properties_t *props, obs_property_t *group,
+			     obs_data_t *settings)
+{
+	UNUSED_PARAMETER(props);
+	struct details_watch *watch = priv;
+	const bool open = obs_data_get_bool(settings, LL_DETAILS_KEY);
+	obs_properties_t *content = obs_property_group_content(group);
+	for (obs_property_t *p = obs_properties_first(content); p; obs_property_next(&p))
+		obs_property_set_visible(p, open);
+	if (watch && watch->was_open) {
+		if (open && !*watch->was_open && watch->opened)
+			watch->opened(watch->priv);
+		*watch->was_open = open;
+	}
+	return true;
+}
+
+void lunalux_panel_add_details(obs_properties_t *props, obs_properties_t *content,
+			       bool *was_open, void (*opened)(void *priv), void *priv)
+{
+	obs_property_t *group = obs_properties_add_group(props, LL_DETAILS_KEY,
+							 obs_module_text("Details"),
+							 OBS_GROUP_CHECKABLE, content);
+	/* Kept with the properties, which outlive every call of the callback
+	 * and free it with themselves. */
+	struct details_watch *watch = bzalloc(sizeof(*watch));
+	watch->opened = opened;
+	watch->priv = priv;
+	watch->was_open = was_open;
+	obs_properties_set_param(content, watch, bfree);
+	obs_property_set_modified_callback2(group, details_modified, watch);
+}
+
+void lunalux_panel_add_report_button(obs_properties_t *props, obs_property_clicked_t clicked,
+				     void *priv)
+{
+	obs_property_t *report = obs_properties_add_button2(
+		props, "save_report", obs_module_text("SaveReport"), clicked, priv);
+	obs_property_set_long_description(report, obs_module_text("SaveReport.Hint"));
+}

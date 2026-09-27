@@ -117,6 +117,8 @@
 #include "interface-name.h"
 #include "codec-choice.h"
 #include "carriage.h"
+#include "report.h"
+#include "panel.h"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -129,6 +131,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define S_DESTINATION "destination"
@@ -199,6 +202,12 @@
 #define ENCODE_CHECK_MS 1000
 /* Not a property: the identity this machine's output keeps for ever. */
 #define S_NMOS_KEY "nmos_key"
+/* OBS-14: the Details group's switch. Kept for the session, never
+ * written to disk: the panel opens collapsed at every launch. */
+#define S_DETAILS LL_DETAILS_KEY
+/* LUNALUX_OBS_TEST_SETTINGS: a key in the file that saves a report, as the
+ * Save report… button does, without showing Finder. Never applied. */
+#define TEST_SAVE_REPORT "test_save_report"
 
 #define OUTPUT_ID "lunalux_2110_output"
 #define SETTINGS_ID "lunalux_2110_output_settings"
@@ -361,6 +370,10 @@ struct lunalux_output {
 	 * still says it after the output has gone quiet. Cleared at the next
 	 * start. */
 	char refused[512];
+
+	/* OBS-14: when it last started or stopped, for the panel's "since";
+	 * 0 until it has done either. */
+	time_t since;
 };
 
 /* ------------------------------------------------------------------ */
@@ -1403,7 +1416,7 @@ static bool output_start(void *data)
 	LlSender *sender = NULL;
 	int rc = lunalux_sender_open(engine, &config, &sender);
 	if (rc != LL_OK) {
-		set_status(ctx, "Could not start sending.\n%s", lunalux_last_error());
+		set_status(ctx, "Could not start sending: %s", lunalux_last_error());
 		obs_output_set_last_error(ctx->output, lunalux_last_error());
 		blog(LOG_WARNING, "[lunalux] the sender would not start (%d): %s", rc,
 		     lunalux_last_error());
@@ -1643,8 +1656,12 @@ static bool output_start(void *data)
 	 * single-essence views are NMOS's business and are cut where they are
 	 * needed. */
 	char *sdp = lunalux_sender_sdp(sender, LlEssence_All);
+	/* Under `advert.lock`, as every write of it is: the panel and a
+	 * report read it on OBS's UI thread (`sdp_copy`). */
+	pthread_mutex_lock(&advert.lock);
 	bfree(ctx->sdp);
 	ctx->sdp = sdp ? bstrdup(sdp) : NULL;
+	pthread_mutex_unlock(&advert.lock);
 	lunalux_string_free(sdp);
 
 	if (!obs_output_begin_data_capture(ctx->output, 0)) {
@@ -1754,6 +1771,8 @@ static bool output_start(void *data)
 		write_sdp_file(ctx->sdp);
 	}
 
+	ctx->since = time(NULL);
+
 	/* Re-advertised with the real description, then reported as being on
 	 * the wire — in that order, so a controller that reads the node
 	 * between the two finds a sender it can route from rather than one
@@ -1809,10 +1828,13 @@ static void output_stop(void *data, uint64_t ts)
 	lunalux_engine_free(ctx->clock_engine);
 	ctx->clock_engine = NULL;
 
+	pthread_mutex_lock(&advert.lock);
 	bfree(ctx->sdp);
 	ctx->sdp = NULL;
+	pthread_mutex_unlock(&advert.lock);
 	write_sdp_file(NULL);
 	ctx->started_by_controller = false;
+	ctx->since = time(NULL);
 	if (ctx->refused[0])
 		set_status(ctx, "%s", ctx->refused);
 	else
@@ -2481,7 +2503,9 @@ static void watch_encoder(void)
 	stop_sending();
 }
 
-static void summarize(char *out, size_t len);
+#define PANEL_TEXT_BYTES 8192
+static void panel_text(char *out, size_t len);
+static bool save_output_report(bool reveal, char *path, size_t path_len);
 static void apply_settings(obs_data_t *settings);
 
 /*
@@ -2498,6 +2522,10 @@ static void apply_test_settings(void *param)
 		obs_data_release(changes);
 		return;
 	}
+	/* OBS-14: `"test_save_report": true` presses Save report…, after the
+	 * rest is applied, and is not itself a setting. */
+	const bool save_report = obs_data_get_bool(changes, TEST_SAVE_REPORT);
+	obs_data_erase(changes, TEST_SAVE_REPORT);
 	blog(LOG_WARNING, "[lunalux] TEST: applying settings as the panel would (%s): %s",
 	     TEST_SETTINGS_ENV, obs_data_get_json(changes));
 	obs_data_t *settings = obs_output_get_settings(the_output);
@@ -2506,9 +2534,15 @@ static void apply_test_settings(void *param)
 	obs_data_release(settings);
 	obs_data_release(changes);
 
-	char panel[3072];
-	summarize(panel, sizeof(panel));
+	char *panel = bmalloc(PANEL_TEXT_BYTES);
+	panel_text(panel, PANEL_TEXT_BYTES);
 	blog(LOG_INFO, "[lunalux] TEST: the panel says:\n%s\n[end of panel]", panel);
+	bfree(panel);
+	if (save_report) {
+		char path[1024];
+		if (save_output_report(false, path, sizeof(path)))
+			blog(LOG_INFO, "[lunalux] TEST: the report is at %s", path);
+	}
 }
 
 /*
@@ -2648,17 +2682,226 @@ static void fill_interfaces(obs_property_t *list)
 	lunalux_string_free(listing);
 }
 
-/* What the panel says about the transmission, live at the moment it opened. */
-static void summarize(char *out, size_t len)
+/* The running transmission's whole description, or NULL: a copy, taken
+ * under the lock every write of it holds. */
+static char *sdp_copy(void)
 {
+	pthread_mutex_lock(&advert.lock);
+	char *copy = (the_context && the_context->sdp) ? bstrdup(the_context->sdp) : NULL;
+	pthread_mutex_unlock(&advert.lock);
+	return copy;
+}
+
+static bool is_sending(void)
+{
+	pthread_mutex_lock(&advert.lock);
+	const bool sending = advert.sending;
+	pthread_mutex_unlock(&advert.lock);
+	return sending;
+}
+
+/* Whether this output is on NMOS, in a few words for the Where line; the
+ * whole sentence is in Details. */
+static void nmos_brief(char *out, size_t len)
+{
+	int32_t attached = 0;
+	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
+	ll_presence_brief(presence, attached != 0, out, len);
+	lunalux_string_free(presence);
+}
+
+/* How long a reason may be on the Status line before it is cut to its
+ * first line (`ll_brief`). */
+#define BRIEF_CHARS 160
+
+/* What a transmission is, for the What line. */
+struct what {
+	uint32_t width, height, fps_num, fps_den;
+	/* NULL or "" for uncompressed. */
+	const char *codec;
+	double bpp;
+	bool audio;
+	/* The mix's channels, and how it is carved onto the wire. */
+	long mix;
+	bool embed, every_pair;
+	bool silent;
+};
+
+static void what_line(const struct what *w, char *out, size_t len)
+{
+	char rate[16];
+	ll_rate_text(w->fps_num, w->fps_den, rate, sizeof(rate));
+	char picture[128];
+	if (w->codec && w->codec[0])
+		snprintf(picture, sizeof(picture), "%s at %.1f bpp (ST 2110-22)", w->codec, w->bpp);
+	else
+		snprintf(picture, sizeof(picture), "uncompressed (ST 2110-20)");
+	char sound[128];
+	if (!w->audio)
+		snprintf(sound, sizeof(sound), "no audio");
+	else if (w->embed && w->every_pair)
+		snprintf(sound, sizeof(sound), "audio %ld ch on every pair of %d (SDI embed)", w->mix,
+			 EMBED_CHANNELS);
+	else if (w->embed)
+		snprintf(sound, sizeof(sound), "audio %ld ch in %d (SDI embed)", w->mix,
+			 EMBED_CHANNELS);
+	else
+		snprintf(sound, sizeof(sound), "audio %ld ch", w->mix);
+	/* The two things on this line worth a warning: a converter will
+	 * refuse the rate, and there is no sound in the sound. */
+	const bool refused_rate = !(w->codec && w->codec[0]) &&
+				  converter_refuses_rate(w->fps_num, w->fps_den);
+	snprintf(out, len, "%" PRIu32 "×%" PRIu32 " @ %s%s · %s · %s%s", w->width, w->height, rate,
+		 refused_rate ? " (a converter refuses 30)" : "", picture, sound,
+		 w->audio && w->silent ? " — SILENT" : "");
+}
+
+/* Where a transmission goes, for the Where line. */
+static void where_line(const char *name, const struct ll_carriage *c, char *out, size_t len)
+{
+	char nmos[224];
+	nmos_brief(nmos, sizeof(nmos));
+	char sound[160] = "";
+	if (c->audio)
+		snprintf(sound, sizeof(sound), " · audio to %s", c->audio_destination);
+	char from[96];
+	if (c->interface[0])
+		snprintf(from, sizeof(from), "on %s", c->interface);
+	else
+		snprintf(from, sizeof(from), "on the system's choice of interface");
+	snprintf(out, len, "\"%s\" %s · to %s%s · %s", name, nmos, c->destination, sound, from);
+}
+
+/*
+ * OBS-14: the four lines at the top of the panel. Is it sending, and since
+ * when; what; where; and what is waiting for a restart (OBS-13). Stopped,
+ * What and Where say what the next start would send.
+ */
+static void output_top(struct ll_panel_top *top)
+{
+	memset(top, 0, sizeof(*top));
+	top->fourth_label = LL_LABEL_PENDING;
+	snprintf(top->fourth, sizeof(top->fourth), "nothing.");
 	struct lunalux_output *ctx = the_context;
-	if (!ctx) {
-		snprintf(out, len, "The LunaLux output did not start. See the OBS log.");
+	obs_data_t *settings = the_output ? obs_output_get_settings(the_output) : NULL;
+	if (!ctx || !settings) {
+		snprintf(top->state, sizeof(top->state),
+			 "The LunaLux output did not start. See the OBS log.");
+		snprintf(top->what, sizeof(top->what), "—");
+		snprintf(top->where, sizeof(top->where), "—");
+		obs_data_release(settings);
 		return;
 	}
+	char scratch[160];
+	const char *name = label_of(settings, scratch, sizeof(scratch));
+	struct ll_carriage wanted;
+	carriage_of(settings, &wanted);
+	pthread_mutex_lock(&advert.lock);
+	const bool sending = advert.sending;
+	const struct ll_carriage running = advert.carriage;
+	pthread_mutex_unlock(&advert.lock);
+
+	char clock[16];
+	ll_clock_text(ctx->since, clock, sizeof(clock));
+	if (sending) {
+		top->ok = true;
+		snprintf(top->state, sizeof(top->state), "Sending since %s.%s", clock,
+			 ctx->started_by_controller ? " Started by a controller." : "");
+		const struct what w = {
+			.width = ctx->info.width,
+			.height = ctx->info.height,
+			.fps_num = ctx->info.fps_num,
+			.fps_den = ctx->info.fps_den,
+			.codec = ctx->codec,
+			.bpp = ctx->bpp,
+			.audio = ctx->audio_channels != 0,
+			.mix = ctx->source_channels,
+			.embed = ctx->audio_channels && ctx->source_channels != ctx->audio_channels,
+			.every_pair = ctx->replicate,
+			.silent = ctx->audio_silence_reported,
+		};
+		what_line(&w, top->what, sizeof(top->what));
+		where_line(name, &running, top->where, sizeof(top->where));
+		char line[480] = "";
+		ll_pending_line(&running, &wanted, line, sizeof(line));
+		/* The line reads "Pending — …" in text; the panel puts its label
+		 * beside the rest. */
+		static const char prefix[] = "Pending — ";
+		if (line[0])
+			snprintf(top->fourth, sizeof(top->fourth), "%s",
+				 strncmp(line, prefix, sizeof(prefix) - 1) == 0
+					 ? line + sizeof(prefix) - 1
+					 : line);
+	} else {
+		top->ok = false;
+		/* A reason, when there is one: its first line here, the whole of
+		 * it in Details. */
+		if (ctx->status[0] && strcmp(ctx->status, "Not sending.") != 0) {
+			char reason[400];
+			ll_brief(ctx->status, BRIEF_CHARS, reason, sizeof(reason));
+			snprintf(top->state, sizeof(top->state), "Not sending. %s", reason);
+		} else if (ctx->since) {
+			snprintf(top->state, sizeof(top->state), "Not sending since %s.", clock);
+		} else {
+			snprintf(top->state, sizeof(top->state), "Not sending.");
+		}
+		struct obs_video_info ovi = {0};
+		obs_get_video_info(&ovi);
+		const struct what w = {
+			.width = ovi.output_width,
+			.height = ovi.output_height,
+			.fps_num = ovi.fps_num,
+			.fps_den = ovi.fps_den,
+			.codec = wanted.codec,
+			.bpp = wanted.bpp,
+			.audio = wanted.audio,
+			.mix = wanted.mix,
+			.embed = embedding(settings),
+			.every_pair = replicating(settings),
+		};
+		what_line(&w, top->what, sizeof(top->what));
+		where_line(name, &wanted, top->where, sizeof(top->where));
+	}
+	obs_data_release(settings);
+}
+
+/* The NMOS sentence, whole, for Details. */
+static void nmos_sentence(char *out, size_t len)
+{
+	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), NULL) : NULL;
+	snprintf(out, len, "%s",
+		 presence ? presence
+			  : "NMOS: not available.\nThe LunaLux node client did not start; see the "
+			    "OBS log.\nThe destination above works either way.");
+	lunalux_string_free(presence);
+}
+
+/*
+ * Everything the panel says below its four lines, behind Details: the
+ * transmission in full, the counters, the codec's cost, the sound's
+ * buffering and clock, and the NMOS sentence. The words every brief added,
+ * kept, and moved off the top.
+ */
+static void details_text(char *out, size_t len)
+{
+	struct lunalux_output *ctx = the_context;
+	char nmos[512];
+	nmos_sentence(nmos, sizeof(nmos));
+	if (!ctx) {
+		snprintf(out, len, "%s", nmos);
+		return;
+	}
+	/* Read under the lock the sender is freed under: a controller or the
+	 * encoder watch can stop the output while the panel is being built. */
 	LlSenderStats stats = {0};
-	if (!ctx->sender || lunalux_sender_stats(ctx->sender, &stats) != LL_OK) {
-		snprintf(out, len, "%s", ctx->status);
+	pthread_mutex_lock(&ctx->frame_lock);
+	const bool running = ctx->sender && lunalux_sender_stats(ctx->sender, &stats) == LL_OK;
+	pthread_mutex_unlock(&ctx->frame_lock);
+	if (!running) {
+		if (ctx->status[0] && strcmp(ctx->status, "Not sending.") != 0)
+			snprintf(out, len, "%s\n\n%s", ctx->status, nmos);
+		else
+			snprintf(out, len, "%s", nmos);
 		return;
 	}
 	/* OBS-06: whether there is any sound in it — the first question at a
@@ -2714,26 +2957,6 @@ static void summarize(char *out, size_t len)
 				 (double)ctx->info.audio_sample_rate,
 			 clock, level);
 
-	/* OBS-06, widened by OBS-13: the settings have moved on from what is
-	 * running. A typed field waits for the next start, and an operator who
-	 * is not told so reads the old value on the wire as the new one not
-	 * working. One line, straight under the status, which is what the wire
-	 * carries now. */
-	char pending[512] = {0};
-	obs_data_t *settings = the_output ? obs_output_get_settings(the_output) : NULL;
-	if (settings) {
-		struct ll_carriage wanted;
-		carriage_of(settings, &wanted);
-		char line[480] = {0};
-		pthread_mutex_lock(&advert.lock);
-		if (advert.sending)
-			ll_pending_line(&advert.carriage, &wanted, line, sizeof(line));
-		pthread_mutex_unlock(&advert.lock);
-		if (line[0])
-			snprintf(pending, sizeof(pending), "\n%s", line);
-		obs_data_release(settings);
-	}
-
 	/* OBS-10: what compression is costing, beside what it saves. The
 	 * last second's figure is the one the refusal judges; the run's mean
 	 * and worst are for comparing machines. */
@@ -2776,13 +2999,38 @@ static void summarize(char *out, size_t len)
 	}
 
 	snprintf(out, len,
-		 "%s%s\n\n"
+		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s",
-		 ctx->status, pending, stats.frames_sent, ctx->frames_no_buffer,
-		 stats.packets_sent, stats.packets_late, stats.late_ns_max, stats.drops_send_blocked,
-		 encode, sound);
+		 "kernel %" PRIu64 ".%s%s\n\n%s",
+		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound, nmos);
+}
+
+/* The whole panel as text: the four lines, then Details. What the test
+ * hook logs and a report carries. */
+static void panel_text(char *out, size_t len)
+{
+	struct ll_panel_top top;
+	output_top(&top);
+	char *details = bmalloc(PANEL_TEXT_BYTES);
+	details_text(details, PANEL_TEXT_BYTES);
+	ll_panel_text(&top, details, out, len);
+	bfree(details);
+}
+
+/* `Save report…`: the panel, the description on the wire, the versions
+ * and the log, in a file beside the settings. */
+static bool save_output_report(bool reveal, char *path, size_t path_len)
+{
+	char *panel = bmalloc(PANEL_TEXT_BYTES);
+	panel_text(panel, PANEL_TEXT_BYTES);
+	char *sdp = sdp_copy();
+	const bool saved = lunalux_report_save("output", obs_module_text("Output.Name"), panel, sdp,
+					       reveal, path, path_len);
+	bfree(sdp);
+	bfree(panel);
+	return saved;
 }
 
 /* The codecs in `listing` that can encode, as picker entries: the codec
@@ -2815,6 +3063,16 @@ static void fill_codecs(obs_property_t *list, char *listing)
 	}
 }
 
+/* Whether the canvas is already the 4:4:4 a codec is handed, so libobs has
+ * nothing to convert (OBS-11) and the I444 note has nothing to say. */
+static bool canvas_is_planar_444(void)
+{
+	struct obs_video_info ovi;
+	if (!obs_get_video_info(&ovi))
+		return false;
+	return planar_format_for(ovi.output_format) == ovi.output_format;
+}
+
 /* Show the rate only for a compressed choice, and mark a chosen codec this
  * machine does not have. */
 static bool codec_modified(obs_properties_t *props, obs_property_t *property,
@@ -2822,6 +3080,10 @@ static bool codec_modified(obs_properties_t *props, obs_property_t *property,
 {
 	const char *chosen = codec_of(settings);
 	obs_property_set_visible(obs_properties_get(props, S_BPP), chosen != NULL);
+	/* OBS-14: the one line beside Picture — the canvas format that makes
+	 * a codec cheapest, when the canvas is not already it. */
+	obs_property_set_visible(obs_properties_get(props, "picture_note"),
+				 chosen != NULL && !canvas_is_planar_444());
 	if (!chosen)
 		return true;
 	char *listing = lunalux_codec_list(ll_codec_dir());
@@ -2842,10 +3104,85 @@ static bool codec_modified(obs_properties_t *props, obs_property_t *property,
 	return true;
 }
 
+/* Whether Details was open at the last look (`lunalux_panel_add_details`). */
+static bool details_were_open = false;
+
+/* Details was just opened: redraw from the node thread, so the figures are
+ * now rather than as of when the window opened (`panel_redraw_due` says
+ * why not from here). */
+static void details_opened(void *unused)
+{
+	UNUSED_PARAMETER(unused);
+	panel_redraw_due = true;
+}
+
+/*
+ * Start and Stop beside the Send box (owner, 2026-09-26: "can we also put
+ * a start and stop button in the output settings?"). Each is the box,
+ * clicked: Start ticks it and starts; Stop unticks it and stops — a
+ * transmission a controller started as well, because a person here asked
+ * (decision 4). The Tools-menu entries stay.
+ */
+static bool start_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	UNUSED_PARAMETER(data);
+	if (!the_output)
+		return false;
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	obs_data_set_bool(settings, S_SEND, true);
+	apply_settings(settings);
+	obs_data_release(settings);
+	return true;
+}
+
+static bool stop_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	UNUSED_PARAMETER(data);
+	if (!the_output)
+		return false;
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	obs_data_set_bool(settings, S_SEND, false);
+	apply_settings(settings);
+	obs_data_release(settings);
+	/* `apply_settings` stops only on a change to Send, and a controller's
+	 * transmission runs with it already unticked. */
+	stop_sending();
+	return true;
+}
+
+static bool save_report_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	UNUSED_PARAMETER(data);
+	save_output_report(true, NULL, 0);
+	return false;
+}
+
 static obs_properties_t *output_properties(void *data)
 {
 	UNUSED_PARAMETER(data);
 	obs_properties_t *props = obs_properties_create();
+
+	struct ll_panel_top top;
+	output_top(&top);
+	lunalux_panel_add_top(props, &top);
+
+	const bool sending = is_sending();
+	obs_property_t *start = obs_properties_add_button2(props, "start",
+							   obs_module_text("Output.Start"),
+							   start_clicked, NULL);
+	obs_property_set_long_description(start, obs_module_text("Output.Start.Hint"));
+	obs_property_set_enabled(start, !sending);
+	obs_property_t *stop = obs_properties_add_button2(props, "stop",
+							  obs_module_text("Output.Stop"),
+							  stop_clicked, NULL);
+	obs_property_set_long_description(stop, obs_module_text("Output.Stop.Hint"));
+	obs_property_set_enabled(stop, sending);
 
 	obs_property_t *send =
 		obs_properties_add_bool(props, S_SEND, obs_module_text("Output.Send"));
@@ -2882,6 +3219,8 @@ static obs_properties_t *output_properties(void *data)
 	lunalux_string_free(listing);
 	obs_property_set_long_description(codec, obs_module_text("Output.Codec.Hint"));
 	obs_property_set_modified_callback(codec, codec_modified);
+	obs_properties_add_text(props, "picture_note", obs_module_text("Output.Codec.I444"),
+				OBS_TEXT_INFO);
 
 	obs_property_t *bpp = obs_properties_add_float_slider(
 		props, S_BPP, obs_module_text("Output.Bpp"), 0.5, 12.0, 0.1);
@@ -2935,33 +3274,25 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_set_long_description(shape, obs_module_text("Output.Audio.Shape.Help"));
 	obs_property_set_long_description(channels, obs_module_text("Output.Audio.Channels.Hint"));
 
-	char summary[3072];
-	summarize(summary, sizeof(summary));
-	obs_property_t *status = obs_properties_add_text(props, "status", summary, OBS_TEXT_INFO);
-	obs_property_text_set_info_type(status, (the_context && the_context->sender)
-							? OBS_TEXT_INFO_NORMAL
-							: OBS_TEXT_INFO_WARNING);
-
-	/* The description this output is emitting, in a box an operator can
-	 * select and copy — the manual path for the far end, which owes
-	 * nothing to NMOS and must be there whether or not a node is. */
-	if (the_context && the_context->sdp) {
-		obs_property_t *sdp = obs_properties_add_text(props, "sdp", the_context->sdp,
-							     OBS_TEXT_INFO);
-		obs_property_set_long_description(sdp, obs_module_text("Output.Sdp.Hint"));
+	/*
+	 * OBS-14: everything else, behind Details — the words every brief
+	 * added, kept as they were and moved off the top. The description on
+	 * the wire is here too; `Save report…` is how it leaves the panel.
+	 */
+	obs_properties_t *details = obs_properties_create();
+	char *body = bmalloc(PANEL_TEXT_BYTES);
+	details_text(body, PANEL_TEXT_BYTES);
+	obs_properties_add_text(details, "details_text", body, OBS_TEXT_INFO);
+	bfree(body);
+	char *sdp = sdp_copy();
+	if (sdp) {
+		obs_property_t *described = obs_properties_add_text(
+			details, "details_sdp", obs_module_text("StreamDescription"), OBS_TEXT_INFO);
+		obs_property_set_long_description(described, sdp);
+		bfree(sdp);
 	}
-
-	int32_t attached = 0;
-	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
-	obs_property_t *nmos = obs_properties_add_text(
-		props, "nmos",
-		presence ? presence
-			 : "NMOS: not available.\nThe LunaLux node client did not start; see the "
-			   "OBS log.\nThe destination above works either way.",
-		OBS_TEXT_INFO);
-	obs_property_text_set_info_type(nmos, attached ? OBS_TEXT_INFO_NORMAL
-						      : OBS_TEXT_INFO_WARNING);
-	lunalux_string_free(presence);
+	lunalux_panel_add_details(props, details, &details_were_open, details_opened, NULL);
+	lunalux_panel_add_report_button(props, save_report_clicked, NULL);
 
 	return props;
 }
@@ -2991,6 +3322,9 @@ static void persist_settings(obs_data_t *settings)
 
 	obs_data_t *stored = obs_data_create();
 	obs_data_apply(stored, settings);
+	/* Whether Details is open is this session's, not the machine's: the
+	 * panel opens collapsed at every launch (OBS-14). */
+	obs_data_erase(stored, S_DETAILS);
 	if (nmos_key)
 		obs_data_set_string(stored, S_NMOS_KEY, nmos_key);
 	save_settings(stored);
