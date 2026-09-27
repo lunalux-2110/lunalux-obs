@@ -27,6 +27,7 @@ static const struct {
 	{LL_FIELD_AUDIO_DESTINATION, LL_EFFECT_NEXT_START, "Audio destination"},
 	{LL_FIELD_CHANNELS, LL_EFFECT_RESTARTS, "Audio channels"},
 	{LL_FIELD_SHAPE, LL_EFFECT_RESTARTS, "Audio shape"},
+	{LL_FIELD_MARGIN, LL_EFFECT_RESTARTS, "Audio safety margin"},
 };
 #define FIELD_COUNT (sizeof(FIELDS) / sizeof(FIELDS[0]))
 
@@ -51,6 +52,10 @@ unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_car
 		diff |= LL_FIELD_DESTINATION;
 	if (strcmp(running->interface, wanted->interface) != 0)
 		diff |= LL_FIELD_INTERFACE;
+	/* Sizes the video frame queue as well as the audio ring, so it
+	 * differs whether or not this transmission carries sound. */
+	if (strcmp(running->margin, wanted->margin) != 0)
+		diff |= LL_FIELD_MARGIN;
 	if (running->audio != wanted->audio)
 		diff |= LL_FIELD_AUDIO;
 	/* The shape of sound nobody is sending is not a difference: switching
@@ -145,6 +150,9 @@ static void describe(enum ll_field field, const struct ll_carriage *wanted, char
 		return;
 	case LL_FIELD_SHAPE:
 		snprintf(out, len, "%s audio shape", shape_name(wanted->shape));
+		return;
+	case LL_FIELD_MARGIN:
+		snprintf(out, len, "%s audio safety margin", wanted->margin);
 		return;
 	}
 	out[0] = '\0';

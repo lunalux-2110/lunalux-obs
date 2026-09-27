@@ -175,20 +175,23 @@ size_t lunalux_resampler_run(struct lunalux_resampler *rs, const float *in, size
 /* ------------------------------------------------------------------ */
 
 bool lunalux_drift_init(struct lunalux_drift *d, uint32_t rate, size_t channels,
-			size_t max_block, double test_ppm)
+			size_t max_block, double test_ppm, double target_ms, double handoff_ms,
+			double queue_ms)
 {
 	memset(d, 0, sizeof(*d));
 	if (!rate || !channels || channels > LUNALUX_DRIFT_MAX_CHANNELS || !max_block)
 		return false;
+	if (target_ms <= 0.0 || handoff_ms <= target_ms || queue_ms <= 0.0)
+		return false;
 	d->rate = rate;
 	d->channels = channels;
-	d->target_frames = (size_t)rate * LUNALUX_DRIFT_TARGET_MS / 1000;
-	d->handoff_frames = (size_t)rate * LUNALUX_DRIFT_HANDOFF_MS / 1000;
+	d->target_frames = (size_t)((double)rate * target_ms / 1000.0);
+	d->handoff_frames = (size_t)((double)rate * handoff_ms / 1000.0);
 	d->test_ppm = test_ppm;
 
-	/* LUNALUX_DRIFT_QUEUE_MS beyond what the ring takes, and always room
-	 * for one more of the largest block. */
-	d->queue_capacity = (size_t)rate * LUNALUX_DRIFT_QUEUE_MS / 1000 +
+	/* `queue_ms` beyond what the ring takes, and always room for one
+	 * more of the largest block. */
+	d->queue_capacity = (size_t)((double)rate * queue_ms / 1000.0) +
 			    lunalux_resampler_max_out(max_block);
 	d->queue = malloc(d->queue_capacity * channels * sizeof(float));
 	size_t controlled_block = max_block;
