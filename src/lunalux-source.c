@@ -999,12 +999,18 @@ static void tick_video(struct lunalux_source *ctx);
  * source patched to a live sender that gets nothing reads no signal, not
  * "receiving". Only in NMOS mode — a source nothing can route to has
  * nobody to tell. Cheap: a lock and a few counter reads, no socket.
+ *
+ * N-14: the sound reports the same way, under its own `<nmos_key>-audio`
+ * key (N-10), through the engine's audio twin of this entry point —
+ * `ctx->audio` is NULL whenever no sound is routed, which the engine
+ * reports as no signal rather than this source omitting the key.
  */
 static void report_to_node(struct lunalux_source *ctx)
 {
 	if (!ctx->nmos_key || !lunalux_node() || !ctx->on_node)
 		return;
 	lunalux_node_receiver_report(lunalux_node(), ctx->nmos_key, ctx->receiver);
+	lunalux_node_receiver_report_audio(lunalux_node(), ctx->audio_key, ctx->audio);
 }
 
 static void lunalux_source_tick(void *data, float seconds)
