@@ -1,0 +1,55 @@
+LunaLux report — LunaLux 2110 Output
+Saved 2026-09-26 21:31:53 EDT
+
+== Versions ==
+Plugin v0.3.1-10-gddca701
+Engine v0.3.1-30-g65be1e7
+Bench not attached (looked at localhost:8099)
+OBS: 32.2.2 (this plugin was built for OBS 32.2.2)
+Machine: prawnstar.localdomain, macOS 26.6
+
+== Panel ==
+Status — Not sending.
+What — 1280×720 @ 60 · pyrowave at 4.0 bpp (ST 2110-22) · audio 2 ch on every pair of 16 (SDI embed)
+Where — "Lunalux OBS Prawnstar" not on NMOS (LunaLux Bench is not running) · to 239.21.20.1:42242 · audio to 239.21.20.1:42244 · on lo0
+Pending — nothing.
+
+NMOS: not available.
+LunaLux Bench is not running.
+It hosts this machine's node.
+This keeps trying, and joins by itself.
+Anything set by hand works either way.
+
+== Stream description ==
+(none — nothing is being sent or received)
+
+== Plugin log, last lines ==
+21:31:48.569: [lunalux] loaded version v0.3.1-10-gddca701, built for OBS 32.2.2, engine v0.3.1-30-g65be1e7 (ST 2110-20 source and output, arm64 macOS)
+21:31:48.707: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+21:31:48.707: [lunalux] TEST: a settings file at /Users/engineer/Desktop/Project 2110/lunalux-obs-OBS-12/build/obs12-acceptance/apply.json will be applied as a panel edit (LUNALUX_OBS_TEST_SETTINGS). Unset it for real use.
+21:31:50.196: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+21:31:50.199: [lunalux] TEST: the panel says:
+Status — Not sending.
+What — 1280×720 @ 60 · pyrowave at 4.0 bpp (ST 2110-22) · audio 2 ch on every pair of 16 (SDI embed)
+Where — "Lunalux OBS Prawnstar" on NMOS · to 239.21.20.1:42242 · audio to 239.21.20.1:42244 · on lo0
+Pending — nothing.
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+[end of panel]
+21:31:50.200: [lunalux] saved a report to /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260926-213150.txt
+21:31:50.200: [lunalux] TEST: the report is at /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260926-213150.txt
+21:31:53.559: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+21:31:53.563: [lunalux] TEST: the panel says:
+Status — Not sending.
+What — 1280×720 @ 60 · pyrowave at 4.0 bpp (ST 2110-22) · audio 2 ch on every pair of 16 (SDI embed)
+Where — "Lunalux OBS Prawnstar" not on NMOS (LunaLux Bench is not running) · to 239.21.20.1:42242 · audio to 239.21.20.1:42244 · on lo0
+Pending — nothing.
+
+NMOS: not available.
+LunaLux Bench is not running.
+It hosts this machine's node.
+This keeps trying, and joins by itself.
+Anything set by hand works either way.
+[end of panel]
