@@ -129,6 +129,15 @@ boundary is a repo boundary (ADR 0003).
   so `Save report…` is the copy path; the report's log lines come from a
   handler put in front of OBS's at module load (`lunalux_log_capture_start`)
   that keeps every `[lunalux]` line in a ring (`report.c`).
+- `scripts/obs15-acceptance.sh` is a real OBS's own audio thread stalled
+  300 ms once, at Normal margin (OBS-15): `LUNALUX_OBS_AUDIO_TEST_STALL_MS`
+  holds `output_raw_audio` — libobs's own audio thread — for that long,
+  `AUDIO_TEST_STALL_AT_SECONDS` in, and a capture spanning it is checked
+  for a break in the tone. It asserts the engine drops and loses nothing;
+  it reports the gaps count rather than requiring zero, because a 300 ms
+  stall is longer than Normal's ~60 ms margin and a stall past the margin
+  costs one honest, counted hole by design — `tests/test_audio_drift.c`
+  models this exact case and measures the same.
 - **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
   or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
   output's picker lists what that directory can encode; a source advertises
@@ -173,7 +182,7 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Eight things about the output that are not obvious
+## Ten things about the output that are not obvious
 - **The node is told what the wire carries, never what the settings say**
   (OBS-13). While sending, both NMOS senders are registered from the
   running sender's own descriptions and what it was started with
@@ -232,8 +241,28 @@ boundary is a repo boundary (ADR 0003).
   its sound on this Mac's clock and the wire takes it on the media clock;
   every block goes through `audio-drift.c` — resampled, queued, and handed
   to the ring only as far as it has room — and the loop holds the ring's
-  level 20 ms above empty. Pushing a block directly would bring back the
-  whole-block drops the 2026-09-23 bench logged. The loop's test
+  level 20 ms above empty **at Low**. Pushing a block directly would bring
+  back the whole-block drops the 2026-09-23 bench logged. The loop's test
   (`test_audio_drift.c`) runs it against a model of the ring for simulated
   minutes, and is the only place two clocks can be made to disagree on
   demand; `LUNALUX_OBS_AUDIO_TEST_PPM` does the same to a real OBS.
+- **The audio ring's level is an operator setting, not a constant**
+  (OBS-15, *Output.Audio.Margin*). Low/Normal/High is one number,
+  `target_ms`, banked ahead of the wire against OBS's own audio thread
+  pausing — the 2026-09-26 soak found pauses up to 351 ms — and
+  `margin_of` in `lunalux-output.c` derives everything else from it:
+  `lunalux_drift_init`'s hand-off and queue (`audio-drift.h`'s doc comment
+  has the arithmetic), the engine's own audio ring size
+  (`LlSenderConfig::audio_ring_ms`, new in OBS-15), and the video frame
+  queue's depth (`LlSenderConfig::frame_queue_frames`) against OBS's video
+  thread stalling the same way. Past the margin, a stall still costs one
+  counted, honest hole — raising it changes how much is absorbed, not
+  whether the honesty rule holds. Low reproduces this plugin's exact
+  pre-OBS-15 numbers by construction, so an operator who never touches the
+  setting sees no change; Normal is the default.
+- **The FFI now says whether the sender's thread got a real-time
+  reservation** (OBS-15, `LlSenderInfo::realtime`). The engine tracked
+  this already (`Sender::thread_policy`) — OBS-15 only crosses it: the
+  plugin logs it once at start and shows it in Details, and composes its
+  own operator-facing sentence, because what a refusal means and what to
+  try about it is a question about the *host* process, not the engine.

@@ -75,26 +75,31 @@
  * drift, and shows as the level walking away. */
 #define LUNALUX_DRIFT_MAX_PPM 2000.0
 
-/* How far above empty the ring's low-water mark is held: the margin
- * against OBS being late with a block, and the frame of audio the sender
- * pulls ahead as it catches up after a stall. Everything above it — OBS's
- * own 21 ms block, and the frame the sender pulls ahead — is the shape of
- * the two sides' timing. The ring then holds about 27 ms on average at
- * 60 fps and 34 ms at 30 fps (the simulation's figures; the panel's
- * "Buffered" line is the live one), steady. Before OBS-07 it was anywhere
- * from empty to 100 ms, wandering. */
+/*
+ * How far above empty the ring's low-water mark is held (OBS-15: the
+ * output's *Audio safety margin* setting), the most this puts into the
+ * ring at once, and what waits here when the ring is at that bound — now
+ * three of `lunalux_drift_init`'s own arguments rather than fixed macros,
+ * so a host can choose. The values below are the **Low** preset: this
+ * plugin's behaviour before OBS-15, and what `lunalux-output.c` still
+ * passes for it.
+ *
+ * The other two presets (Normal, the default; High) are computed from the
+ * same three-way relationship Low's own numbers already show:
+ *
+ *   handoff = target + 60   (OBS's own ~21 ms block, and the frame the
+ *                             sender pulls ahead catching up after a
+ *                             stall — the shape of the two sides' timing,
+ *                             not the margin choice)
+ *   ring    = handoff + 20  (headroom under the engine's ring so a push
+ *                             is never refused)
+ *   queue   = handoff + 170 (how much further a *sender*-side stall — not
+ *                             an OBS one — is waited out beyond hand-off)
+ *
+ * `lunalux-output.c`'s `margin_of` is where the three presets are named.
+ */
 #define LUNALUX_DRIFT_TARGET_MS 20
-
-/* The most this puts into the ring at once. The engine's ring holds
- * 100 ms (`AUDIO_RING_MS`); staying 20 ms short of it means a push is
- * never refused and the engine's `dropped` counter keeps meaning "sound
- * was lost". If the engine's ring ever shrank below this, a refused push
- * stays in the queue here and goes in later — nothing is lost either way. */
 #define LUNALUX_DRIFT_HANDOFF_MS 80
-
-/* What waits here when the ring is at the hand-off bound. With the ring's
- * 80 ms, a sender stall of about 300 ms is waited out without losing a
- * sample; the worst this machine has logged at 1080p60 is 107 ms. */
 #define LUNALUX_DRIFT_QUEUE_MS 250
 
 /* The loop's natural period, in seconds. It steers by a four-second mean
@@ -313,10 +318,15 @@ struct lunalux_drift {
 
 /*
  * `max_block` is the largest block the host will hand over. `test_ppm` is
- * 0 for real use. Allocates; call it off the audio thread.
+ * 0 for real use. `target_ms`, `handoff_ms` and `queue_ms` are the three
+ * quantities `LUNALUX_DRIFT_TARGET_MS` and its two neighbours named before
+ * OBS-15 — pass those for the Low preset, or `margin_of`'s Normal/High
+ * (`lunalux-output.c`) for a deeper one. Allocates; call it off the audio
+ * thread.
  */
 bool lunalux_drift_init(struct lunalux_drift *d, uint32_t rate, size_t channels,
-			size_t max_block, double test_ppm);
+			size_t max_block, double test_ppm, double target_ms, double handoff_ms,
+			double queue_ms);
 void lunalux_drift_free(struct lunalux_drift *d);
 
 /*

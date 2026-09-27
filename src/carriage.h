@@ -49,6 +49,8 @@ struct ll_carriage {
 	char audio_destination[128];
 	long mix;
 	char shape[32];
+	/* OBS-15: "low", "normal" or "high" — see Output.Audio.Margin. */
+	char margin[8];
 };
 
 /* The settings, one bit each. The name on the network and Send are not
@@ -62,6 +64,7 @@ enum ll_field {
 	LL_FIELD_AUDIO_DESTINATION = 1u << 5,
 	LL_FIELD_CHANNELS = 1u << 6,
 	LL_FIELD_SHAPE = 1u << 7,
+	LL_FIELD_MARGIN = 1u << 8,
 };
 
 enum ll_effect {

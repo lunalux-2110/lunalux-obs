@@ -1,0 +1,20 @@
+info: [lunalux] loaded version v0.3.1-14-gbc2b521-dirty, built for OBS 32.2.2, engine v0.3.1-45-g57a2d2c (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+info: [lunalux] real-time reservation: granted (400 µs reserved per 500 µs period, constraint 800 µs).
+warning: [lunalux] TEST: OBS's own audio thread will be stalled for 300 ms, 25 s into this transmission (LUNALUX_OBS_AUDIO_TEST_STALL_MS). Unset it for real use.
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 127.0.0.1:5224 on lo0, compressed (ST 2110-22)
+info: [lunalux] codec: pyrowave at 4.0 bpp; the encoder has 16.67 ms a frame; it is handed planar 4:4:4 from OBS's I444, in IOSurfaces
+info: [lunalux] sending L24 48000 Hz, 16 channels to 127.0.0.1:5226
+info: [lunalux] audio safety margin: normal (~60 ms banked ahead of the wire).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+warning: [lunalux] TEST: stalling OBS's own audio thread for 300 ms now (LUNALUX_OBS_AUDIO_TEST_STALL_MS).
+info: [lunalux] transmission ended: frames from OBS 2415, submitted 2415, sent 2408 | dropped no-buffer 0, queue-full 3, slots skipped 7 | packets 172044, late 79 (worst 20742764 ns), blocked 0
+info: [lunalux] pyrowave: encode 4.53 ms a frame (worst 22.67), unpack 0.00 ms, refused by the codec 0, 68.3 Mbit/s
+info: [lunalux] frames from OBS: planar 4:4:4 into the codec's frames, 1.022 ms a frame to write [pixels=planar444 from=I444 pixel_ms=1.022 surface=1]
+info: [lunalux] audio ended: sample frames from OBS 1920456, dropped 0, silence 16840, clipped samples 0 | buffer peak 4533 frames (94.4 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock over the run: OBS's sound runs -38.05 ppm against the media clock (measured over 18 s); the resampler corrects -21.93 ppm; low-water 61.2 ms, lowest 0.0 ms; OBS's longest wait between blocks 326.5 ms; gaps 3 (11788 frames), lost 0; events set aside 0 (0 frames) [drift_ppm=-38.055 correction_ppm=-21.932 seconds=18 level_ms=61.2 lowest_ms=0.0 obs_wait_ms=326.5 gaps=3 gap_frames=11788 lost=0 events=0 loop_ppm=+8.09 test_ppm=+0.0]
+info: [lunalux] audio clock: that is under a minute of measurement, so it is good to tens of ppm at best; the figures firm up over minutes.
+info: [lunalux] unloaded

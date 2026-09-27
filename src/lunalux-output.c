@@ -170,6 +170,21 @@
 #define EMBED_CHANNELS 16
 #define EMBED_PACKET_TIME_US 125
 
+/*
+ * OBS-15. The 2026-09-26 soak found OBS pausing this machine's audio
+ * thread for up to 351 ms under ordinary use — the audio ring's low-water
+ * mark (`audio-drift.h`) is the only margin against a pause like that
+ * costing a counted, audible hole, and before this it was fixed at Low's
+ * ~20 ms. This lets an operator trade latency for how much of a pause is
+ * absorbed; `margin_of` below is where Low/Normal/High's numbers live.
+ * Restarts the stream, like every other setting that changes how a
+ * transmission is built (`carriage.c`).
+ */
+#define S_AUDIO_MARGIN "audio_margin"
+#define AUDIO_MARGIN_LOW "low"
+#define AUDIO_MARGIN_NORMAL "normal"
+#define AUDIO_MARGIN_HIGH "high"
+
 /* How long the programme may be digital silence before the log and the
  * panel say so. Long enough that a pause between cues is not an alarm;
  * short enough that somebody at a monitor hears about it before they have
@@ -197,6 +212,17 @@
  * the running output exactly as a panel edit is, then deleted (OBS-13,
  * `watch_test_settings`). Said in the log, loudly. */
 #define TEST_SETTINGS_ENV "LUNALUX_OBS_TEST_SETTINGS"
+/* LUNALUX_OBS_AUDIO_TEST_STALL_MS (OBS-15): once, a few seconds into a
+ * transmission, `output_raw_audio` sleeps on libobs's own audio thread for
+ * this many milliseconds before handing its block to the drift loop —
+ * synthesising the soak's worst-cased pause honestly, on the real thread
+ * the soak found pausing, rather than only in `test_audio_drift.c`'s
+ * model. Said in the log, loudly, like every other test hook here. */
+#define AUDIO_TEST_STALL_ENV "LUNALUX_OBS_AUDIO_TEST_STALL_MS"
+/* How long into a transmission the one synthetic stall fires: long enough
+ * that the drift loop has settled past priming (`LUNALUX_DRIFT_SETTLE_SECONDS`
+ * is 20 s) and short enough to fit inside a 45 s acceptance run. */
+#define AUDIO_TEST_STALL_AT_SECONDS 25.0
 /* How often the encoder's cost is judged: once a second, the interval the
  * engine's counters are designed around (C-08). */
 #define ENCODE_CHECK_MS 1000
@@ -289,6 +315,13 @@ struct lunalux_output {
 	 * looking at how it behaves on a real machine. Off unless asked for. */
 	bool drift_trace;
 	uint64_t drift_traced_steps;
+
+	/* AUDIO_TEST_STALL_ENV (OBS-15): milliseconds to stall libobs's own
+	 * audio thread once, `AUDIO_TEST_STALL_AT_SECONDS` into the
+	 * transmission — read once at start; 0 unless asked for.
+	 * `audio_test_stall_fired` makes it fire exactly once a session. */
+	uint32_t audio_test_stall_ms;
+	bool audio_test_stall_fired;
 
 	/* OBS-06: whether the programme is making any sound at all.
 	 *
@@ -576,6 +609,10 @@ static void output_defaults(obs_data_t *settings)
 	 * choice for a converter, not something to hand somebody who asked
 	 * for stereo. */
 	obs_data_set_default_string(settings, S_AUDIO_SHAPE, AUDIO_SHAPE_2110);
+	/* OBS-15: banked enough to shrug off the pauses the 2026-09-26 soak
+	 * found ordinary, without a new operator ever having to find the
+	 * setting. */
+	obs_data_set_default_string(settings, S_AUDIO_MARGIN, AUDIO_MARGIN_NORMAL);
 	/* OBS-10: uncompressed unless somebody chooses otherwise, which is
 	 * what every converter on a plant can take. 4 bpp is camera
 	 * content's working figure and the wall's `--resend-bpp` default. */
@@ -899,6 +936,57 @@ static enum video_format planar_format_for(enum video_format canvas)
 	}
 }
 
+/*
+ * OBS-15: what one *Audio safety margin* setting means, in full — the
+ * audio-drift loop's own target/hand-off/queue (see `audio-drift.h` for
+ * how the three relate), the audio ring the engine gives this host room
+ * in, and how many frames deep the video side's own queue holds against
+ * OBS's video thread stalling the same way.
+ *
+ * Low is exactly this plugin's behaviour before OBS-15 — the macros — so
+ * an operator who never touches the new setting sees no change. The video
+ * side is sized from `target_ms` the same way the audio ring is: enough
+ * frame periods, at whatever rate this canvas actually runs, to hold that
+ * many milliseconds banked, plus the two extra frames every sender's pool
+ * already keeps over its queue.
+ */
+struct ll_audio_margin {
+	double target_ms, handoff_ms, queue_ms;
+	uint32_t ring_ms;
+	uint32_t frame_queue_frames;
+};
+
+static struct ll_audio_margin margin_of(const char *setting, uint32_t fps_num, uint32_t fps_den)
+{
+	double target_ms = LUNALUX_DRIFT_TARGET_MS;
+	if (setting && strcmp(setting, AUDIO_MARGIN_NORMAL) == 0)
+		target_ms = 60.0;
+	else if (setting && strcmp(setting, AUDIO_MARGIN_HIGH) == 0)
+		target_ms = 150.0;
+
+	struct ll_audio_margin margin;
+	margin.target_ms = target_ms;
+	/* OBS's own ~21 ms block, and the frame the sender pulls ahead
+	 * catching up after a stall — the shape of the two sides' timing,
+	 * not the margin choice, so it does not scale with `target_ms`. */
+	margin.handoff_ms = target_ms + 60.0;
+	/* Headroom under the engine's ring so a push is never refused. */
+	margin.ring_ms = (uint32_t)(margin.handoff_ms + 20.0);
+	/* How much further a *sender*-side stall is waited out beyond
+	 * hand-off — the same 170 ms beyond hand-off Low always had. */
+	margin.queue_ms = margin.handoff_ms + 170.0;
+
+	if (target_ms <= LUNALUX_DRIFT_TARGET_MS || !fps_num) {
+		/* Low: the engine's own defaults, untouched. */
+		margin.frame_queue_frames = 0;
+		return margin;
+	}
+	const double frame_period_ms = 1000.0 * (double)fps_den / (double)fps_num;
+	const double frames = ceil(target_ms / frame_period_ms);
+	margin.frame_queue_frames = (uint32_t)(frames > 3.0 ? frames : 3.0);
+	return margin;
+}
+
 static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSenderConfig *config,
 			char *iface_scratch, size_t iface_scratch_len, char *audio,
 			size_t audio_len, char *why, size_t why_len)
@@ -933,6 +1021,16 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 	config->colorimetry = colorimetry;
 	config->ttl = 0;
 	config->multicast_loop = 0;
+	/* OBS-15: the same margin the drift loop is set up with below sizes
+	 * the engine's own audio ring and video frame queue, so a stall on
+	 * either of OBS's threads is absorbed by the same choice. */
+	{
+		const struct ll_audio_margin margin =
+			margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN), ovi->fps_num,
+				  ovi->fps_den);
+		config->audio_ring_ms = margin.ring_ms;
+		config->frame_queue_frames = margin.frame_queue_frames;
+	}
 	/* OBS-10: the codec, where plugins are, and the rate. Ignored by the
 	 * engine for an uncompressed sender. */
 	config->codec = codec_of(settings);
@@ -1006,6 +1104,8 @@ static void carriage_of(obs_data_t *settings, struct ll_carriage *out)
 	out->mix = mix_channels(settings);
 	const char *shape = obs_data_get_string(settings, S_AUDIO_SHAPE);
 	snprintf(out->shape, sizeof(out->shape), "%s", shape ? shape : "");
+	const char *margin = obs_data_get_string(settings, S_AUDIO_MARGIN);
+	snprintf(out->margin, sizeof(out->margin), "%s", margin ? margin : "");
 }
 
 /*
@@ -1411,6 +1511,11 @@ static bool output_start(void *data)
 	 * is what the node is told — whatever the settings go on to say. */
 	struct ll_carriage carriage;
 	carriage_of(settings, &carriage);
+	/* OBS-15: the same margin `config_from` sized the engine's ring and
+	 * frame queue from, needed again here for the drift loop itself once
+	 * `settings` is gone. */
+	const struct ll_audio_margin margin =
+		margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN), config.fps_num, config.fps_den);
 	obs_data_release(settings);
 
 	LlSender *sender = NULL;
@@ -1431,6 +1536,26 @@ static bool output_start(void *data)
 		return false;
 	}
 	ctx->audio_channels = ctx->info.audio_channels;
+	/* OBS-15: whether the sender's own thread actually got a real-time
+	 * scheduling reservation inside this OBS process. A refusal is not a
+	 * fatal error — this machine sent before real-time reservations
+	 * existed — but it is worth an operator's attention, because it is
+	 * the thing that keeps a busy Mac from starving the thread holding
+	 * the media clock. */
+	if (ctx->info.realtime.granted)
+		blog(LOG_INFO,
+		     "[lunalux] real-time reservation: granted (%u \xc2\xb5s reserved per %u "
+		     "\xc2\xb5s period, constraint %u \xc2\xb5s).",
+		     ctx->info.realtime.computation_us, ctx->info.realtime.period_us,
+		     ctx->info.realtime.constraint_us);
+	else
+		blog(LOG_WARNING,
+		     "[lunalux] real-time reservation: NOT granted. This OBS process could not "
+		     "reserve real-time scheduling for the sender's thread, so a busy Mac can "
+		     "starve it and cost packets their timing. Quit other heavy applications and "
+		     "check Activity Monitor for anything pinning a CPU core; if it keeps "
+		     "happening on an otherwise idle machine, a restart clears whatever the "
+		     "kernel is refusing it for.");
 	/* OBS-10: what the picture leaves as, and the watch on its cost. */
 	{
 		obs_data_t *codec_settings = obs_output_get_settings(ctx->output);
@@ -1570,7 +1695,8 @@ static bool output_start(void *data)
 		}
 		if (!lunalux_drift_init(&ctx->drift, ctx->info.audio_sample_rate,
 					ctx->source_channels, (size_t)AUDIO_OUTPUT_FRAMES * 4,
-					test_ppm)) {
+					test_ppm, margin.target_ms, margin.handoff_ms,
+					margin.queue_ms)) {
 			lunalux_sender_free(sender);
 			set_status(ctx, "The audio clock correction could not be set up for %u "
 					"channels at %" PRIu32 " Hz. See the OBS log.",
@@ -1588,6 +1714,20 @@ static bool output_start(void *data)
 		const char *trace = getenv("LUNALUX_OBS_AUDIO_TRACE");
 		ctx->drift_trace = trace && *trace && strcmp(trace, "0") != 0;
 		ctx->drift_traced_steps = 0;
+
+		ctx->audio_test_stall_ms = 0;
+		ctx->audio_test_stall_fired = false;
+		const char *stall = getenv(AUDIO_TEST_STALL_ENV);
+		if (stall && *stall) {
+			const double ms = strtod(stall, NULL);
+			ctx->audio_test_stall_ms = ms > 0.0 ? (uint32_t)ms : 0;
+			if (ctx->audio_test_stall_ms)
+				blog(LOG_WARNING,
+				     "[lunalux] TEST: OBS's own audio thread will be stalled for %u ms, "
+				     "%.0f s into this transmission (%s). Unset it for real use.",
+				     ctx->audio_test_stall_ms, AUDIO_TEST_STALL_AT_SECONDS,
+				     AUDIO_TEST_STALL_ENV);
+		}
 	}
 
 	/*
@@ -1757,11 +1897,15 @@ static bool output_start(void *data)
 								      : "I444, in IOSurfaces")
 			     : (ctx->planar_from == VIDEO_FORMAT_P416 ? "P416, in host memory"
 								      : "I444, in host memory"));
-	if (ctx->audio_channels)
+	if (ctx->audio_channels) {
 		blog(LOG_INFO,
 		     "[lunalux] sending L24 %" PRIu32 " Hz, %u channels to %s",
 		     ctx->info.audio_sample_rate, (unsigned)ctx->audio_channels,
 		     ctx->audio_destination);
+		blog(LOG_INFO,
+		     "[lunalux] audio safety margin: %s (~%.0f ms banked ahead of the wire).",
+		     carriage.margin[0] ? carriage.margin : AUDIO_MARGIN_NORMAL, margin.target_ms);
+	}
 	/* The SDP in the log, in full, and in a file beside the settings: it
 	 * is what somebody on the other end needs, and there should be
 	 * somewhere to get it that is not a log. */
@@ -2047,6 +2191,27 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 	    !frames->data[0] || !frames->frames) {
 		pthread_mutex_unlock(&ctx->frame_lock);
 		return;
+	}
+
+	/* OBS-15's landmine, on purpose: AUDIO_TEST_STALL_ENV holds this real
+	 * callback — libobs's own audio thread — for as long as it says,
+	 * once, proving the safety margin against exactly the failure this
+	 * function's own doc comment above warns a bug would cause. Unlocked
+	 * for the sleep itself, so a concurrent stop is not held up by a
+	 * test hook nobody but this one script sets. */
+	if (ctx->audio_test_stall_ms && !ctx->audio_test_stall_fired && ctx->started_ns &&
+	    os_gettime_ns() - ctx->started_ns >= (uint64_t)(AUDIO_TEST_STALL_AT_SECONDS * 1e9)) {
+		const uint32_t stall_ms = ctx->audio_test_stall_ms;
+		ctx->audio_test_stall_fired = true;
+		pthread_mutex_unlock(&ctx->frame_lock);
+		blog(LOG_WARNING, "[lunalux] TEST: stalling OBS's own audio thread for %u ms now (%s).",
+		     stall_ms, AUDIO_TEST_STALL_ENV);
+		os_sleep_ms(stall_ms);
+		pthread_mutex_lock(&ctx->frame_lock);
+		if (!ctx->sender || !ctx->audio_channels || !ctx->drift_on || ctx->drift_frozen) {
+			pthread_mutex_unlock(&ctx->frame_lock);
+			return;
+		}
 	}
 
 	ctx->audio_blocks_in++;
@@ -2998,13 +3163,30 @@ static void details_text(char *out, size_t len)
 			 stats.slots_skipped);
 	}
 
+	/* OBS-15: whether the sender's thread actually got a real-time
+	 * reservation inside this OBS process — logged once at start
+	 * already; shown here too, since Details is where an operator looks
+	 * to explain a symptom rather than take the log's word for it. */
+	char reservation[224] = {0};
+	if (ctx->info.realtime.granted)
+		snprintf(reservation, sizeof(reservation),
+			 "\n\nReal-time reservation: granted (%u \xc2\xb5s reserved per %u \xc2\xb5s "
+			 "period, constraint %u \xc2\xb5s).",
+			 ctx->info.realtime.computation_us, ctx->info.realtime.period_us,
+			 ctx->info.realtime.constraint_us);
+	else
+		snprintf(reservation, sizeof(reservation),
+			 "\n\nReal-time reservation: NOT granted. A busy Mac can starve the "
+			 "sender's thread. See the OBS log at start for what to try.");
+
 	snprintf(out, len,
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s\n\n%s",
+		 "kernel %" PRIu64 ".%s%s%s\n\n%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound, nmos);
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound,
+		 reservation, nmos);
 }
 
 /* The whole panel as text: the four lines, then Details. What the test
@@ -3273,6 +3455,25 @@ static obs_properties_t *output_properties(void *data)
 				     AUDIO_SHAPE_EMBED_ALL);
 	obs_property_set_long_description(shape, obs_module_text("Output.Audio.Shape.Help"));
 	obs_property_set_long_description(channels, obs_module_text("Output.Audio.Channels.Hint"));
+
+	/*
+	 * OBS-15. How much of a pause on OBS's own audio thread — the
+	 * 2026-09-26 soak found up to 351 ms — the output banks enough sound
+	 * to shrug off before it costs a counted, audible hole. Also sizes
+	 * the video frame queue against the same idea (`margin_of`). Higher
+	 * is more latency for more safety; each option says how much.
+	 */
+	obs_property_t *margin = obs_properties_add_list(props, S_AUDIO_MARGIN,
+							 obs_module_text("Output.Audio.Margin"),
+							 OBS_COMBO_TYPE_LIST,
+							 OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(margin, obs_module_text("Output.Audio.Margin.Low"),
+				     AUDIO_MARGIN_LOW);
+	obs_property_list_add_string(margin, obs_module_text("Output.Audio.Margin.Normal"),
+				     AUDIO_MARGIN_NORMAL);
+	obs_property_list_add_string(margin, obs_module_text("Output.Audio.Margin.High"),
+				     AUDIO_MARGIN_HIGH);
+	obs_property_set_long_description(margin, obs_module_text("Output.Audio.Margin.Help"));
 
 	/*
 	 * OBS-14: everything else, behind Details — the words every brief

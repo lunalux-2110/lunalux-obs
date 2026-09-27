@@ -207,6 +207,9 @@ struct scenario {
 	 * (seen once on prawnstar, 10 ms). The tone jumps there, once. */
 	double short_at;
 	size_t short_frames;
+	/* OBS-15: the margin under test. Zero takes the Low preset (the
+	 * macros), so every case above this comment needs no changes. */
+	double target_ms, handoff_ms, queue_ms;
 };
 
 struct outcome {
@@ -223,7 +226,9 @@ static struct outcome simulate(const struct scenario *sc)
 	static struct sink sink;
 	memset(&sink, 0, sizeof(sink));
 	struct lunalux_drift d;
-	lunalux_drift_init(&d, RATE, 1, BLOCK * 4, sc->test_ppm);
+	lunalux_drift_init(&d, RATE, 1, BLOCK * 4, sc->test_ppm, sc->target_ms ? sc->target_ms : LUNALUX_DRIFT_TARGET_MS,
+			   sc->handoff_ms ? sc->handoff_ms : LUNALUX_DRIFT_HANDOFF_MS,
+			   sc->queue_ms ? sc->queue_ms : LUNALUX_DRIFT_QUEUE_MS);
 
 	const double hz = 1000.0;
 	const double w = 2.0 * M_PI * hz / RATE;
@@ -369,8 +374,8 @@ static void run(const struct scenario *sc)
 	      sc->name, r->correction_ppm, expect, tol);
 	CHECK(fabs(r->run_correction_ppm - expect) < run_tol, "%s: run correcting %+.2f (±%.1f)",
 	      sc->name, r->run_correction_ppm, run_tol);
-	CHECK(fabs(r->level_ms - LUNALUX_DRIFT_TARGET_MS) < 2.0, "%s: low-water %.1f ms",
-	      sc->name, r->level_ms);
+	const double target_ms = sc->target_ms ? sc->target_ms : LUNALUX_DRIFT_TARGET_MS;
+	CHECK(fabs(r->level_ms - target_ms) < 2.0, "%s: low-water %.1f ms", sc->name, r->level_ms);
 	CHECK(r->gaps <= sc->max_gaps, "%s: %llu gaps, at most %llu expected", sc->name,
 	      (unsigned long long)r->gaps, (unsigned long long)sc->max_gaps);
 	if (sc->max_gaps == 0) {
@@ -431,30 +436,39 @@ int main(void)
 
 	const struct scenario cases[] = {
 		/* The bench's class-248 converter, both ways round. */
-		{"+77 ppm (OBS fast), 1080p60", 77.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
-		{"-77 ppm (OBS slow), 1080p60", -77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
+		{"+77 ppm (OBS fast), 1080p60", 77.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		{"-77 ppm (OBS slow), 1080p60", -77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 		/* A tight GPS-locked grandmaster: the Mac's crystal alone. */
-		{"+3 ppm, 1080p30", 3.0, 0.0, 300.0, 30.0, 0, 0, 0, 0, 0, 0, 0},
-		{"0 ppm", 0.0, 0.0, 180.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
+		{"+3 ppm, 1080p30", 3.0, 0.0, 300.0, 30.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		{"0 ppm", 0.0, 0.0, 180.0, 60.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 		/* NTP slewing a system clock, at the top of what it does. */
-		{"+500 ppm", 500.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
+		{"+500 ppm", 500.0, 0.0, 600.0, 60.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 		/* Stalls the level's margin holds: a 50 ms sender stall every
 		 * minute, OBS 16 ms late every 45 s. Nothing may be heard. */
 		{"+77 ppm, stalls the margin holds", 77.0, 0.0, 300.0, 60.0, 0.050, 60.0, 0.016, 45.0,
-		 0, 0, 0},
+		 0, 0, 0, 0, 0, 0},
 		/* This machine's worst logged sender stall, 107 ms, every
 		 * minute: longer than the engine's ring, so each is one gap —
 		 * and only one, with nothing refused, lost or left late. */
-		{"+77 ppm, 107 ms sender stalls", 77.0, 0.0, 300.0, 60.0, 0.107, 60.0, 0, 0, 4, 0, 0},
+		{"+77 ppm, 107 ms sender stalls", 77.0, 0.0, 300.0, 60.0, 0.107, 60.0, 0, 0, 4, 0, 0, 0, 0,
+		 0},
 		/* OBS a whole 40 ms late once a minute: the same, from the
 		 * other side. */
-		{"+5 ppm, OBS 40 ms late", 5.0, 0.0, 180.0, 60.0, 0, 0, 0.040, 60.0, 2, 0, 0},
+		{"+5 ppm, OBS 40 ms late", 5.0, 0.0, 180.0, 60.0, 0, 0, 0.040, 60.0, 2, 0, 0, 0, 0, 0},
 		/* A 10 ms step down in the level, once, a minute in: steered
 		 * back without a gap, and without winding the drift estimate
 		 * wrong for the rest of the run. */
-		{"+77 ppm, a 10 ms event", 77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0, 60.0, 480},
+		{"+77 ppm, a 10 ms event", 77.0, 0.0, 300.0, 60.0, 0, 0, 0, 0, 0, 60.0, 480, 0, 0, 0},
 		/* The plugin's test offset, on clocks that agree. */
-		{"test offset +77 on 0 ppm", 0.0, 77.0, 180.0, 60.0, 0, 0, 0, 0, 0, 0, 0},
+		{"test offset +77 on 0 ppm", 0.0, 77.0, 180.0, 60.0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		/* OBS-15: the Normal margin against a 300 ms stall of OBS's own
+		 * audio thread (the acceptance's synthetic case, modelled here
+		 * first) — three times longer than Low's whole margin. Normal
+		 * banks four times what Low does, but nothing banks past what
+		 * it holds: past the margin, each stall still costs one
+		 * counted hole, the same rule every other stall above obeys. */
+		{"+0 ppm, Normal margin, 300 ms OBS stall", 0.0, 0.0, 200.0, 60.0, 0, 0, 0.300, 90.0, 2, 0,
+		 0, 60.0, 120.0, 290.0},
 	};
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
 		run(&cases[i]);
