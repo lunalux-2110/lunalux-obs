@@ -1,0 +1,111 @@
+LunaLux report — LunaLux 2110 Output
+Saved 2026-09-26 20:33:50 EDT
+
+== Versions ==
+Plugin: 0.3.1, built for OBS 32.2.2
+OBS: 32.2.2
+Engine: this build does not say which (OBS-12)
+Machine: prawnstar.localdomain, macOS 26.6
+
+== Panel ==
+Status — Sending since 20:33:48.
+What — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Where — "LunaLux OBS-14 Program" on NMOS · to 127.0.0.1:47128 · audio to 127.0.0.1:47130 · on lo0
+Pending — nothing.
+
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:47128 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: L24 48000 Hz, 2 channels, to 127.0.0.1:47130.
+
+Frames sent 107, dropped for want of a buffer 0.
+Packets 150705, late 2 (worst 2033282 ns), refused by the kernel 0.
+
+Audio sample frames 85552, dropped 0, silence 2352, clipped samples 0.
+Buffered 32.3 ms (peak 58.0 ms) — that is how far this machine's sound is behind its picture.
+Audio clock: measuring OBS against the media clock.
+The first figure takes about 81 s.
+Programme audio: peak -6.0 dBFS since this started.
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+
+== Stream description ==
+v=0
+o=- 1563685237 1 IN IP4 127.0.0.1
+s=OBS
+t=0 0
+m=video 47128 RTP/AVP 96
+c=IN IP4 127.0.0.1
+a=rtcp:47129
+a=rtpmap:96 raw/90000
+a=fmtp:96 sampling=YCbCr-4:2:2;width=1280;height=720;exactframerate=60;depth=10;colorimetry=BT709;PM=2110GPM;SSN=ST2110-20:2017;TP=2110TPW;MAXUDP=1220
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+m=audio 47130 RTP/AVP 97
+c=IN IP4 127.0.0.1
+a=rtcp:47131
+a=rtpmap:97 L24/48000/2
+a=ptime:1
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+
+== Plugin log, last lines ==
+20:33:48.746: [lunalux] loaded version 0.3.1 (ST 2110-20 source and output, arm64 macOS)
+20:33:48.856: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+20:33:48.856: [lunalux] the output was left on; starting it
+20:33:48.856: [lunalux] TEST: a settings file at /Users/engineer/Desktop/Project 2110/lunalux-obs-OBS-14/build/obs14-acceptance/apply.json will be applied as a panel edit (LUNALUX_OBS_TEST_SETTINGS). Unset it for real use.
+20:33:48.865: [lunalux] sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:47128 on lo0, uncompressed (ST 2110-20)
+20:33:48.865: [lunalux] sending L24 48000 Hz, 2 channels to 127.0.0.1:47130
+20:33:48.865: [lunalux] the stream description this output is sending:
+v=0
+o=- 1563685237 1 IN IP4 127.0.0.1
+s=OBS
+t=0 0
+m=video 47128 RTP/AVP 96
+c=IN IP4 127.0.0.1
+a=rtcp:47129
+a=rtpmap:96 raw/90000
+a=fmtp:96 sampling=YCbCr-4:2:2;width=1280;height=720;exactframerate=60;depth=10;colorimetry=BT709;PM=2110GPM;SSN=ST2110-20:2017;TP=2110TPW;MAXUDP=1220
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+m=audio 47130 RTP/AVP 97
+c=IN IP4 127.0.0.1
+a=rtcp:47131
+a=rtpmap:97 L24/48000/2
+a=ptime:1
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+
+20:33:48.865: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+20:33:48.865: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+20:33:50.667: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+20:33:50.668: [lunalux] TEST: the panel says:
+Status — Sending since 20:33:48.
+What — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Where — "LunaLux OBS-14 Program" on NMOS · to 127.0.0.1:47128 · audio to 127.0.0.1:47130 · on lo0
+Pending — nothing.
+
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:47128 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: L24 48000 Hz, 2 channels, to 127.0.0.1:47130.
+
+Frames sent 107, dropped for want of a buffer 0.
+Packets 150705, late 2 (worst 2033282 ns), refused by the kernel 0.
+
+Audio sample frames 85552, dropped 0, silence 2352, clipped samples 0.
+Buffered 32.3 ms (peak 58.0 ms) — that is how far this machine's sound is behind its picture.
+Audio clock: measuring OBS against the media clock.
+The first figure takes about 81 s.
+Programme audio: peak -6.0 dBFS since this started.
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+[end of panel]

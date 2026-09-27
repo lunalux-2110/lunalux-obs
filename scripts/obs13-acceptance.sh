@@ -219,7 +219,7 @@ apply() {
     panel > "$WORK/panel-$1.txt"
     echo "  applied $2; the panel's first lines:"
     head -4 "$WORK/panel-$1.txt" | sed 's/^/    | /'
-    grep "Pending\|Restarted\|went with it" "$WORK/panel-$1.txt" | sed 's/^/    | /'
+    grep "Restarted\|went with it" "$WORK/panel-$1.txt" | sed 's/^/    | /'
 }
 
 restarts() { grep -c "restarting the transmission" "$OBS_LOG"; }
@@ -422,7 +422,7 @@ check $? "through the change, the node never named a picture the wire was not ca
 grep -q "Picture: pyrowave" "$WORK/panel-C.txt" &&
     grep -qx "Restarted for the Picture change." "$WORK/panel-C.txt" &&
     grep -qx "Destination and Audio destination went with it." "$WORK/panel-C.txt" &&
-    ! grep -q "Pending" "$WORK/panel-C.txt"
+    grep -qx "Pending — nothing." "$WORK/panel-C.txt"
 check $? "the panel says what the wire carries now, why it restarted, and nothing is pending"
 
 # ------------------------------------------------------------------ D
@@ -464,7 +464,8 @@ wait_for_program_sdp
 check $? "a controller starts it"
 apply G2 "{\"destination\": \"127.0.0.1:$OUT_PORT\"}"
 sleep 1
-[ "$(endings)" -eq "$E0" ] && [ -f "$PROGRAM_SDP" ] && grep -q "Pending" "$WORK/panel-G2.txt"
+[ "$(endings)" -eq "$E0" ] && [ -f "$PROGRAM_SDP" ] &&
+    grep -q "^Pending — stop and start" "$WORK/panel-G2.txt"
 check $? "a panel edit with Send unticked leaves the controller's transmission running, pending"
 apply G3 '{"codec": "raw"}'
 sleep 1.5

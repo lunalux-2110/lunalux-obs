@@ -1,0 +1,7 @@
+Status — Not sending since 20:29:32.
+What — 1280×720 @ 60 · pyrowave at 2.0 bpp (ST 2110-22) · no audio
+Where — "LunaLux OBS-13 Renamed" on NMOS · to 127.0.0.1:47460 · on lo0
+Pending — nothing.
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).

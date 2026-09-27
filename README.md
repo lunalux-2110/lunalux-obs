@@ -121,10 +121,17 @@ converter 1080p60 flows (OBS-08): two are clean, a third loses about 1.6%
 of frames, and a fourth needs more than a 10 Gb link carries. See
 `scripts/obs08-multi-source.sh` to measure your own machine.
 
-The panel says what it is receiving and what has gone wrong, and OBS's own
-log (Help → Log Files) carries the same plus a line per session when the
-source closes — frames shown, frames collapsed, packets lost. That line is
-what a support question gets answered from.
+The panel opens with four lines: **Status** (receiving since when, or why
+not), **What** (raster, rate, picture, audio), **Where** (the name a
+controller routes to, and where the stream comes from) and **Sound**.
+Everything else — counters, decode cost, the sound's sync — is under
+**Details**. OBS's own log (Help → Log Files) carries the same plus a line
+per session when the source closes — frames shown, frames collapsed,
+packets lost. That line is what a support question gets answered from.
+
+A new source can be placed in a scene before anything is routed to it: it
+is the canvas's size until a stream arrives, and keeps the last stream's
+size when that stream goes.
 
 ### Sending
 
@@ -133,8 +140,22 @@ live in the Sources list. It is under **Tools**:
 
 | Tools → | |
 |---|---|
-| LunaLux 2110 Output settings… | destination, interface, the name it is advertised by, and whether it is sending |
+| LunaLux 2110 Output settings… | whether it is sending, with **Start** and **Stop**; destination, interface, the name it is advertised by |
 | Start / Stop the LunaLux 2110 Output | the same switch, one click |
+
+The settings open with four lines:
+
+| | |
+|---|---|
+| **Status** | Sending since when (green), or not sending and why (red) |
+| **What** | raster and rate, the picture (uncompressed or PyroWave) and the audio |
+| **Where** | the name controllers see, both destinations, and the interface |
+| **Pending** | a change that waits for the next start, if there is one |
+
+Everything else is under **Details**. **Save report…** writes the whole
+panel, the versions, the stream description and the plugin's recent log
+lines to a text file beside the plugin's settings, and shows it in Finder.
+OBS does not let you select the panel's text; the file is how to copy it.
 
 **Destination** is an address and a port — a multicast group like
 `239.21.10.9:5004`, or a unicast address for a point-to-point link. RTCP
@@ -165,7 +186,7 @@ is yours — a controller will not stop it — and one a controller started is
 one it may stop again. That rule is deliberate: the manual path is
 first-class here, not a fallback.
 
-The panel and the log both say what is going out and what it cost: frames
+Details and the log both say what is going out and what it cost: frames
 submitted and sent, frames dropped for want of a buffer, packets late, and
 packets the kernel had no room for. Late packets are the number that matters
 — see [the two costs](#the-two-costs-worth-knowing-about).
