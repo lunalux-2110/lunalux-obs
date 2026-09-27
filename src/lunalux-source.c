@@ -991,6 +991,22 @@ static void pump_audio(struct lunalux_source *ctx)
 
 static void tick_video(struct lunalux_source *ctx);
 
+/*
+ * N-13: what this source is getting, told to the machine's node on every
+ * tick — its receiver's counters, or NULL when it shows nothing. The
+ * engine reports it once a second, so a controller judges NO SIGNAL from
+ * the frames that arrived here rather than from the sender's word: a
+ * source patched to a live sender that gets nothing reads no signal, not
+ * "receiving". Only in NMOS mode — a source nothing can route to has
+ * nobody to tell. Cheap: a lock and a few counter reads, no socket.
+ */
+static void report_to_node(struct lunalux_source *ctx)
+{
+	if (!ctx->nmos_key || !lunalux_node() || !ctx->on_node)
+		return;
+	lunalux_node_receiver_report(lunalux_node(), ctx->nmos_key, ctx->receiver);
+}
+
 static void lunalux_source_tick(void *data, float seconds)
 {
 	UNUSED_PARAMETER(seconds);
@@ -1000,6 +1016,7 @@ static void lunalux_source_tick(void *data, float seconds)
 	 * exactly the one a controller is most likely to be routing to. */
 	pump_node(ctx);
 	pump_node_audio(ctx);
+	report_to_node(ctx);
 	watch_presence(ctx);
 	if (ctx->redraw_due) {
 		ctx->redraw_due = false;
