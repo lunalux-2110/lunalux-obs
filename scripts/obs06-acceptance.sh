@@ -357,7 +357,7 @@ tail -n +"$((MARK + 1))" "$WORK/obs.log" | grep -q "programme audio has sound ag
 obs StopOutput "{\"outputName\": \"$OUTPUT_NAME\"}" > /dev/null
 sleep 1
 grep -E "\[lunalux\] (transmission|audio) ended" "$WORK/obs.log" | tail -2 | sed 's/^/    /'
-LAST_FRAMES=$(grep "transmission ended" "$WORK/obs.log" | tail -1 \
+LAST_FRAMES=$(grep "\[lunalux\] transmission ended" "$WORK/obs.log" | tail -1 \
     | sed -n 's/.*frames from OBS \([0-9]*\).*/\1/p')
 [ "${LAST_FRAMES:-0}" -gt 0 ] \
     && pass "the post-change transmission ended with $LAST_FRAMES frames from OBS" \
