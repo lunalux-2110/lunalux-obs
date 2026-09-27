@@ -76,7 +76,9 @@ add_library(lunalux-obs MODULE
     src/interface-name.c
     src/codec-choice.c
     src/carriage.c
-    src/source-state.c)
+    src/source-state.c
+    src/report.c
+    src/panel.c)
 
 target_include_directories(lunalux-obs PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
@@ -173,3 +175,10 @@ add_executable(test-carriage tests/test_carriage.c src/carriage.c)
 target_include_directories(test-carriage PRIVATE src)
 target_compile_options(test-carriage PRIVATE -Wall -Wextra -Werror)
 add_test(NAME carriage COMMAND test-carriage)
+
+# OBS-14: the panel's four lines as text, the report's layout, and the ring
+# the plugin's own log lines are kept in for it.
+add_executable(test-report tests/test_report.c src/report.c)
+target_include_directories(test-report PRIVATE src)
+target_compile_options(test-report PRIVATE -Wall -Wextra -Werror)
+add_test(NAME report COMMAND test-report)

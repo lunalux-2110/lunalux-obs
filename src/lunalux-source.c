@@ -75,8 +75,10 @@
 #include "interface-name.h"
 #include "codec-choice.h"
 #include "source-state.h"
+#include "panel.h"
 
 #include <obs-module.h>
+#include <util/dstr.h>
 #include <util/platform.h>
 #include <util/threading.h>
 
@@ -84,11 +86,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define S_MODE "mode"
 #define S_SDP "sdp"
 #define S_INTERFACE "interface"
 #define S_AUDIO_PAIR "audio_pair"
+/* OBS-14: the size the last stream gave this source, kept in its settings
+ * so it has that size from the moment the scene collection opens. Not
+ * properties. */
+#define S_LAST_WIDTH "last_width"
+#define S_LAST_HEIGHT "last_height"
 
 /*
  * OBS-09 — the audio, in one paragraph, because it is the part of this file
@@ -210,6 +218,22 @@ struct lunalux_source {
 	uint64_t audio_frames_out;
 	uint64_t audio_frames_waited;
 	char audio_status[384];
+
+	/* OBS-14: when what the Status line says began — receiving, no
+	 * signal — for its "since". */
+	time_t since;
+	/* What `get_width`/`get_height` say, packed width << 32 | height, or
+	 * 0 for the canvas's size: a source has a size before its stream
+	 * arrives, so it can be placed in a scene. Written on the tick and in
+	 * `update`, read on the graphics thread. */
+	volatile long size;
+	/* The last size a stream gave this source, remembered in its settings
+	 * (`save`); 0 until one has. */
+	uint32_t last_width, last_height;
+	/* Details: open at the last look (`lunalux_panel_add_details`), and a
+	 * redraw asked for from the UI thread, done on the tick. */
+	bool details_were_open;
+	volatile bool redraw_due;
 };
 
 /* ------------------------------------------------------------------ */
@@ -387,6 +411,44 @@ static void set_status(struct lunalux_source *ctx, const char *fmt, ...)
 }
 
 /*
+ * Tell OBS what size this source is (OBS-14). An async source with no frame
+ * is 0×0 to OBS, and a 0×0 source cannot be placed in a scene — so a fresh
+ * source, or one whose stream has gone, would have to be routed before it
+ * could be positioned. Instead: the stream's raster while one is open, else
+ * the last size a stream gave it, else the canvas's (`size` 0).
+ */
+static void publish_size(struct lunalux_source *ctx)
+{
+	uint32_t width = ctx->last_width, height = ctx->last_height;
+	if (ctx->receiver) {
+		width = ctx->info.width;
+		height = ctx->info.height;
+	}
+	os_atomic_set_long(&ctx->size,
+			   (width && height) ? (long)(((uint64_t)width << 32) | height) : 0);
+}
+
+static uint32_t lunalux_source_width(void *data)
+{
+	const struct lunalux_source *ctx = data;
+	const uint64_t size = (uint64_t)os_atomic_load_long(&ctx->size);
+	if (size)
+		return (uint32_t)(size >> 32);
+	struct obs_video_info ovi;
+	return obs_get_video_info(&ovi) ? ovi.base_width : 0;
+}
+
+static uint32_t lunalux_source_height(void *data)
+{
+	const struct lunalux_source *ctx = data;
+	const uint64_t size = (uint64_t)os_atomic_load_long(&ctx->size);
+	if (size)
+		return (uint32_t)(size & 0xffffffffu);
+	struct obs_video_info ovi;
+	return obs_get_video_info(&ovi) ? ovi.base_height : 0;
+}
+
+/*
  * One line saying what the session did, written when it ends.
  *
  * The properties panel shows these numbers while a source is open; this is
@@ -524,6 +586,7 @@ static void close_receiver(struct lunalux_source *ctx)
 	lunalux_receiver_free(ctx->receiver);
 	ctx->receiver = NULL;
 	ctx->path_report[0] = '\0';
+	publish_size(ctx);
 
 	/* Blank immediately rather than leaving the last frame frozen on a
 	 * source the operator has just reconfigured. */
@@ -657,6 +720,8 @@ static void open_video(struct lunalux_source *ctx)
 	ctx->frames_skipped = 0;
 	ctx->last_frame_ns = os_gettime_ns();
 	ctx->blanked = false;
+	ctx->since = time(NULL);
+	publish_size(ctx);
 
 	/*
 	 * Which receive path was selected is not a detail on Darwin: BPF and
@@ -921,6 +986,10 @@ static void lunalux_source_tick(void *data, float seconds)
 	pump_node(ctx);
 	pump_node_audio(ctx);
 	watch_presence(ctx);
+	if (ctx->redraw_due) {
+		ctx->redraw_due = false;
+		obs_source_update_properties(ctx->source);
+	}
 
 	/* The sound is pumped with no picture too: a sound routed on its own
 	 * is heard (N-10). */
@@ -945,8 +1014,11 @@ static void tick_video(struct lunalux_source *ctx)
 		if (!ctx->blanked && os_gettime_ns() - ctx->last_frame_ns > NO_SIGNAL_NS) {
 			obs_source_output_video2(ctx->source, NULL);
 			ctx->blanked = true;
+			/* Since the last frame, which was NO_SIGNAL_NS ago. */
+			ctx->since = time(NULL) - (time_t)(NO_SIGNAL_NS / 1000000000ULL);
 			blog(LOG_INFO, "[lunalux] '%s': no frames for %.0f s — blanking",
 			     name_of(ctx), (double)NO_SIGNAL_NS / 1e9);
+			obs_source_update_properties(ctx->source);
 		}
 		return;
 	}
@@ -1007,9 +1079,18 @@ static void tick_video(struct lunalux_source *ctx)
 	 * buffer is reusable the moment this returns. */
 	obs_source_output_video2(ctx->source, &out);
 
+	/* The first frame of a stream, or the first since it went: the
+	 * Status line changes, and this is the size to remember. */
+	const bool arrived = ctx->frames_out == 0 || ctx->blanked;
 	ctx->frames_out++;
 	ctx->last_frame_ns = os_gettime_ns();
 	ctx->blanked = false;
+	if (arrived) {
+		ctx->since = time(NULL);
+		ctx->last_width = frame.width;
+		ctx->last_height = frame.height;
+		obs_source_update_properties(ctx->source);
+	}
 
 	lunalux_video_frame_release(&frame);
 }
@@ -1062,6 +1143,12 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 								     : LL_MODE_NMOS_VALUE);
 	settings_to_context(ctx, settings);
 	log_interface_warning(ctx);
+	/* OBS-14: the size the last stream gave it, so it can be placed before
+	 * one arrives; and Details closed, as every panel opens. */
+	ctx->last_width = (uint32_t)obs_data_get_int(settings, S_LAST_WIDTH);
+	ctx->last_height = (uint32_t)obs_data_get_int(settings, S_LAST_HEIGHT);
+	publish_size(ctx);
+	obs_data_erase(settings, LL_DETAILS_KEY);
 
 	/*
 	 * Identity first, then the name. OBS has given this source both by
@@ -1215,8 +1302,8 @@ static void lunalux_source_defaults(obs_data_t *settings)
 }
 
 /*
- * Show the SDP box only in SDP mode, and the NMOS state only in NMOS mode:
- * one choice at the top, and below it only what that choice uses.
+ * Show the SDP box only in SDP mode: one choice, and below it only what that
+ * choice uses. Whether NMOS mode is on the node is on the Where line.
  */
 static bool mode_modified(obs_properties_t *props, obs_property_t *property,
 			  obs_data_t *settings)
@@ -1225,7 +1312,6 @@ static bool mode_modified(obs_properties_t *props, obs_property_t *property,
 	bool sdp = mode_in(settings) == LL_MODE_SDP;
 	obs_property_set_visible(obs_properties_get(props, S_SDP), sdp);
 	obs_property_set_visible(obs_properties_get(props, "sdp_note"), sdp);
-	obs_property_set_visible(obs_properties_get(props, "nmos"), !sdp);
 	return true;
 }
 
@@ -1328,6 +1414,21 @@ static bool reconnect_clicked(obs_properties_t *props, obs_property_t *property,
 	return true;
 }
 
+/* Which channels OBS hears of the essence, as a person says it. */
+static void hearing_text(const struct lunalux_source *ctx, char *out, size_t len)
+{
+	const LlAudioInfo *info = &ctx->audio_info;
+	uint16_t heard = 0;
+	const uint16_t first = lunalux_audio_pair_first(info->channels, ctx->audio_pair, &heard);
+	if (heard == 1)
+		snprintf(out, len, "heard as mono");
+	else if (ctx->audio_pair >= 1 && first + 1 != (uint16_t)ctx->audio_pair && info->channels > 2)
+		snprintf(out, len, "hearing %u–%u (the stream has no %d–%d)", first + 1, first + 2,
+			 ctx->audio_pair, ctx->audio_pair + 1);
+	else
+		snprintf(out, len, "hearing %u–%u", first + 1, first + 2);
+}
+
 /*
  * The panel's audio paragraph: what the essence is, which pair OBS hears,
  * whether it is in step with the picture and on what evidence, and what was
@@ -1340,17 +1441,8 @@ static void audio_summary(const struct lunalux_source *ctx, char *out, size_t le
 		return;
 	}
 	const LlAudioInfo *info = &ctx->audio_info;
-	uint16_t heard = 0;
-	const uint16_t first = lunalux_audio_pair_first(info->channels, ctx->audio_pair, &heard);
 	char hearing[96];
-	if (heard == 1)
-		snprintf(hearing, sizeof(hearing), "heard as mono");
-	else if (ctx->audio_pair >= 1 && first + 1 != (uint16_t)ctx->audio_pair && info->channels > 2)
-		snprintf(hearing, sizeof(hearing),
-			 "hearing %u–%u (the stream has no %d–%d)", first + 1, first + 2,
-			 ctx->audio_pair, ctx->audio_pair + 1);
-	else
-		snprintf(hearing, sizeof(hearing), "hearing %u–%u", first + 1, first + 2);
+	hearing_text(ctx, hearing, sizeof(hearing));
 
 	LlAudioStats stats;
 	memset(&stats, 0, sizeof(stats));
@@ -1372,36 +1464,235 @@ static void audio_summary(const struct lunalux_source *ctx, char *out, size_t le
 	lunalux_string_free(sync);
 }
 
+/* How long a reason may be on the Status line before it is cut to its first
+ * line (`ll_brief`). */
+#define BRIEF_CHARS 160
+
+/*
+ * OBS-14: the four lines at the top of the panel — receiving or not, and
+ * since when; what; where from, and by what name a controller routes here;
+ * and the sound.
+ */
+static void source_top(const struct lunalux_source *ctx, struct ll_panel_top *top)
+{
+	memset(top, 0, sizeof(*top));
+	top->fourth_label = LL_LABEL_SOUND;
+	char clock[16];
+	ll_clock_text(ctx->since, clock, sizeof(clock));
+
+	if (ctx->receiver && ctx->frames_out && !ctx->blanked) {
+		top->ok = true;
+		snprintf(top->state, sizeof(top->state), "Receiving since %s.", clock);
+	} else if (ctx->receiver && ctx->blanked) {
+		snprintf(top->state, sizeof(top->state), "No signal since %s.", clock);
+	} else if (ctx->receiver) {
+		snprintf(top->state, sizeof(top->state), "Waiting for the first frame.");
+	} else if (ctx->audio) {
+		/* N-10: a sound routed with no picture is still playing. */
+		top->ok = true;
+		char reason[400];
+		ll_brief(ctx->status, BRIEF_CHARS, reason, sizeof(reason));
+		snprintf(top->state, sizeof(top->state), "Sound only. %s", reason);
+	} else {
+		ll_brief(ctx->status, BRIEF_CHARS, top->state, sizeof(top->state));
+	}
+
+	char sound[96] = "no audio";
+	if (ctx->audio)
+		snprintf(sound, sizeof(sound), "audio %" PRIu16 " ch L%" PRIu16,
+			 ctx->audio_info.channels, ctx->audio_info.bits);
+	if (ctx->receiver) {
+		char rate[16];
+		ll_rate_text(ctx->info.fps_num, ctx->info.fps_den, rate, sizeof(rate));
+		snprintf(top->what, sizeof(top->what), "%" PRIu32 "×%" PRIu32 " @ %s · %s · %s",
+			 ctx->info.width, ctx->info.height, rate, ctx->essence, sound);
+	} else if (ctx->audio) {
+		snprintf(top->what, sizeof(top->what), "no picture · %s", sound);
+	} else {
+		snprintf(top->what, sizeof(top->what), "nothing.");
+	}
+
+	/* By what name, from where, on which interface. */
+	char name[224];
+	if (ctx->mode == LL_MODE_SDP) {
+		snprintf(name, sizeof(name), "a pasted SDP, not on NMOS");
+	} else {
+		int32_t attached = 0;
+		char *presence =
+			lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
+		char nmos[192];
+		ll_presence_brief(presence, attached != 0, nmos, sizeof(nmos));
+		lunalux_string_free(presence);
+		if (attached)
+			snprintf(name, sizeof(name), "\"%s\" and \"%s/Audio\" %s", name_of(ctx),
+				 name_of(ctx), nmos);
+		else
+			snprintf(name, sizeof(name), "\"%s\" %s", name_of(ctx), nmos);
+	}
+	char from[96] = "";
+	char address[64];
+	if (ll_sdp_destination(active_sdp(ctx), "video", address, sizeof(address)))
+		snprintf(from, sizeof(from), " · from %s", address);
+	char sound_from[96] = "";
+	if (ctx->mode == LL_MODE_NMOS &&
+	    ll_sdp_destination(ctx->patched_audio_sdp, "audio", address, sizeof(address)))
+		snprintf(sound_from, sizeof(sound_from), " · sound from %s", address);
+	snprintf(top->where, sizeof(top->where), "%s%s%s · on %s", name, from, sound_from,
+		 (ctx->iface && ctx->iface[0]) ? ctx->iface : "the system's choice of interface");
+
+	if (ctx->audio) {
+		char hearing[96];
+		hearing_text(ctx, hearing, sizeof(hearing));
+		if (ctx->audio_started)
+			snprintf(top->fourth, sizeof(top->fourth), "playing, %s%s.", hearing,
+				 ctx->audio_routed ? ", routed to its own receiver"
+						   : ", from the picture's stream");
+		else
+			snprintf(top->fourth, sizeof(top->fourth), "aligning with the picture, %s.",
+				 hearing);
+	} else {
+		/* "Audio: none routed here.\nRoute a sound to Cam 1/Audio." */
+		static const char prefix[] = "Audio: ";
+		const char *said = ctx->audio_status[0] ? ctx->audio_status : "Audio: none.";
+		if (strncmp(said, prefix, sizeof(prefix) - 1) == 0)
+			said += sizeof(prefix) - 1;
+		ll_brief(said, BRIEF_CHARS, top->fourth, sizeof(top->fourth));
+	}
+}
+
+/* The NMOS sentence, whole, for Details. */
+static void nmos_sentence(char *out, size_t len)
+{
+	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), NULL) : NULL;
+	snprintf(out, len, "%s",
+		 presence ? presence
+			  : "NMOS: not available.\nThe LunaLux node client did not start.\n"
+			    "See the OBS log. SDP mode works either way.");
+	lunalux_string_free(presence);
+}
+
+/*
+ * Everything below the four lines, behind Details: the stream in full, its
+ * counters, the decoder's cost, the sound, and the NMOS sentence. The words
+ * that were the whole panel before OBS-14, kept.
+ */
+static void source_details(const struct lunalux_source *ctx, char *out, size_t len)
+{
+	char nmos[512] = "";
+	if (ctx->mode == LL_MODE_NMOS) {
+		nmos[0] = '\n';
+		nmos[1] = '\n';
+		nmos_sentence(nmos + 2, sizeof(nmos) - 2);
+	}
+	char audio[768];
+	audio_summary(ctx, audio, sizeof(audio));
+	if (ctx->receiver) {
+		LlReceiverStats stats = {0};
+		lunalux_receiver_stats(ctx->receiver, &stats);
+		/* OBS-10: what decoding costs, against the frame it has. */
+		char decode[256] = "";
+		if (stats.compressed)
+			snprintf(decode, sizeof(decode),
+				 "\nDecode: %.2f ms a frame (worst %.2f), pack %.2f ms, of %.2f ms.\n"
+				 "Frames the codec refused %" PRIu64 ", coded units lost %" PRIu64 ".",
+				 (double)stats.decode_mean_ns / 1e6,
+				 (double)stats.decode_worst_ns / 1e6,
+				 (double)stats.pack_mean_ns / 1e6,
+				 ctx->info.fps_num ? 1000.0 * ctx->info.fps_den / ctx->info.fps_num
+						   : 0.0,
+				 stats.frames_dropped_decode, stats.units_lost);
+		snprintf(out, len,
+			 "%s\n\n"
+			 "Frames shown %" PRIu64 ", skipped by newest-wins %" PRIu64 ".\n"
+			 "Complete %" PRIu64 ", damaged %" PRIu64 ", packets lost %" PRIu64
+			 " in %" PRIu64 " gaps.%s\n\n%s%s",
+			 ctx->status, ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
+			 stats.frames_damaged, stats.packets_lost, stats.loss_events, decode, audio,
+			 nmos);
+	} else {
+		snprintf(out, len, "%s\n\n%s%s", ctx->status, audio, nmos);
+	}
+}
+
+/* The whole panel as text: the four lines, then Details. */
+#define PANEL_TEXT_BYTES 8192
+static void source_panel_text(const struct lunalux_source *ctx, char *out, size_t len)
+{
+	struct ll_panel_top top;
+	source_top(ctx, &top);
+	char *details = bmalloc(PANEL_TEXT_BYTES);
+	source_details(ctx, details, PANEL_TEXT_BYTES);
+	ll_panel_text(&top, details, out, len);
+	bfree(details);
+}
+
+/* The descriptions this source is playing: the picture's, and a sound
+ * routed on its own. NULL when there is neither; free with `bfree`. */
+static char *source_sdp(const struct lunalux_source *ctx)
+{
+	const char *video = active_sdp(ctx);
+	const char *sound = ctx->mode == LL_MODE_NMOS ? ctx->patched_audio_sdp : NULL;
+	struct dstr text;
+	dstr_init(&text);
+	if (video && video[0])
+		dstr_cat(&text, video);
+	if (sound && sound[0]) {
+		if (text.len)
+			dstr_cat(&text, "\n(the sound, routed to its own receiver:)\n");
+		dstr_cat(&text, sound);
+	}
+	return text.array;
+}
+
+static bool save_report_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	const struct lunalux_source *ctx = data;
+	if (!ctx)
+		return false;
+	char *panel = bmalloc(PANEL_TEXT_BYTES);
+	source_panel_text(ctx, panel, PANEL_TEXT_BYTES);
+	char *sdp = source_sdp(ctx);
+	lunalux_report_save("source", name_of(ctx), panel, sdp, true, NULL, 0);
+	bfree(sdp);
+	bfree(panel);
+	return false;
+}
+
+/* Details was just opened: redraw on the tick, so the figures are now
+ * rather than as of when the window opened. */
+static void details_opened(void *data)
+{
+	struct lunalux_source *ctx = data;
+	ctx->redraw_due = true;
+}
+
 static obs_properties_t *lunalux_source_properties(void *data)
 {
 	struct lunalux_source *ctx = data;
 	obs_properties_t *props = obs_properties_create();
 
-	/* The choice, first. */
+	/*
+	 * OBS-14: four lines first — receiving, what, where, the sound. Built
+	 * when the panel opens and redrawn when a controller routes or unroutes
+	 * this source, when the node's answer changes, and when the signal goes
+	 * or comes back. Not in the add-source dialog, which has no instance
+	 * behind it (`obs_get_source_properties`).
+	 */
+	if (ctx) {
+		struct ll_panel_top top;
+		source_top(ctx, &top);
+		lunalux_panel_add_top(props, &top);
+	}
+
+	/* The choice. */
 	obs_property_t *mode = obs_properties_add_list(props, S_MODE, obs_module_text("Mode"),
 						       OBS_COMBO_TYPE_RADIO,
 						       OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(mode, obs_module_text("Mode.Nmos"), LL_MODE_NMOS_VALUE);
 	obs_property_list_add_string(mode, obs_module_text("Mode.Sdp"), LL_MODE_SDP_VALUE);
 	obs_property_set_modified_callback(mode, mode_modified);
-
-	/*
-	 * NMOS mode: whether this source is on the control plane, in the
-	 * plainest words there are (ADR 0022, N-01 §6), and why not when it
-	 * is not — the engine tells an old Bench from no Bench from a
-	 * stranger on its port (OBS-08 finding 3). Redrawn when that changes
-	 * (`watch_presence`), not only when the panel opens.
-	 */
-	int32_t attached = 0;
-	char *presence = lunalux_node() ? lunalux_node_presence(lunalux_node(), &attached) : NULL;
-	obs_property_t *nmos = obs_properties_add_text(
-		props, "nmos",
-		presence ? presence
-			 : "NMOS: not available.\nThe LunaLux node client did not start.\n"
-			   "See the OBS log. SDP mode works either way.",
-		OBS_TEXT_INFO);
-	obs_property_text_set_info_type(nmos, attached ? OBS_TEXT_INFO_NORMAL : OBS_TEXT_INFO_WARNING);
-	lunalux_string_free(presence);
 
 	/* SDP mode: the box, and a line saying what the mode means for NMOS. */
 	obs_properties_add_text(props, "sdp_note", obs_module_text("Sdp.Note"), OBS_TEXT_INFO);
@@ -1412,7 +1703,6 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	bool sdp_mode = ctx ? ctx->mode == LL_MODE_SDP : false;
 	obs_property_set_visible(sdp, sdp_mode);
 	obs_property_set_visible(obs_properties_get(props, "sdp_note"), sdp_mode);
-	obs_property_set_visible(nmos, !sdp_mode);
 
 	obs_property_t *iface = obs_properties_add_list(props, S_INTERFACE,
 						       obs_module_text("Interface"),
@@ -1447,52 +1737,41 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	obs_properties_add_button2(props, "reconnect", obs_module_text("Reconnect"),
 				   reconnect_clicked, ctx);
 
-	/*
-	 * The status line. Built when the panel opens, and redrawn when a
-	 * controller routes or unroutes this source; the frame counts are
-	 * as of then — what an operator wants here is "did it work, and if
-	 * not, why".
-	 */
-	char summary[2048];
-	if (ctx && ctx->receiver) {
-		LlReceiverStats stats = {0};
-		lunalux_receiver_stats(ctx->receiver, &stats);
-		char audio[768];
-		audio_summary(ctx, audio, sizeof(audio));
-		/* OBS-10: what decoding costs, against the frame it has. */
-		char decode[256] = "";
-		if (stats.compressed)
-			snprintf(decode, sizeof(decode),
-				 "\nDecode: %.2f ms a frame (worst %.2f), pack %.2f ms, of %.2f ms.\n"
-				 "Frames the codec refused %" PRIu64 ", coded units lost %" PRIu64 ".",
-				 (double)stats.decode_mean_ns / 1e6,
-				 (double)stats.decode_worst_ns / 1e6,
-				 (double)stats.pack_mean_ns / 1e6,
-				 ctx->info.fps_num ? 1000.0 * ctx->info.fps_den / ctx->info.fps_num
-						   : 0.0,
-				 stats.frames_dropped_decode, stats.units_lost);
-		snprintf(summary, sizeof(summary),
-			 "%s\n\n"
-			 "Frames shown %" PRIu64 ", skipped by newest-wins %" PRIu64 ".\n"
-			 "Complete %" PRIu64 ", damaged %" PRIu64 ", packets lost %" PRIu64
-			 " in %" PRIu64 " gaps.%s\n\n%s",
-			 ctx->status, ctx->frames_out, ctx->frames_skipped, stats.frames_completed,
-			 stats.frames_damaged, stats.packets_lost, stats.loss_events, decode, audio);
-	} else if (ctx && ctx->audio) {
-		/* N-10: a sound routed with no picture (or beside one this
-		 * source refused) is still playing, and says so. */
-		char audio[768];
-		audio_summary(ctx, audio, sizeof(audio));
-		snprintf(summary, sizeof(summary), "%s\n\n%s", ctx->status, audio);
-	} else {
-		snprintf(summary, sizeof(summary), "%s", ctx ? ctx->status : "");
-	}
+	if (!ctx)
+		return props;
 
-	obs_property_t *status = obs_properties_add_text(props, "status", summary, OBS_TEXT_INFO);
-	obs_property_text_set_info_type(status, (ctx && ctx->receiver) ? OBS_TEXT_INFO_NORMAL
-								      : OBS_TEXT_INFO_WARNING);
+	/* Everything else, behind Details; and the way it leaves the panel. */
+	obs_properties_t *details = obs_properties_create();
+	char *body = bmalloc(PANEL_TEXT_BYTES);
+	source_details(ctx, body, PANEL_TEXT_BYTES);
+	obs_properties_add_text(details, "details_text", body, OBS_TEXT_INFO);
+	bfree(body);
+	/* In SDP mode the description is in the box above already. */
+	char *playing = ctx->mode == LL_MODE_NMOS ? source_sdp(ctx) : NULL;
+	if (playing) {
+		obs_property_t *described = obs_properties_add_text(
+			details, "details_sdp", obs_module_text("StreamDescription"), OBS_TEXT_INFO);
+		obs_property_set_long_description(described, playing);
+		bfree(playing);
+	}
+	lunalux_panel_add_details(props, details, &ctx->details_were_open, details_opened, ctx);
+	lunalux_panel_add_report_button(props, save_report_clicked, ctx);
 
 	return props;
+}
+
+/*
+ * What the scene collection keeps beyond the settings the panel edits: the
+ * size the last stream gave this source (OBS-14), so it has that size the
+ * moment the collection opens again.
+ */
+static void lunalux_source_save(void *data, obs_data_t *settings)
+{
+	const struct lunalux_source *ctx = data;
+	if (ctx->last_width && ctx->last_height) {
+		obs_data_set_int(settings, S_LAST_WIDTH, ctx->last_width);
+		obs_data_set_int(settings, S_LAST_HEIGHT, ctx->last_height);
+	}
 }
 
 struct obs_source_info lunalux_source_info = {
@@ -1505,6 +1784,9 @@ struct obs_source_info lunalux_source_info = {
 	.update = lunalux_source_update,
 	.get_defaults = lunalux_source_defaults,
 	.get_properties = lunalux_source_properties,
+	.get_width = lunalux_source_width,
+	.get_height = lunalux_source_height,
+	.save = lunalux_source_save,
 	.video_tick = lunalux_source_tick,
 	.icon_type = OBS_ICON_TYPE_CAMERA,
 };

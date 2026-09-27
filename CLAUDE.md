@@ -112,6 +112,23 @@ boundary is a repo boundary (ADR 0003).
   source obs-websocket cannot reach, and `output.json` is read only at
   launch. It installs its own plugin build and puts back whatever was
   installed.
+- `scripts/obs14-acceptance.sh` is the panel and the source's size
+  (OBS-14): `Save report…` pressed through the test hook
+  (`"test_save_report": true` in the `LUNALUX_OBS_TEST_SETTINGS` file,
+  which saves without showing Finder and logs the path), its four lines
+  grepped while sending, pending and stopped; a fresh source the canvas's
+  size, one that received keeping its stream's size through a stop and a
+  canvas change, and that size in the scene collection after a quit.
+- **Every panel is four lines, then `Details`** (OBS-14). The output's are
+  `output_top`, the source's `source_top`; everything else goes in
+  `details_text` / `source_details`, inside a checkable group whose content
+  is *hidden* when unticked (Qt only greys it) — `panel.c`. A new line for
+  the panel goes in Details unless it answers sending?, what?, where? or
+  pending?. `ll_panel_text` is the same block as text: what the test hook
+  logs and a report carries. OBS draws info text as an unselectable label,
+  so `Save report…` is the copy path; the report's log lines come from a
+  handler put in front of OBS's at module load (`lunalux_log_capture_start`)
+  that keeps every `[lunalux]` line in a ring (`report.c`).
 - **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
   or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
   output's picker lists what that directory can encode; a source advertises
@@ -123,7 +140,13 @@ boundary is a repo boundary (ADR 0003).
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
 
-## Four things about the source that are not obvious
+## Five things about the source that are not obvious
+- **A source has a size before its stream arrives** (OBS-14). An async
+  source with no frame is 0×0 to OBS and cannot be placed in a scene, so
+  `get_width`/`get_height` report the open stream's raster, else the last
+  size a stream gave it (`last_width`/`last_height`, written in `save`),
+  else the canvas's. libobs uses `get_width` over the async frame's size
+  whenever a source has one.
 - **The source's audio is placed by its first timestamp** (OBS-09). libobs
   snaps an async source's later audio blocks to contiguous unless one is
   70 ms off (`TS_SMOOTHING_THRESHOLD`), so lip-sync is set by the first
