@@ -73,6 +73,17 @@ void ll_one_line(const char *in, char *out, size_t len);
 void ll_brief(const char *text, size_t max, char *out, size_t len);
 
 /*
+ * R-40: the Status line of a receiver on the socket fallback. `state` is
+ * what it would otherwise say ("Receiving since 14:32:05."); then the share
+ * of packets lost so far, from the session's `placed` and `lost` counters
+ * (left out before any packet); then `reason`
+ * (`lunalux_receiver_capture_fallback`), which ends in the fix — one
+ * sentence per line, since a wall of text is not read at the bench.
+ */
+void ll_fallback_state(const char *state, uint64_t placed, uint64_t lost, const char *reason,
+		       char *out, size_t len);
+
+/*
  * Whether this app is on NMOS, in a few words for the Where line, from the
  * engine's presence sentence (`lunalux_node_presence`): "on NMOS", or "not
  * on NMOS (LunaLux Bench is not running)" — the sentence's second line is

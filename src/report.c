@@ -48,6 +48,43 @@ void ll_clock_text(time_t when, char *out, size_t len)
 		snprintf(out, len, "?");
 }
 
+void ll_fallback_state(const char *state, uint64_t placed, uint64_t lost, const char *reason,
+		       char *out, size_t len)
+{
+	if (!len)
+		return;
+	char loss[64] = "";
+	const uint64_t total = placed + lost;
+	if (total) {
+		const double share = 100.0 * (double)lost / (double)total;
+		if (lost && share < 1.0)
+			snprintf(loss, sizeof(loss), " Under 1%% of packets lost.");
+		else
+			snprintf(loss, sizeof(loss), " %.0f%% of packets lost.", share);
+	}
+	size_t at = (size_t)snprintf(out, len, "%s%s", state ? state : "", loss);
+	if (at >= len)
+		return;
+	if (reason && reason[0] && at + 1 < len)
+		out[at++] = '\n';
+	/* The reason, a sentence to a line. A ". " inside quotes is part of a
+	 * path, not the end of a sentence. */
+	bool quoted = false;
+	for (const char *p = reason ? reason : ""; *p && at + 1 < len; p++) {
+		if (*p == '\'')
+			quoted = !quoted;
+		if (!quoted && p[0] == '.' && p[1] == ' ') {
+			out[at++] = '.';
+			if (at + 1 < len)
+				out[at++] = '\n';
+			p++;
+			continue;
+		}
+		out[at++] = *p;
+	}
+	out[at] = '\0';
+}
+
 void ll_one_line(const char *in, char *out, size_t len)
 {
 	if (!len)

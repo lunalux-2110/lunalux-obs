@@ -191,7 +191,12 @@ struct lunalux_source {
 	/* What the properties panel shows and the log said. Always a
 	 * complete sentence; never empty. */
 	char status[512];
-	char path_report[256];
+	/* Wide enough for a fallback's reason, which names the setup
+	 * script's full path (R-40). */
+	char path_report[640];
+	/* R-40: why this session is on the socket fallback, with the fix —
+	 * `lunalux_receiver_capture_fallback`. Empty when it is not. */
+	char fallback[512];
 	/* OBS-10: what this source is receiving, as a sentence —
 	 * "ST 2110-20, uncompressed" or "ST 2110-22, decoded by PyroWave…". */
 	char essence[256];
@@ -586,6 +591,7 @@ static void close_receiver(struct lunalux_source *ctx)
 	lunalux_receiver_free(ctx->receiver);
 	ctx->receiver = NULL;
 	ctx->path_report[0] = '\0';
+	ctx->fallback[0] = '\0';
 	publish_size(ctx);
 
 	/* Blank immediately rather than leaving the last frame frozen on a
@@ -736,6 +742,15 @@ static void open_video(struct lunalux_source *ctx)
 		snprintf(ctx->path_report, sizeof(ctx->path_report), "%s", path);
 		lunalux_string_free(path);
 	}
+	/* R-40: and when that is the socket fallback, the Status line says so
+	 * in red — the log line alone went unread at the bench while a source
+	 * lost 84% of its packets. */
+	char *fallback = lunalux_receiver_capture_fallback(receiver);
+	snprintf(ctx->fallback, sizeof(ctx->fallback), "%s", fallback ? fallback : "");
+	lunalux_string_free(fallback);
+	if (ctx->fallback[0])
+		blog(LOG_WARNING, "[lunalux] '%s': on the socket fallback: %s", name_of(ctx),
+		     ctx->fallback);
 	/* OBS-10: the source says which it is receiving. Two streams that look
 	 * the same once decoded are not the same stream: one cost 3 Gbit/s and
 	 * no GPU, the other a tenth of that and a decode every frame. */
@@ -1495,6 +1510,17 @@ static void source_top(const struct lunalux_source *ctx, struct ll_panel_top *to
 		snprintf(top->state, sizeof(top->state), "Sound only. %s", reason);
 	} else {
 		ll_brief(ctx->status, BRIEF_CHARS, top->state, sizeof(top->state));
+	}
+	/* R-40: a receiver on the socket fallback is not "going", however many
+	 * frames it shows — red, with the loss so far and the fix. */
+	if (ctx->receiver && ctx->fallback[0]) {
+		LlReceiverStats stats = {0};
+		lunalux_receiver_stats(ctx->receiver, &stats);
+		char state[sizeof(top->state)];
+		snprintf(state, sizeof(state), "%s", top->state);
+		ll_fallback_state(state, stats.packets_placed, stats.packets_lost, ctx->fallback,
+				  top->state, sizeof(top->state));
+		top->ok = false;
 	}
 
 	char sound[96] = "no audio";
