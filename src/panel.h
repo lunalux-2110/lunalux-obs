@@ -56,6 +56,13 @@ void lunalux_panel_add_details(obs_properties_t *props, obs_properties_t *conten
 /* Whether a Details group's content is shown; its switch in the settings. */
 #define LL_DETAILS_KEY "details"
 
+/*
+ * OBS-12: which plugin, which engine and which Bench, under the report
+ * button — three short lines, and a red one when the engine and Bench
+ * differ.
+ */
+void lunalux_panel_add_versions(obs_properties_t *props);
+
 /* The `Save report…` button. */
 void lunalux_panel_add_report_button(obs_properties_t *props, obs_property_clicked_t clicked,
 				     void *priv);

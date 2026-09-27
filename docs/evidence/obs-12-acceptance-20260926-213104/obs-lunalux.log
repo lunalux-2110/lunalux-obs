@@ -1,0 +1,11 @@
+info: [lunalux] loaded version v0.3.1-10-gddca701, built for OBS 32.2.2, engine v0.3.1-30-g65be1e7 (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+warning: [lunalux] TEST: a settings file at /Users/engineer/Desktop/Project 2110/lunalux-obs-OBS-12/build/obs12-acceptance/apply.json will be applied as a panel edit (LUNALUX_OBS_TEST_SETTINGS). Unset it for real use.
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+info: [lunalux] TEST: the panel says:
+info: [lunalux] saved a report to /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260926-213150.txt
+info: [lunalux] TEST: the report is at /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260926-213150.txt
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+info: [lunalux] TEST: the panel says:
+info: [lunalux] saved a report to /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260926-213153.txt
+info: [lunalux] TEST: the report is at /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260926-213153.txt

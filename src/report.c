@@ -138,6 +138,26 @@ void ll_presence_brief(const char *presence, bool attached, char *out, size_t le
 		snprintf(out, len, "not on NMOS");
 }
 
+bool ll_versions_text(const char *plugin, const char *engine, bool attached, const char *bench,
+		      unsigned port, char *out, size_t len)
+{
+	if (!len)
+		return false;
+	const bool known = bench && bench[0];
+	char where[96];
+	if (!attached)
+		snprintf(where, sizeof(where), "not attached (looked at localhost:%u)", port);
+	else if (!known)
+		snprintf(where, sizeof(where), "at localhost:%u, too old to say its version", port);
+	else
+		snprintf(where, sizeof(where), "%s at localhost:%u", bench, port);
+	const bool differ = attached && known && engine && strcmp(engine, bench) != 0;
+	snprintf(out, len, "Plugin %s\nEngine %s\nBench %s%s", plugin && plugin[0] ? plugin : "?",
+		 engine && engine[0] ? engine : "?", where,
+		 differ ? "\nEngine and Bench differ — update one of them." : "");
+	return differ;
+}
+
 /* The value of an SDP `c=IN IP4 <address>[/ttl]` line, into `out`. */
 static bool connection_address(const char *line, size_t line_len, char *out, size_t len)
 {

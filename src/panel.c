@@ -17,6 +17,7 @@
  */
 
 #include "panel.h"
+#include "lunalux-source.h"
 #include "plugin-version.h"
 
 #include <obs-module.h>
@@ -102,8 +103,31 @@ void lunalux_log_capture_stop(void)
 /* The file                                                            */
 /* ------------------------------------------------------------------ */
 
-/* One line each: this plugin, the OBS running it, and the machine. Whether
- * it is on NMOS is in the panel's Where line and Details already. */
+/*
+ * OBS-12: the Versions block — this plugin, the engine it linked, and the
+ * Bench it attached to (`ll_versions_text`). One source for the panel and
+ * the report, so the two cannot disagree. True when the engine and Bench
+ * differ.
+ */
+static bool versions_block(char *out, size_t len)
+{
+	LlNode *node = lunalux_node();
+	int32_t attached = 0;
+	uint16_t port = 0;
+	char *bench = NULL;
+	if (node) {
+		char *presence = lunalux_node_presence(node, &attached);
+		lunalux_string_free(presence);
+		bench = lunalux_node_host_version(node, &port);
+	}
+	const bool differ = ll_versions_text(PLUGIN_VERSION, lunalux_version(), attached != 0,
+					     bench, port, out, len);
+	lunalux_string_free(bench);
+	return differ;
+}
+
+/* The Versions block, then the OBS running it and the machine. Whether it
+ * is on NMOS is in the panel's Where line and Details already. */
 static void versions(char *out, size_t len)
 {
 	char host[128] = "?";
@@ -112,12 +136,13 @@ static void versions(char *out, size_t len)
 	size_t macos_len = sizeof(macos);
 	if (sysctlbyname("kern.osproductversion", macos, &macos_len, NULL, 0) != 0)
 		snprintf(macos, sizeof(macos), "?");
+	char block[512];
+	versions_block(block, sizeof(block));
 	snprintf(out, len,
-		 "Plugin: %s, built for OBS %s\n"
-		 "OBS: %s\n"
-		 "Engine: this build does not say which (OBS-12)\n"
+		 "%s\n"
+		 "OBS: %s (this plugin was built for OBS %s)\n"
 		 "Machine: %s, macOS %s",
-		 PLUGIN_VERSION, PLUGIN_OBS_VERSION, obs_get_version_string(), host, macos);
+		 block, obs_get_version_string(), PLUGIN_OBS_VERSION, host, macos);
 }
 
 /* `kind` and the time, as a file name a shell does not need quoting for. */
@@ -299,6 +324,20 @@ void lunalux_panel_add_details(obs_properties_t *props, obs_properties_t *conten
 	watch->was_open = was_open;
 	obs_properties_set_param(content, watch, bfree);
 	obs_property_set_modified_callback2(group, details_modified, watch);
+}
+
+void lunalux_panel_add_versions(obs_properties_t *props)
+{
+	char block[512];
+	const bool differ = versions_block(block, sizeof(block));
+	/* The last line is the mismatch, when there is one: drawn apart, in
+	 * red, so the three versions above it stay plain. */
+	char *mismatch = differ ? strrchr(block, '\n') : NULL;
+	if (mismatch)
+		*mismatch++ = '\0';
+	add_top_line(props, "versions", obs_module_text("Versions"), block, OBS_TEXT_INFO_NORMAL);
+	if (mismatch)
+		add_top_line(props, "versions_differ", "", mismatch, OBS_TEXT_INFO_ERROR);
 }
 
 void lunalux_panel_add_report_button(obs_properties_t *props, obs_property_clicked_t clicked,

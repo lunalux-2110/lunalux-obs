@@ -99,13 +99,30 @@ void ll_presence_brief(const char *presence, bool attached, char *out, size_t le
  */
 bool ll_sdp_destination(const char *sdp, const char *media, char *out, size_t len);
 
+/*
+ * OBS-12: which plugin, which engine it linked, and which Bench it attached
+ * to — the Versions block, one per line:
+ *
+ *   Plugin v0.3.1-10-g1a2b3c4
+ *   Engine v0.3.1-29-gd221be5
+ *   Bench v0.3.1-29-gd221be5 at localhost:7811
+ *
+ * `bench` is the attach reply's version (`lunalux_node_host_version`), NULL
+ * when it did not say; `attached` whether there is an attachment at all;
+ * `port` the one this plugin dials. True when the engine and Bench are
+ * both known and differ — the block then ends with a line saying so.
+ * Versions are told, not enforced.
+ */
+bool ll_versions_text(const char *plugin, const char *engine, bool attached, const char *bench,
+		      unsigned port, char *out, size_t len);
+
 /* What a report is made of. Any string may be NULL. */
 struct ll_report {
 	/* "LunaLux 2110 Output", or the source's name. */
 	const char *title;
 	/* When it was saved, as a person reads it. */
 	const char *when;
-	/* One line each: plugin, OBS, machine. */
+	/* One line each: plugin, OBS, engine, Bench, machine. */
 	const char *versions;
 	/* `ll_panel_text`'s whole block. */
 	const char *panel;

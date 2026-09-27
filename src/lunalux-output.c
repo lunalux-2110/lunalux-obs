@@ -3293,6 +3293,7 @@ static obs_properties_t *output_properties(void *data)
 	}
 	lunalux_panel_add_details(props, details, &details_were_open, details_opened, NULL);
 	lunalux_panel_add_report_button(props, save_report_clicked, NULL);
+	lunalux_panel_add_versions(props);
 
 	return props;
 }

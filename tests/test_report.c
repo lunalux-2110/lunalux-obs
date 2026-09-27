@@ -182,6 +182,35 @@ static void test_sdp_destination(void)
 	CHECK(!ll_sdp_destination("m=video 5004 RTP/AVP 96\n", "video", where, sizeof(where)));
 }
 
+/* OBS-12: three lines; "not attached"; an old Bench; a mismatch said once. */
+static void test_versions_text(void)
+{
+	char out[512];
+	CHECK(!ll_versions_text("v0.3.1-10-g1a2b3c4", "v0.3.1-29-gd221be5", true,
+				"v0.3.1-29-gd221be5", 7811, out, sizeof(out)));
+	CHECK(strcmp(out, "Plugin v0.3.1-10-g1a2b3c4\n"
+			  "Engine v0.3.1-29-gd221be5\n"
+			  "Bench v0.3.1-29-gd221be5 at localhost:7811") == 0);
+
+	CHECK(!ll_versions_text("p", "e", false, NULL, 7811, out, sizeof(out)));
+	CHECK(has_line(out, "Bench not attached (looked at localhost:7811)"));
+
+	CHECK(!ll_versions_text("p", "e", true, NULL, 7811, out, sizeof(out)));
+	CHECK(has_line(out, "Bench at localhost:7811, too old to say its version"));
+
+	CHECK(ll_versions_text("p", "v0.3.1-29-gd221be5", true, "v0.3.0-144-gd6fddb4", 7811, out,
+			       sizeof(out)));
+	CHECK(has_line(out, "Bench v0.3.0-144-gd6fddb4 at localhost:7811"));
+	CHECK(has_line(out, "Engine and Bench differ — update one of them."));
+
+	/* A version heard before the attachment went is not a mismatch now. */
+	CHECK(!ll_versions_text("p", "e", false, "x", 7811, out, sizeof(out)));
+	CHECK(strstr(out, "differ") == NULL);
+
+	CHECK(!ll_versions_text(NULL, NULL, false, NULL, 7811, out, sizeof(out)));
+	CHECK(strncmp(out, "Plugin ?\nEngine ?\n", 18) == 0);
+}
+
 static void test_report(void)
 {
 	struct ll_report report = {
@@ -255,6 +284,7 @@ int main(void)
 	test_brief();
 	test_presence_brief();
 	test_sdp_destination();
+	test_versions_text();
 	test_report();
 	test_log_ring();
 	if (failures) {

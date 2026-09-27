@@ -5,7 +5,9 @@
 
 #pragma once
 
-#define PLUGIN_VERSION "@PROJECT_VERSION@"
+/* `git describe` of this repo at configure time — `v0.3.1-9-gad6e864` —
+ * or the project version where there is no git (OBS-12). */
+#define PLUGIN_VERSION "@PLUGIN_VERSION@"
 
 /*
  * The OBS this build was compiled and certified against. libobs has no

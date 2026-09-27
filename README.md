@@ -157,6 +157,10 @@ panel, the versions, the stream description and the plugin's recent log
 lines to a text file beside the plugin's settings, and shows it in Finder.
 OBS does not let you select the panel's text; the file is how to copy it.
 
+**Versions** is at the bottom of both panels: this plugin, the engine it
+was built with, and the Bench it is attached to. Engine and Bench should
+match; if they do not, the panel says so in red — update one of them.
+
 **Destination** is an address and a port — a multicast group like
 `239.21.10.9:5004`, or a unicast address for a point-to-point link. RTCP
 goes to the next port up and the stream description says so.
