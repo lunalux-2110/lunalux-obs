@@ -52,6 +52,39 @@ static void test_panel_text(void)
 	CHECK(text[strlen(text) - 1] == '.');
 }
 
+/* R-40: the bench-day fallback, as the Status line says it. */
+static void test_fallback_state(void)
+{
+	char out[768];
+	ll_fallback_state("Receiving since 14:32:05.", 1830000, 9570000,
+			  "BPF unavailable: all 4 group-accessible BPF devices are in use, and "
+			  "/dev/bpf4 is not group-accessible. Run once: sudo bash '/Applications/"
+			  "LunaLux Bench.app/x. y/setup-macos-bpf-capture.sh' (it provisions 32 "
+			  "group-accessible devices). Receiving on the UDP socket path instead.",
+			  out, sizeof(out));
+	CHECK(strcmp(out, "Receiving since 14:32:05. 84% of packets lost.\n"
+			  "BPF unavailable: all 4 group-accessible BPF devices are in use, and "
+			  "/dev/bpf4 is not group-accessible.\n"
+			  "Run once: sudo bash '/Applications/LunaLux Bench.app/x. "
+			  "y/setup-macos-bpf-capture.sh' (it provisions 32 group-accessible "
+			  "devices).\n"
+			  "Receiving on the UDP socket path instead.") == 0);
+
+	/* Before the first packet there is no figure to give. */
+	ll_fallback_state("Waiting for the first frame.", 0, 0, "BPF unavailable: x.", out,
+			  sizeof(out));
+	CHECK(strcmp(out, "Waiting for the first frame.\nBPF unavailable: x.") == 0);
+
+	/* A little loss is not rounded away to "0%". */
+	ll_fallback_state("S.", 100000, 1, "R.", out, sizeof(out));
+	CHECK(strcmp(out, "S. Under 1% of packets lost.\nR.") == 0);
+
+	/* Too small a buffer is cut, and still terminated. */
+	char tiny[12];
+	ll_fallback_state("Receiving since 14:32:05.", 1, 1, "R. S.", tiny, sizeof(tiny));
+	CHECK(strlen(tiny) == sizeof(tiny) - 1);
+}
+
 static void test_rate_text(void)
 {
 	char rate[16];
@@ -216,6 +249,7 @@ static void test_log_ring(void)
 int main(void)
 {
 	test_panel_text();
+	test_fallback_state();
 	test_rate_text();
 	test_one_line();
 	test_brief();
