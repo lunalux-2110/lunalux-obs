@@ -22,6 +22,7 @@
 
 #include <obs-module.h>
 #include <util/base.h>
+#include <util/dstr.h>
 #include <util/platform.h>
 
 #include <pthread.h>
@@ -282,7 +283,11 @@ static void add_value_line(obs_properties_t *props, const char *name, const char
 {
 	char shown[640];
 	snprintf(shown, sizeof(shown), "%s", value);
-	if (shown[0] >= 'a' && shown[0] <= 'z')
+	/* ...but a name is a name: `en5` and `lo0` stay as the system spells
+	 * them. A first word with a digit in it is a device, not a sentence. */
+	const size_t first_word = strcspn(shown, " ");
+	const bool named = strcspn(shown, "0123456789") < first_word;
+	if (!named && shown[0] >= 'a' && shown[0] <= 'z')
 		shown[0] = (char)(shown[0] - 'a' + 'A');
 	add_top_line(props, name, label, shown, OBS_TEXT_INFO_NORMAL);
 }
@@ -366,6 +371,74 @@ static bool details_modified(void *priv, obs_properties_t *props, obs_property_t
 		*watch->was_open = open;
 	}
 	return true;
+}
+
+static const char *kind_of(obs_property_t *p)
+{
+	switch (obs_property_get_type(p)) {
+	case OBS_PROPERTY_BOOL:
+		return "checkbox";
+	case OBS_PROPERTY_LIST:
+		return "list";
+	case OBS_PROPERTY_BUTTON:
+		return "button";
+	case OBS_PROPERTY_GROUP:
+		return "group";
+	case OBS_PROPERTY_FLOAT:
+		return "slider";
+	case OBS_PROPERTY_TEXT:
+		return obs_property_text_type(p) == OBS_TEXT_INFO ? "line" : "field";
+	default:
+		return "property";
+	}
+}
+
+/* `text` on the dump's one line: its line breaks as " / ". */
+static void cat_one_line(struct dstr *out, const char *text)
+{
+	for (const char *c = text; *c; c++) {
+		if (*c == '\r')
+			continue;
+		if (*c == '\n')
+			dstr_cat(out, " / ");
+		else
+			dstr_catf(out, "%c", *c);
+	}
+}
+
+static void dump_into(struct dstr *out, obs_properties_t *props, int depth, bool shown)
+{
+	for (obs_property_t *p = obs_properties_first(props); p; obs_property_next(&p)) {
+		const bool visible = shown && obs_property_visible(p);
+		for (int i = 0; i < depth; i++)
+			dstr_cat(out, "  ");
+		const char *label = obs_property_description(p);
+		dstr_catf(out, "%s ", kind_of(p));
+		cat_one_line(out, label && label[0] ? label : "(no label)");
+		const char *value = obs_property_long_description(p);
+		if (obs_property_get_type(p) == OBS_PROPERTY_TEXT &&
+		    obs_property_text_type(p) == OBS_TEXT_INFO && value && value[0]) {
+			dstr_cat(out, ": ");
+			cat_one_line(out, value);
+		}
+		if (!obs_property_enabled(p))
+			dstr_cat(out, " (disabled)");
+		if (!visible)
+			dstr_cat(out, " (hidden)");
+		dstr_cat(out, "\n");
+		if (obs_property_get_type(p) == OBS_PROPERTY_GROUP)
+			dump_into(out, obs_property_group_content(p), depth + 1, visible);
+	}
+}
+
+char *lunalux_panel_dump(obs_properties_t *props, obs_data_t *settings)
+{
+	if (settings)
+		obs_properties_apply_settings(props, settings);
+	struct dstr out;
+	dstr_init(&out);
+	dump_into(&out, props, 0, true);
+	return out.array;
 }
 
 void lunalux_panel_add_debug(obs_properties_t *props, obs_properties_t *content, bool *was_open,

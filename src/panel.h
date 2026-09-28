@@ -74,6 +74,15 @@ obs_properties_t *lunalux_panel_add_status(obs_properties_t *props, const struct
 void lunalux_panel_add_debug(obs_properties_t *props, obs_properties_t *content, bool *was_open,
 			     void (*opened)(void *priv), obs_property_clicked_t report, void *priv);
 
+/*
+ * OBS-17: `props` as the window would draw it — every property in order,
+ * one per line, indented under its group: its kind, its label, its value
+ * when it is a line of text, and `(hidden)` when it is not shown — after
+ * applying `settings` the way the window does, so every modified callback
+ * has had its say. For a test to read; returned with `bmalloc`.
+ */
+char *lunalux_panel_dump(obs_properties_t *props, obs_data_t *settings);
+
 /* Whether the Debug group's content is shown; its switch in the settings.
  * The key OBS-14's Details used, so nothing that saved it changes. */
 #define LL_DETAILS_KEY "details"

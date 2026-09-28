@@ -237,6 +237,14 @@
 /* LUNALUX_OBS_TEST_SETTINGS: a key in the file that saves a report, as the
  * Save report… button does, without showing Finder. Never applied. */
 #define TEST_SAVE_REPORT "test_save_report"
+/* OBS-17: keys that press Restart now, and open the settings window (for a
+ * screenshot), the same way. Never applied. */
+#define TEST_RESTART "test_restart"
+#define TEST_OPEN_PANEL "test_open_panel"
+/* ...and logs the panel's property tree as the window draws it. */
+#define TEST_DUMP_PANEL "test_dump_panel"
+/* ...and a source's panel, by the source's name. */
+#define TEST_DUMP_SOURCE "test_dump_source"
 
 #define OUTPUT_ID "lunalux_2110_output"
 #define SETTINGS_ID "lunalux_2110_output_settings"
@@ -2805,6 +2813,9 @@ static void watch_encoder(void)
 #define PANEL_TEXT_BYTES 8192
 static void panel_text(char *out, size_t len);
 static bool save_output_report(bool reveal, char *path, size_t path_len);
+static bool restart_clicked(obs_properties_t *props, obs_property_t *property, void *data);
+static void open_settings(void *unused);
+static obs_properties_t *output_properties(void *data);
 static void apply_settings(obs_data_t *settings);
 
 /*
@@ -2822,9 +2833,21 @@ static void apply_test_settings(void *param)
 		return;
 	}
 	/* OBS-14: `"test_save_report": true` presses Save report…, after the
-	 * rest is applied, and is not itself a setting. */
+	 * rest is applied, and is not itself a setting. OBS-17's two the same
+	 * way: `"test_restart": true` presses Restart now, before the report;
+	 * `"test_open_panel": true` opens the settings window, last. */
 	const bool save_report = obs_data_get_bool(changes, TEST_SAVE_REPORT);
+	const bool press_restart = obs_data_get_bool(changes, TEST_RESTART);
+	const bool open_panel = obs_data_get_bool(changes, TEST_OPEN_PANEL);
+	const bool dump_panel = obs_data_get_bool(changes, TEST_DUMP_PANEL);
+	char dump_source[256];
+	snprintf(dump_source, sizeof(dump_source), "%s",
+		 obs_data_get_string(changes, TEST_DUMP_SOURCE));
+	obs_data_erase(changes, TEST_DUMP_SOURCE);
 	obs_data_erase(changes, TEST_SAVE_REPORT);
+	obs_data_erase(changes, TEST_RESTART);
+	obs_data_erase(changes, TEST_OPEN_PANEL);
+	obs_data_erase(changes, TEST_DUMP_PANEL);
 	blog(LOG_WARNING, "[lunalux] TEST: applying settings as the panel would (%s): %s",
 	     TEST_SETTINGS_ENV, obs_data_get_json(changes));
 	obs_data_t *settings = obs_output_get_settings(the_output);
@@ -2832,6 +2855,10 @@ static void apply_test_settings(void *param)
 	apply_settings(settings);
 	obs_data_release(settings);
 	obs_data_release(changes);
+	if (press_restart) {
+		blog(LOG_WARNING, "[lunalux] TEST: pressing Restart now");
+		restart_clicked(NULL, NULL, NULL);
+	}
 
 	char *panel = bmalloc(PANEL_TEXT_BYTES);
 	panel_text(panel, PANEL_TEXT_BYTES);
@@ -2841,6 +2868,32 @@ static void apply_test_settings(void *param)
 		char path[1024];
 		if (save_output_report(false, path, sizeof(path)))
 			blog(LOG_INFO, "[lunalux] TEST: the report is at %s", path);
+	}
+	if (dump_panel) {
+		obs_properties_t *props = output_properties(NULL);
+		obs_data_t *now = obs_output_get_settings(the_output);
+		char *tree = lunalux_panel_dump(props, now);
+		blog(LOG_INFO, "[lunalux] TEST: the panel is drawn as:\n%s[end of panel tree]",
+		     tree ? tree : "");
+		bfree(tree);
+		obs_data_release(now);
+		obs_properties_destroy(props);
+	}
+	obs_source_t *source = dump_source[0] ? obs_get_source_by_name(dump_source) : NULL;
+	if (source) {
+		obs_properties_t *props = obs_source_properties(source);
+		obs_data_t *now = obs_source_get_settings(source);
+		char *tree = props ? lunalux_panel_dump(props, now) : NULL;
+		blog(LOG_INFO, "[lunalux] TEST: the source '%s' panel is drawn as:\n%s[end of panel tree]",
+		     dump_source, tree ? tree : "");
+		bfree(tree);
+		obs_data_release(now);
+		obs_properties_destroy(props);
+		obs_source_release(source);
+	}
+	if (open_panel) {
+		blog(LOG_WARNING, "[lunalux] TEST: opening the settings window");
+		open_settings(NULL);
 	}
 }
 

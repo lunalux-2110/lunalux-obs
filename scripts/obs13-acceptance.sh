@@ -354,7 +354,7 @@ sleep 1.5
 check $? "a Destination change does not restart the stream"
 grep -q "m=video $OUT_PORT " "$PROGRAM_SDP" && transport_file "$VIDEO_ID" | grep -q "m=video $OUT_PORT "
 check $? "the wire and the node both still carry port $OUT_PORT"
-grep -qx "Pending — stop and start the output to send destination 127.0.0.1:$NEW_PORT and audio destination 127.0.0.1:$((NEW_PORT + 2))." \
+grep -qx "Pending — restart the output to send destination 127.0.0.1:$NEW_PORT and audio destination 127.0.0.1:$((NEW_PORT + 2))." \
     "$WORK/panel-B.txt"
 check $? "the panel has one pending line naming the new destination"
 
@@ -430,7 +430,7 @@ note "D. a next-start rate: bits per pixel"
 R0=$(restarts)
 apply D '{"bpp": 2.0}'
 [ "$(restarts)" -eq "$R0" ] &&
-    grep -qx "Pending — stop and start the output to send 2.0 bits per pixel." "$WORK/panel-D.txt"
+    grep -qx "Pending — restart the output to send 2.0 bits per pixel." "$WORK/panel-D.txt"
 check $? "a rate change does not restart the stream, and is pending"
 
 # ------------------------------------------------------------------ E
@@ -465,7 +465,7 @@ check $? "a controller starts it"
 apply G2 "{\"destination\": \"127.0.0.1:$OUT_PORT\"}"
 sleep 1
 [ "$(endings)" -eq "$E0" ] && [ -f "$PROGRAM_SDP" ] &&
-    grep -q "^Pending — stop and start" "$WORK/panel-G2.txt"
+    grep -q "^Pending — restart the output" "$WORK/panel-G2.txt"
 check $? "a panel edit with Send unticked leaves the controller's transmission running, pending"
 apply G3 '{"codec": "raw"}'
 sleep 1.5
