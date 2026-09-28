@@ -104,26 +104,51 @@ void lunalux_log_capture_stop(void)
 /* ------------------------------------------------------------------ */
 
 /*
- * OBS-12: the Versions block — this plugin, the engine it linked, and the
- * Bench it attached to (`ll_versions_text`). One source for the panel and
- * the report, so the two cannot disagree. True when the engine and Bench
- * differ.
+ * What this machine says about its versions: whether the plugin is attached
+ * to the LunaLux running here, that LunaLux's version (NULL when it did not
+ * say; free with `lunalux_string_free`) and the port dialled. One reading
+ * for the panel's line and the report's block, so the two cannot disagree.
+ */
+static char *running_version(bool *attached, unsigned *port)
+{
+	LlNode *node = lunalux_node();
+	int32_t is_attached = 0;
+	uint16_t dialled = 0;
+	char *here = NULL;
+	if (node) {
+		char *presence = lunalux_node_presence(node, &is_attached);
+		lunalux_string_free(presence);
+		here = lunalux_node_host_version(node, &dialled);
+	}
+	*attached = is_attached != 0;
+	*port = dialled;
+	return here;
+}
+
+/*
+ * OBS-12's Versions block — this plugin, the LunaLux it was built with, and
+ * the LunaLux running here (`ll_versions_text`), for a report. True when
+ * the two LunaLux versions differ.
  */
 static bool versions_block(char *out, size_t len)
 {
-	LlNode *node = lunalux_node();
-	int32_t attached = 0;
-	uint16_t port = 0;
-	char *bench = NULL;
-	if (node) {
-		char *presence = lunalux_node_presence(node, &attached);
-		lunalux_string_free(presence);
-		bench = lunalux_node_host_version(node, &port);
-	}
-	const bool differ = ll_versions_text(PLUGIN_VERSION, lunalux_version(), attached != 0,
-					     bench, port, out, len);
-	lunalux_string_free(bench);
+	bool attached;
+	unsigned port;
+	char *here = running_version(&attached, &port);
+	const bool differ =
+		ll_versions_text(PLUGIN_VERSION, lunalux_version(), attached, here, port, out, len);
+	lunalux_string_free(here);
 	return differ;
+}
+
+void lunalux_panel_versions(struct ll_panel_top *top)
+{
+	bool attached;
+	unsigned port;
+	char *here = running_version(&attached, &port);
+	ll_versions_line(PLUGIN_VERSION, lunalux_version(), attached, here, port, top->versions,
+			 sizeof(top->versions), top->versions_warning, sizeof(top->versions_warning));
+	lunalux_string_free(here);
 }
 
 /* The Versions block, then the OBS running it and the machine. Whether it
@@ -262,8 +287,20 @@ static void add_value_line(obs_properties_t *props, const char *name, const char
 	add_top_line(props, name, label, shown, OBS_TEXT_INFO_NORMAL);
 }
 
-void lunalux_panel_add_top(obs_properties_t *props, const struct ll_panel_top *top)
+obs_properties_t *lunalux_panel_add_group(obs_properties_t *props, const char *name,
+					  const char *label)
 {
+	obs_properties_t *content = obs_properties_create();
+	obs_properties_add_group(props, name, label, OBS_GROUP_NORMAL, content);
+	return content;
+}
+
+obs_properties_t *lunalux_panel_add_status(obs_properties_t *props, const struct ll_panel_top *top,
+					   obs_property_clicked_t restart, void *restart_priv)
+{
+	obs_properties_t *status =
+		lunalux_panel_add_group(props, "status_group", obs_module_text("Group.Status"));
+
 	/* OBS's themes have a red for info text and no green, so going is
 	 * drawn in one. */
 	char state[640];
@@ -271,12 +308,33 @@ void lunalux_panel_add_top(obs_properties_t *props, const struct ll_panel_top *t
 		snprintf(state, sizeof(state), "<span style=\"color:#3fb950;\">%s</span>", top->state);
 	else
 		snprintf(state, sizeof(state), "%s", top->state);
-	add_top_line(props, "top_state", LL_LABEL_STATE, state,
-		     top->ok ? OBS_TEXT_INFO_NORMAL : OBS_TEXT_INFO_ERROR);
-	add_value_line(props, "top_what", LL_LABEL_WHAT, top->what);
-	add_value_line(props, "top_where", LL_LABEL_WHERE, top->where);
-	add_value_line(props, "top_fourth", top->fourth_label ? top->fourth_label : LL_LABEL_PENDING,
-		       top->fourth);
+	add_top_line(status, "top_state", top->state_label ? top->state_label : LL_LABEL_STATE,
+		     state, top->ok ? OBS_TEXT_INFO_NORMAL : OBS_TEXT_INFO_ERROR);
+	/* Why it last restarted, under the status it explains (bench
+	 * 2026-09-27: switching the Picture showed no sign it had restarted —
+	 * the sentence was in Details). */
+	if (top->note[0])
+		add_top_line(status, "top_note", "", top->note, OBS_TEXT_INFO_NORMAL);
+	add_value_line(status, "top_what", top->what_label ? top->what_label : LL_LABEL_WHAT,
+		       top->what);
+	add_value_line(status, "top_where", top->where_label ? top->where_label : LL_LABEL_WHERE,
+		       top->where);
+	if (!top->fourth_hidden) {
+		add_value_line(status, "top_fourth",
+			       top->fourth_label ? top->fourth_label : LL_LABEL_PENDING, top->fourth);
+		if (restart) {
+			obs_property_t *button = obs_properties_add_button2(
+				status, "restart", obs_module_text("Restart"), restart, restart_priv);
+			obs_property_set_long_description(button, obs_module_text("Restart.Hint"));
+		}
+	}
+	if (top->versions[0])
+		add_top_line(status, "versions", obs_module_text("Versions"), top->versions,
+			     OBS_TEXT_INFO_NORMAL);
+	if (top->versions_warning[0])
+		add_top_line(status, "versions_differ", "", top->versions_warning,
+			     OBS_TEXT_INFO_ERROR);
+	return status;
 }
 
 /* What `details_modified` needs. Freed with the properties. */
@@ -310,12 +368,14 @@ static bool details_modified(void *priv, obs_properties_t *props, obs_property_t
 	return true;
 }
 
-void lunalux_panel_add_details(obs_properties_t *props, obs_properties_t *content,
-			       bool *was_open, void (*opened)(void *priv), void *priv)
+void lunalux_panel_add_debug(obs_properties_t *props, obs_properties_t *content, bool *was_open,
+			     void (*opened)(void *priv), obs_property_clicked_t report, void *priv)
 {
-	obs_property_t *group = obs_properties_add_group(props, LL_DETAILS_KEY,
-							 obs_module_text("Details"),
-							 OBS_GROUP_CHECKABLE, content);
+	obs_property_t *save = obs_properties_add_button2(
+		content, "save_report", obs_module_text("SaveReport"), report, priv);
+	obs_property_set_long_description(save, obs_module_text("SaveReport.Hint"));
+	obs_property_t *group = obs_properties_add_group(
+		props, LL_DETAILS_KEY, obs_module_text("Debug"), OBS_GROUP_CHECKABLE, content);
 	/* Kept with the properties, which outlive every call of the callback
 	 * and free it with themselves. */
 	struct details_watch *watch = bzalloc(sizeof(*watch));
@@ -326,24 +386,3 @@ void lunalux_panel_add_details(obs_properties_t *props, obs_properties_t *conten
 	obs_property_set_modified_callback2(group, details_modified, watch);
 }
 
-void lunalux_panel_add_versions(obs_properties_t *props)
-{
-	char block[512];
-	const bool differ = versions_block(block, sizeof(block));
-	/* The last line is the mismatch, when there is one: drawn apart, in
-	 * red, so the three versions above it stay plain. */
-	char *mismatch = differ ? strrchr(block, '\n') : NULL;
-	if (mismatch)
-		*mismatch++ = '\0';
-	add_top_line(props, "versions", obs_module_text("Versions"), block, OBS_TEXT_INFO_NORMAL);
-	if (mismatch)
-		add_top_line(props, "versions_differ", "", mismatch, OBS_TEXT_INFO_ERROR);
-}
-
-void lunalux_panel_add_report_button(obs_properties_t *props, obs_property_clicked_t clicked,
-				     void *priv)
-{
-	obs_property_t *report = obs_properties_add_button2(
-		props, "save_report", obs_module_text("SaveReport"), clicked, priv);
-	obs_property_set_long_description(report, obs_module_text("SaveReport.Hint"));
-}

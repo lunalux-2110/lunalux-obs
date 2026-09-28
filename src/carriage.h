@@ -43,6 +43,9 @@ struct ll_carriage {
 	char destination[128];
 	/* The interface name as resolved (`lunalux_normalize_interface`). */
 	char interface[64];
+	/* OBS-17: whether the picture is sent at all (Send video). The three
+	 * picture fields above mean nothing when it is false. */
+	bool video;
 	bool audio;
 	/* Resolved: an empty setting is already "two ports past the video".
 	 * Means nothing when `audio` is false, as do the two below. */
@@ -65,6 +68,7 @@ enum ll_field {
 	LL_FIELD_CHANNELS = 1u << 6,
 	LL_FIELD_SHAPE = 1u << 7,
 	LL_FIELD_MARGIN = 1u << 8,
+	LL_FIELD_VIDEO = 1u << 9,
 };
 
 enum ll_effect {
@@ -85,8 +89,8 @@ enum ll_effect ll_field_effect(enum ll_field field);
 /*
  * The fields in which `wanted` differs from `running`, as a mask of
  * `ll_field`. A field that means nothing on both sides (bits per pixel for
- * two uncompressed carriages; the audio fields when neither carries audio)
- * never differs.
+ * two uncompressed carriages; the audio fields when neither carries audio;
+ * the picture fields when neither carries video) never differs.
  */
 unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_carriage *wanted);
 

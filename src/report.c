@@ -19,11 +19,18 @@
 
 void ll_panel_text(const struct ll_panel_top *top, const char *details, char *out, size_t len)
 {
-	snprintf(out, len,
-		 LL_LABEL_STATE " — %s\n" LL_LABEL_WHAT " — %s\n" LL_LABEL_WHERE " — %s\n"
-				"%s — %s%s%s",
-		 top->state, top->what, top->where,
-		 top->fourth_label ? top->fourth_label : LL_LABEL_PENDING, top->fourth,
+	char note[sizeof(top->note) + 16] = "";
+	if (top->note[0])
+		snprintf(note, sizeof(note), LL_LABEL_NOTE " — %s\n", top->note);
+	char versions[sizeof(top->versions) + sizeof(top->versions_warning) + 32] = "";
+	if (top->versions[0])
+		snprintf(versions, sizeof(versions), "\n" LL_LABEL_VERSIONS " — %s%s%s", top->versions,
+			 top->versions_warning[0] ? "\n" : "", top->versions_warning);
+	snprintf(out, len, "%s — %s\n%s%s — %s\n%s — %s\n%s — %s%s%s%s",
+		 top->state_label ? top->state_label : LL_LABEL_STATE, top->state, note,
+		 top->what_label ? top->what_label : LL_LABEL_WHAT, top->what,
+		 top->where_label ? top->where_label : LL_LABEL_WHERE, top->where,
+		 top->fourth_label ? top->fourth_label : LL_LABEL_PENDING, top->fourth, versions,
 		 details && details[0] ? "\n\n" : "", details ? details : "");
 }
 
@@ -138,23 +145,96 @@ void ll_presence_brief(const char *presence, bool attached, char *out, size_t le
 		snprintf(out, len, "not on NMOS");
 }
 
-bool ll_versions_text(const char *plugin, const char *engine, bool attached, const char *bench,
+/*
+ * A `git describe` version — `v0.3.1-29-gd221be5`, `0.3.1` — as numbers to
+ * compare: major, minor, patch, commits past the tag. False when it is not
+ * one, which is then only "different", never older or newer.
+ */
+static bool version_numbers(const char *text, unsigned long out[4])
+{
+	if (!text)
+		return false;
+	if (*text == 'v')
+		text++;
+	char *end = NULL;
+	for (int i = 0; i < 3; i++) {
+		if (*text < '0' || *text > '9')
+			return false;
+		out[i] = strtoul(text, &end, 10);
+		text = end;
+		if (i < 2) {
+			if (*text != '.')
+				return false;
+			text++;
+		}
+	}
+	out[3] = 0;
+	if (*text == '-' && text[1] >= '0' && text[1] <= '9')
+		out[3] = strtoul(text + 1, &end, 10);
+	return true;
+}
+
+/* The mismatch sentence, or "" and false when there is none to say. */
+static bool versions_warning(const char *built, bool attached, const char *here, char *out,
+			     size_t len)
+{
+	if (len)
+		out[0] = '\0';
+	const bool known = attached && here && here[0] && built && built[0];
+	if (!known || strcmp(built, here) == 0)
+		return false;
+	unsigned long b[4], h[4];
+	int order = 0;
+	if (version_numbers(built, b) && version_numbers(here, h))
+		for (int i = 0; i < 4 && !order; i++)
+			order = b[i] < h[i] ? -1 : b[i] > h[i] ? 1 : 0;
+	if (order < 0)
+		snprintf(out, len, "This plugin was built with an older LunaLux than the one running "
+				   "— reinstall the plugin.");
+	else if (order > 0)
+		snprintf(out, len, "This plugin was built with a newer LunaLux than the one running "
+				   "— update LunaLux on this machine.");
+	else
+		snprintf(out, len, "This plugin was built with a different LunaLux from the one "
+				   "running — reinstall the plugin.");
+	return true;
+}
+
+bool ll_versions_line(const char *plugin, const char *built, bool attached, const char *here,
+		      unsigned port, char *out, size_t len, char *warning, size_t warning_len)
+{
+	char running[96];
+	if (!attached)
+		snprintf(running, sizeof(running), "LunaLux here: not running (looked at localhost:%u)",
+			 port);
+	else if (!here || !here[0])
+		snprintf(running, sizeof(running), "LunaLux here too old to say its version");
+	else
+		snprintf(running, sizeof(running), "LunaLux here %s", here);
+	if (len)
+		snprintf(out, len, "Plugin %s · built with LunaLux %s · %s",
+			 plugin && plugin[0] ? plugin : "?", built && built[0] ? built : "?",
+			 running);
+	return versions_warning(built, attached, here, warning, warning_len);
+}
+
+bool ll_versions_text(const char *plugin, const char *built, bool attached, const char *here,
 		      unsigned port, char *out, size_t len)
 {
 	if (!len)
 		return false;
-	const bool known = bench && bench[0];
 	char where[96];
 	if (!attached)
-		snprintf(where, sizeof(where), "not attached (looked at localhost:%u)", port);
-	else if (!known)
+		snprintf(where, sizeof(where), "not running (looked at localhost:%u)", port);
+	else if (!here || !here[0])
 		snprintf(where, sizeof(where), "at localhost:%u, too old to say its version", port);
 	else
-		snprintf(where, sizeof(where), "%s at localhost:%u", bench, port);
-	const bool differ = attached && known && engine && strcmp(engine, bench) != 0;
-	snprintf(out, len, "Plugin %s\nEngine %s\nBench %s%s", plugin && plugin[0] ? plugin : "?",
-		 engine && engine[0] ? engine : "?", where,
-		 differ ? "\nEngine and Bench differ — update one of them." : "");
+		snprintf(where, sizeof(where), "%s at localhost:%u", here, port);
+	char warning[192];
+	const bool differ = versions_warning(built, attached, here, warning, sizeof(warning));
+	snprintf(out, len, "Plugin %s\nBuilt with LunaLux %s\nLunaLux on this machine %s%s%s",
+		 plugin && plugin[0] ? plugin : "?", built && built[0] ? built : "?", where,
+		 differ ? "\n" : "", warning);
 	return differ;
 }
 

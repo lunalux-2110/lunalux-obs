@@ -27,6 +27,7 @@ static struct ll_carriage uncompressed(void)
 	c.bpp = 4.0;
 	snprintf(c.destination, sizeof(c.destination), "239.21.10.9:5004");
 	snprintf(c.interface, sizeof(c.interface), "en7");
+	c.video = true;
 	c.audio = true;
 	snprintf(c.audio_destination, sizeof(c.audio_destination), "239.21.10.9:5006");
 	c.mix = 2;
@@ -110,7 +111,7 @@ static void next_start_fields(void)
 
 	char line[256];
 	ll_pending_line(&running, &settings, line, sizeof(line));
-	CHECK(strcmp(line, "Pending — stop and start the output to send destination "
+	CHECK(strcmp(line, "Pending — restart the output to send destination "
 			   "239.21.10.20:5004 and audio destination 239.21.10.20:5006.") == 0);
 
 	char names[128];
@@ -125,6 +126,8 @@ static void next_start_fields(void)
 static void effects(void)
 {
 	CHECK(ll_field_effect(LL_FIELD_PICTURE) == LL_EFFECT_RESTARTS);
+	/* OBS-17: a per-essence enable restarts, as Audio on/off always has. */
+	CHECK(ll_field_effect(LL_FIELD_VIDEO) == LL_EFFECT_RESTARTS);
 	CHECK(ll_field_effect(LL_FIELD_AUDIO) == LL_EFFECT_RESTARTS);
 	CHECK(ll_field_effect(LL_FIELD_CHANNELS) == LL_EFFECT_RESTARTS);
 	CHECK(ll_field_effect(LL_FIELD_SHAPE) == LL_EFFECT_RESTARTS);
@@ -159,6 +162,39 @@ static void meaningless_differences(void)
 	/* Audio switched on says everything; its shape is not named too. */
 	silent_settings.audio = true;
 	CHECK(ll_carriage_diff(&silent, &silent_settings) == LL_FIELD_AUDIO);
+
+	/* OBS-17: the picture of a transmission sending none — codec, rate
+	 * and destination — on either side. */
+	struct ll_carriage sound_only = uncompressed();
+	sound_only.video = false;
+	struct ll_carriage sound_only_settings = sound_only;
+	snprintf(sound_only_settings.codec, sizeof(sound_only_settings.codec), "pyrowave");
+	sound_only_settings.bpp = 2.0;
+	snprintf(sound_only_settings.destination, sizeof(sound_only_settings.destination),
+		 "239.21.10.77:5004");
+	CHECK(ll_carriage_diff(&sound_only, &sound_only_settings) == 0);
+
+	/* Video switched back on says everything, and restarts. */
+	sound_only_settings.video = true;
+	CHECK(ll_carriage_diff(&sound_only, &sound_only_settings) == LL_FIELD_VIDEO);
+	CHECK(ll_carriage_needs_restart(LL_FIELD_VIDEO));
+}
+
+/* OBS-17: Send video off, while sending, is a restart and says so. */
+static void video_off_while_sending(void)
+{
+	struct ll_carriage running = uncompressed();
+	struct ll_carriage settings = running;
+	settings.video = false;
+	const unsigned diff = ll_carriage_diff(&running, &settings);
+	CHECK(diff == LL_FIELD_VIDEO);
+	CHECK(ll_carriage_needs_restart(diff));
+	char names[64];
+	ll_fields_named(diff, LL_EFFECT_RESTARTS, names, sizeof(names));
+	CHECK(strcmp(names, "Video") == 0);
+	char line[256];
+	ll_pending_line(&running, &settings, line, sizeof(line));
+	CHECK(strcmp(line, "Pending — restart the output to send video off.") == 0);
 }
 
 /* The pending line names each field with what it will be. */
@@ -174,14 +210,14 @@ static void pending_words(void)
 	/* A restart that did not happen leaves the picture pending. */
 	snprintf(settings.codec, sizeof(settings.codec), "pyrowave");
 	ll_pending_line(&running, &settings, line, sizeof(line));
-	CHECK(strcmp(line, "Pending — stop and start the output to send picture pyrowave.") == 0);
+	CHECK(strcmp(line, "Pending — restart the output to send picture pyrowave.") == 0);
 
 	settings = running;
 	settings.interface[0] = '\0';
 	snprintf(settings.shape, sizeof(settings.shape), "sdi-embed-every-pair");
 	settings.mix = 6;
 	ll_pending_line(&running, &settings, line, sizeof(line));
-	CHECK(strcmp(line, "Pending — stop and start the output to send interface chosen by the "
+	CHECK(strcmp(line, "Pending — restart the output to send interface chosen by the "
 			   "system, 6 audio channels and SDI embed, every pair audio shape.") == 0);
 
 	/* Too small: cut, never overrun. */
@@ -201,6 +237,7 @@ int main(void)
 	next_start_fields();
 	effects();
 	meaningless_differences();
+	video_off_while_sending();
 	pending_words();
 	if (failures) {
 		fprintf(stderr, "%d failure(s)\n", failures);
