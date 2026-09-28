@@ -448,9 +448,13 @@ note "F. Audio off in the panel restarts the stream, like the Picture"
 R0=$(restarts)
 apply F '{"audio": false}'
 sleep 1.5
+# OBS-16: the audio sender stays on the node, not active, so a controller
+# can switch the sound on again (this check still expected O-04's removal).
+AUDIO_ID=$(sender_id "$RENAMED — audio")
 [ "$(restarts)" -eq $((R0 + 1)) ] && ! grep -q "m=audio" "$PROGRAM_SDP" &&
-    [ -z "$(sender_id "$RENAMED — audio")" ] && grep -q "Audio: off" "$WORK/panel-F.txt"
-check $? "the sound leaves the wire and its sender leaves the node, in one restart"
+    [ -n "$AUDIO_ID" ] && [ "$(sender_active "$AUDIO_ID")" = "no" ] &&
+    grep -q "Audio: off" "$WORK/panel-F.txt"
+check $? "the sound leaves the wire in one restart; its sender stays on the node, not active"
 
 # ------------------------------------------------------------------ G
 note "G. a controller's transmission survives a panel edit"

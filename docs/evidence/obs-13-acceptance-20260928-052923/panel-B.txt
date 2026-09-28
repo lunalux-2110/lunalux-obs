@@ -1,0 +1,24 @@
+Output status — Sending since 05:29:57.
+Output format — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Output interface — lo0 · "LunaLux OBS-13 Program" on NMOS
+Pending — restart the output to send destination 127.0.0.1:46764 and audio destination 127.0.0.1:46766.
+Versions — Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:46760 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: L24 48000 Hz, 2 channels, to 127.0.0.1:46762.
+
+Frames sent 85, dropped for want of a buffer 0.
+Packets 118303, late 0 (worst 0 ns), refused by the kernel 0.
+
+Audio sample frames 70464, dropped 0, silence 2400, clipped samples 0.
+Buffered 86.0 ms (peak 96.3 ms) — that is how far this machine's sound is behind its picture.
+Audio clock: measuring OBS against the media clock.
+The first figure takes about 81 s.
+Programme audio: peak -6.0 dBFS since this started.
+
+Real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).

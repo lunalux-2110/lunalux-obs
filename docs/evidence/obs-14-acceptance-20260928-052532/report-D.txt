@@ -1,0 +1,135 @@
+LunaLux report — LunaLux 2110 Output
+Saved 2026-09-28 05:26:24 EDT
+
+== Versions ==
+Plugin v0.3.1-22-g438fd43-dirty
+Built with LunaLux v0.3.1-113-gb3cf643
+LunaLux on this machine v0.3.1-113-gb3cf643 at localhost:7950
+OBS: 32.2.2 (this plugin was built for OBS 32.2.2)
+Machine: prawnstar.local, macOS 26.6
+
+== Panel ==
+Output status — Not sending since 05:26:24.
+Output format — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Output interface — lo0 · "LunaLux OBS-14 Program" on NMOS
+Pending — nothing.
+Versions — Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+
+== Stream description ==
+(none — nothing is being sent or received)
+
+== Plugin log, last lines ==
+05:26:20.253: [lunalux] loaded version v0.3.1-22-g438fd43-dirty, built for OBS 32.2.2, engine v0.3.1-113-gb3cf643 (ST 2110-20 source and output, arm64 macOS)
+05:26:20.414: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+05:26:20.414: [lunalux] the output was left on; starting it
+05:26:20.415: [lunalux] TEST: a settings file at /Users/engineer/Desktop/Project 2110/worktrees/OBS-17-sections/build/obs14-acceptance/apply.json will be applied as a panel edit (LUNALUX_OBS_TEST_SETTINGS). Unset it for real use.
+05:26:20.421: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+05:26:20.426: [lunalux] sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:45744 on lo0, uncompressed (ST 2110-20)
+05:26:20.427: [lunalux] sending L24 48000 Hz, 2 channels to 127.0.0.1:45746
+05:26:20.427: [lunalux] audio safety margin: normal (~60 ms banked ahead of the wire).
+05:26:20.427: [lunalux] the stream description this output is sending:
+v=0
+o=- 2169253639 1 IN IP4 127.0.0.1
+s=OBS
+t=0 0
+m=video 45744 RTP/AVP 96
+c=IN IP4 127.0.0.1
+a=rtcp:45745
+a=rtpmap:96 raw/90000
+a=fmtp:96 sampling=YCbCr-4:2:2;width=1280;height=720;exactframerate=60;depth=10;colorimetry=BT709;PM=2110GPM;SSN=ST2110-20:2017;TP=2110TPW;MAXUDP=1220
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+m=audio 45746 RTP/AVP 97
+c=IN IP4 127.0.0.1
+a=rtcp:45747
+a=rtpmap:97 L24/48000/2
+a=ptime:1
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+
+05:26:20.427: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+05:26:20.427: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+05:26:22.204: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+05:26:22.204: [lunalux] TEST: the panel says:
+Output status — Sending since 05:26:20.
+Output format — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Output interface — lo0 · "LunaLux OBS-14 Program" on NMOS
+Pending — nothing.
+Versions — Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:45744 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: L24 48000 Hz, 2 channels, to 127.0.0.1:45746.
+
+Frames sent 105, dropped for want of a buffer 0.
+Packets 192394, late 0 (worst 0 ns), refused by the kernel 0.
+
+Audio sample frames 86688, dropped 0, silence 2352, clipped samples 0.
+Buffered 90.0 ms (peak 98.7 ms) — that is how far this machine's sound is behind its picture.
+Audio clock: measuring OBS against the media clock.
+The first figure takes about 81 s.
+Programme audio: peak -6.0 dBFS since this started.
+
+Real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+[end of panel]
+05:26:22.205: [lunalux] saved a report to /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260928-052622.txt
+05:26:22.205: [lunalux] TEST: the report is at /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260928-052622.txt
+05:26:22.630: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {"destination":"127.0.0.1:45748"}
+05:26:22.631: [lunalux] TEST: the panel says:
+Output status — Sending since 05:26:20.
+Output format — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Output interface — lo0 · "LunaLux OBS-14 Program" on NMOS
+Pending — restart the output to send destination 127.0.0.1:45748 and audio destination 127.0.0.1:45750.
+Versions — Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+
+Sending 1280x720 @ 60/1 BT.709 to 127.0.0.1:45744 on lo0.
+Picture: uncompressed (ST 2110-20).
+Clock: this machine's PTP clock.
+Audio: L24 48000 Hz, 2 channels, to 127.0.0.1:45746.
+
+Frames sent 131, dropped for want of a buffer 0.
+Packets 239627, late 0 (worst 0 ns), refused by the kernel 0.
+
+Audio sample frames 107171, dropped 0, silence 2352, clipped samples 0.
+Buffered 82.7 ms (peak 98.7 ms) — that is how far this machine's sound is behind its picture.
+Audio clock: measuring OBS against the media clock.
+The first figure takes about 81 s.
+Programme audio: peak -6.0 dBFS since this started.
+
+Real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+[end of panel]
+05:26:22.631: [lunalux] saved a report to /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260928-052622.txt
+05:26:22.631: [lunalux] TEST: the report is at /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/report-output-20260928-052622.txt
+05:26:22.929: [lunalux] 'LunaLux OBS-14 Fresh': NMOS: registered with this machine's node. It is advertised as LunaLux (127.0.0.1).
+05:26:23.037: [lunalux] 'LunaLux OBS-14 Playing': receiving 1280x720 @ 60/1 BT.709 on lo0 — ST 2110-20, uncompressed — receive path: BPF tap (/dev/bpf*, Darwin link-layer capture) (BPF receive path: /dev/bpf0 on lo0 (Null frames, 2560 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence))
+05:26:23.041: [lunalux] 'LunaLux OBS-14 Playing': audio 2 ch L24 at 48000 Hz, 48 sample frames a packet; aligning with the picture
+05:26:24.496: [lunalux] 'LunaLux OBS-14 Playing': audio starts, aligned to the picture by measurement
+05:26:24.840: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {"send":false,"destination":"127.0.0.1:45744"}
+05:26:24.841: [lunalux] transmission ended: frames from OBS 264, submitted 264, sent 263 | dropped no-buffer 0, queue-full 0, slots skipped 1 | packets 495084, late 0 (worst 0 ns), blocked 0
+05:26:24.841: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.311 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.311 surface=0]
+05:26:24.841: [lunalux] audio ended: sample frames from OBS 212661, dropped 0, silence 2352, clipped samples 0 | buffer peak 5525 frames (115.1 ms) | programme peak -6.0 dBFS
+05:26:24.841: [lunalux] audio clock: the transmission ended before a figure was in (it takes about 81 s) | gaps 0, lost 0
+05:26:24.863: [lunalux] TEST: the panel says:
+Output status — Not sending since 05:26:24.
+Output format — 1280×720 @ 60 · uncompressed (ST 2110-20) · audio 2 ch
+Output interface — lo0 · "LunaLux OBS-14 Program" on NMOS
+Pending — nothing.
+Versions — Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).
+[end of panel]
