@@ -1,0 +1,18 @@
+group Status
+  line Source status: <span style="color:#3fb950;">Receiving since 05:25:29.</span>
+  line Source format: 960×540 @ 60 · ST 2110-20, uncompressed · audio 1 ch L24
+  line Source interface: A pasted SDP, not on NMOS · from 127.0.0.1:47284 · on lo0
+  line Sound: Playing, heard as mono, from the picture's stream.
+  line Versions: Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+group Stream
+  list Stream
+  line NMOS: off. / This source plays the description below. / Controllers cannot route to it.
+  field Stream description (SDP)
+  list Network interface
+  line A change of raster fills this source's box in the scene: the picture scales to fit it rather than moving into a corner.
+  button Reconnect
+group Audio
+  list Audio channels
+group Debug
+  line Receiving 960x540 @ 60/1, BT.709, on lo0. / ST 2110-20, uncompressed. / BPF tap (/dev/bpf*, Darwin link-layer capture) (BPF receive path: /dev/bpf0 on lo0 (Null frames, 2560 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence)) /  / Frames shown 121, skipped by newest-wins 0. / Complete 122, damaged 0, packets lost 0 in 0 gaps. /  / Audio: 1 ch L24 at 48000 Hz, heard as mono. / Playing, from the picture's stream. / A/V skew +1.044 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 1432 samples, via RTCP sender reports). / Lost 0.0 ms, filled with silence, in 0 gap(s). (hidden)
+  button Save report… (hidden)

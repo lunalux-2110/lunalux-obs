@@ -138,6 +138,9 @@
 #define S_INTERFACE "interface"
 #define S_LABEL "label"
 #define S_SEND "send"
+/* OBS-17: whether the picture is sent at all. Off with Audio on is the
+ * sound alone (`LlSenderConfig::audio_only`). */
+#define S_VIDEO "video"
 #define S_AUDIO "audio"
 #define S_AUDIO_DESTINATION "audio_destination"
 #define S_AUDIO_CHANNELS "audio_channels"
@@ -234,6 +237,14 @@
 /* LUNALUX_OBS_TEST_SETTINGS: a key in the file that saves a report, as the
  * Save report… button does, without showing Finder. Never applied. */
 #define TEST_SAVE_REPORT "test_save_report"
+/* OBS-17: keys that press Restart now, and open the settings window (for a
+ * screenshot), the same way. Never applied. */
+#define TEST_RESTART "test_restart"
+#define TEST_OPEN_PANEL "test_open_panel"
+/* ...and logs the panel's property tree as the window draws it. */
+#define TEST_DUMP_PANEL "test_dump_panel"
+/* ...and a source's panel, by the source's name. */
+#define TEST_DUMP_SOURCE "test_dump_source"
 
 #define OUTPUT_ID "lunalux_2110_output"
 #define SETTINGS_ID "lunalux_2110_output_settings"
@@ -338,6 +349,14 @@ struct lunalux_output {
 	 * in its status and then cleared ("Restarted for the Picture change").
 	 * Empty for an ordinary start. */
 	char restart_note[160];
+	/* OBS-17: the running transmission's restart note, kept for the
+	 * Status group while it runs (the bench's missing "Restarted for the
+	 * Picture change" line). Empty for an ordinary start. */
+	char last_restart[160];
+	/* OBS-17: whether the running transmission carries a picture. False
+	 * is the sound alone (Send video off): no frames are asked of OBS and
+	 * the video sender is on the node, inactive. */
+	bool video_on;
 
 	/* The engine this transmission's media clock comes from, when it is
 	 * not the module's.
@@ -598,8 +617,9 @@ static void output_defaults(obs_data_t *settings)
 	obs_data_set_default_string(settings, S_INTERFACE, "");
 	obs_data_set_default_string(settings, S_LABEL, "");
 	obs_data_set_default_bool(settings, S_SEND, false);
-	/* Audio on by default: a program feed with no sound is half a
-	 * product, and a plant that wants video alone can say so. */
+	/* Video and audio on by default: a program feed with no sound is half
+	 * a product, and a plant that wants one essence alone can say so. */
+	obs_data_set_default_bool(settings, S_VIDEO, true);
 	obs_data_set_default_bool(settings, S_AUDIO, true);
 	/* Empty means "two ports past the video", which is this project's own
 	 * spacing and leaves the video flow's RTCP the port in between. */
@@ -1077,6 +1097,16 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 		config->audio_channels = 0;
 		config->audio_packet_time_us = 0;
 	}
+
+	/* OBS-17: Send video off is the sound alone — and with Send audio off
+	 * too, nothing at all, which is said rather than started. */
+	if (!obs_data_get_bool(settings, S_VIDEO)) {
+		if (!config->audio_destination) {
+			snprintf(why, why_len, "%s", obs_module_text("Output.NothingToSend"));
+			return false;
+		}
+		config->audio_only = 1;
+	}
 	return true;
 }
 
@@ -1099,6 +1129,7 @@ static void carriage_of(obs_data_t *settings, struct ll_carriage *out)
 	const char *iface = lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
 							iface_scratch, sizeof(iface_scratch));
 	snprintf(out->interface, sizeof(out->interface), "%s", iface ? iface : "");
+	out->video = obs_data_get_bool(settings, S_VIDEO);
 	out->audio = audio_destination_of(settings, out->audio_destination,
 					  sizeof(out->audio_destination));
 	out->mix = mix_channels(settings);
@@ -1225,6 +1256,24 @@ static void advertise_audio_off(obs_data_t *settings, const struct ll_carriage *
 }
 
 /*
+ * OBS-17: the video sender while Send video is off — OBS-16's rule for the
+ * sound, for the picture. Still on the node, not transmitting, described by
+ * what a start with video on would send; a controller enabling it is what
+ * turns the picture back on (`pump_node`).
+ */
+static void advertise_video_off(obs_data_t *settings, const struct ll_carriage *carriage)
+{
+	if (!nmos_key)
+		return;
+	obs_data_t *on = obs_data_get_defaults(settings);
+	obs_data_apply(on, settings);
+	obs_data_set_bool(on, S_VIDEO, true);
+	advertise_essence(on, carriage, NULL, LlEssence_Video);
+	obs_data_release(on);
+	lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 0);
+}
+
+/*
  * Advertise both essences.
  *
  * While a transmission runs, each essence is advertised with the running
@@ -1233,9 +1282,9 @@ static void advertise_audio_off(obs_data_t *settings, const struct ll_carriage *
  * the node when it reaches the wire and not before (OBS-13) — the name on
  * the network excepted, which is only a name.
  *
- * An audio essence this output is not carrying stays on the node as an
- * inactive sender (OBS-16, `advertise_audio_off`), so a controller that
- * switched it off can switch it on again.
+ * An essence this output is not carrying stays on the node as an inactive
+ * sender (OBS-16's `advertise_audio_off`, OBS-17's `advertise_video_off`),
+ * so a controller that switched it off can switch it on again.
  */
 static void advertise(obs_data_t *settings)
 {
@@ -1252,11 +1301,17 @@ static void advertise(obs_data_t *settings)
 	const LlEssence essences[2] = {LlEssence_Video, LlEssence_Audio};
 	for (int i = 0; i < 2; i++) {
 		const char *sdp = sending ? advert.sdp[i] : NULL;
-		/* Running and carrying no sound, or stopped with Audio off:
-		 * offered, inactive. */
-		const bool audio_off = sending ? !sdp : !wanted.audio;
-		if (essences[i] == LlEssence_Audio && audio_off) {
+		/* Running without that essence, or stopped with its Send box
+		 * off: offered, inactive (OBS-16 for the sound, OBS-17 for the
+		 * picture). */
+		const bool off = sending ? !sdp
+					 : !(essences[i] == LlEssence_Audio ? wanted.audio : wanted.video);
+		if (essences[i] == LlEssence_Audio && off) {
 			advertise_audio_off(settings, carriage);
+			continue;
+		}
+		if (essences[i] == LlEssence_Video && off) {
+			advertise_video_off(settings, carriage);
 			continue;
 		}
 		advertise_essence(settings, carriage, sdp, essences[i]);
@@ -1557,6 +1612,7 @@ static bool output_start(void *data)
 		return false;
 	}
 	ctx->audio_channels = ctx->info.audio_channels;
+	ctx->video_on = config.audio_only == 0;
 	/* OBS-15: whether the sender's own thread actually got a real-time
 	 * scheduling reservation inside this OBS process. A refusal is not a
 	 * fatal error — this machine sent before real-time reservations
@@ -1587,6 +1643,7 @@ static bool output_start(void *data)
 		obs_data_release(codec_settings);
 		/* The engine's word on the picture, over the settings'. */
 		snprintf(carriage.codec, sizeof(carriage.codec), "%s", ctx->codec);
+		carriage.video = ctx->video_on;
 		carriage.audio = ctx->info.audio_channels != 0;
 	}
 	ctx->refused[0] = '\0';
@@ -1783,9 +1840,13 @@ static bool output_start(void *data)
 		.range = VIDEO_RANGE_PARTIAL,
 		.colorspace = ovi.colorspace,
 	};
-	obs_output_set_video_conversion(ctx->output, &conversion);
+	if (ctx->video_on)
+		obs_output_set_video_conversion(ctx->output, &conversion);
+	/* OBS-17: the sound alone asks libobs for the sound alone, so no frame
+	 * is ever converted for a picture nobody is sending. */
+	const uint32_t capture = ctx->video_on ? 0 : OBS_OUTPUT_AUDIO;
 
-	if (!obs_output_can_begin_data_capture(ctx->output, 0)) {
+	if (!obs_output_can_begin_data_capture(ctx->output, capture)) {
 		lunalux_sender_free(sender);
 		set_status(ctx, "OBS would not start this output. See the OBS log.");
 		obs_output_set_last_error(ctx->output, ctx->status);
@@ -1825,7 +1886,7 @@ static bool output_start(void *data)
 	pthread_mutex_unlock(&advert.lock);
 	lunalux_string_free(sdp);
 
-	if (!obs_output_begin_data_capture(ctx->output, 0)) {
+	if (!obs_output_begin_data_capture(ctx->output, capture)) {
 		lunalux_sender_free(ctx->sender);
 		ctx->sender = NULL;
 		set_status(ctx, "OBS refused to hand this output its video.");
@@ -1881,30 +1942,41 @@ static bool output_start(void *data)
 	char from[96] = {0};
 	if (ctx->iface && ctx->iface[0])
 		snprintf(from, sizeof(from), " on %s", ctx->iface);
-	set_status(ctx,
-		   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s%s.%s"
-		   "\nClock: %s.%s%s%s%s%s",
-		   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
-		   colorimetry_name(config.colorimetry), ctx->destination, from, picture, clock_why,
-		   sound,
-		   rate_refused ? "\n\n30 fps: a Blackmagic 2110 converter refuses this rate."
-				  "\nIts patch fails with 400 \"SDP format refused\"."
-				  "\nFor a converter, set Settings → Video → FPS to 60."
-				: "",
-		   ctx->started_by_controller ? "\nStarted by a controller." : "",
-		   restart_note[0] ? "\n" : "", restart_note);
+	if (ctx->video_on)
+		set_status(ctx,
+			   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s%s.%s"
+			   "\nClock: %s.%s%s%s%s%s",
+			   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
+			   colorimetry_name(config.colorimetry), ctx->destination, from, picture,
+			   clock_why, sound,
+			   rate_refused ? "\n\n30 fps: a Blackmagic 2110 converter refuses this rate."
+					  "\nIts patch fails with 400 \"SDP format refused\"."
+					  "\nFor a converter, set Settings → Video → FPS to 60."
+					: "",
+			   ctx->started_by_controller ? "\nStarted by a controller." : "",
+			   restart_note[0] ? "\n" : "", restart_note);
+	else
+		set_status(ctx,
+			   "Sending the sound alone%s: Send video is off.\nClock: %s.%s%s%s%s", from,
+			   clock_why, sound, ctx->started_by_controller ? "\nStarted by a controller." : "",
+			   restart_note[0] ? "\n" : "", restart_note);
+	snprintf(ctx->last_restart, sizeof(ctx->last_restart), "%s", restart_note);
 	if (rate_refused)
 		blog(LOG_WARNING,
 		     "[lunalux] the canvas is 30 fps. Blackmagic 2110 converters refuse 30 fps "
 		     "(a patch answers 400 \"SDP format refused\") and take 60 — set Settings -> "
 		     "Video -> FPS to 60 if a converter is receiving this output.");
-	blog(LOG_INFO,
-	     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
-	     " %s to %s on %s, %s",
-	     ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
-	     colorimetry_name(config.colorimetry), ctx->destination,
-	     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface",
-	     ctx->codec[0] ? "compressed (ST 2110-22)" : "uncompressed (ST 2110-20)");
+	if (ctx->video_on)
+		blog(LOG_INFO,
+		     "[lunalux] sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32
+		     " %s to %s on %s, %s",
+		     ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
+		     colorimetry_name(config.colorimetry), ctx->destination,
+		     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface",
+		     ctx->codec[0] ? "compressed (ST 2110-22)" : "uncompressed (ST 2110-20)");
+	else
+		blog(LOG_INFO, "[lunalux] sending the sound alone on %s: Send video is off",
+		     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface");
 	if (ctx->codec[0])
 		blog(LOG_INFO,
 		     "[lunalux] codec: %s at %.1f bpp; the encoder has %.2f ms a frame; it is "
@@ -1946,7 +2018,7 @@ static bool output_start(void *data)
 	advertise_current();
 	panel_redraw_due = true;
 	if (lunalux_node()) {
-		if (nmos_key)
+		if (nmos_key && ctx->video_on)
 			lunalux_node_sender_transmitting(lunalux_node(), nmos_key, 1);
 		if (audio_nmos_key && audio_advertised && ctx->audio_channels)
 			lunalux_node_sender_transmitting(lunalux_node(), audio_nmos_key, 1);
@@ -2108,7 +2180,9 @@ static void output_raw_video(void *data, struct video_data *frame)
 	struct lunalux_output *ctx = data;
 
 	pthread_mutex_lock(&ctx->frame_lock);
-	if (!ctx->sender) {
+	/* OBS-17: the sound alone takes no frames — its capture asks for audio
+	 * only, and a sender opened audio-only has nowhere to put one. */
+	if (!ctx->sender || !ctx->video_on) {
 		pthread_mutex_unlock(&ctx->frame_lock);
 		return;
 	}
@@ -2528,17 +2602,39 @@ static void pump_node(void)
 
 	LlNodeChange change;
 	if (lunalux_node_take_sender_change(lunalux_node(), nmos_key, &change) == LL_OK) {
-		if (change.transmitting) {
-			if (!obs_output_active(the_output)) {
+		obs_data_t *settings = obs_output_get_settings(the_output);
+		const bool video_set = settings && obs_data_get_bool(settings, S_VIDEO);
+		const bool active = obs_output_active(the_output);
+		if (change.transmitting && !video_set && settings) {
+			/* OBS-17: the video sender stays on the node while Send
+			 * video is off (`advertise_video_off`), and enabling it is
+			 * how a controller turns the picture back on: a restart
+			 * while the sound is going, a start when nothing is. */
+			blog(LOG_INFO, "[lunalux] a controller switched this machine's video essence on");
+			obs_data_set_bool(settings, S_VIDEO, true);
+			persist_settings(settings);
+			if (active)
+				restart_sending("for a controller switching the video on",
+						"Restarted: a controller switched the video on.");
+			else
+				start_sending(true);
+			panel_redraw_due = true;
+		} else if (change.transmitting) {
+			if (!active) {
 				blog(LOG_INFO,
 				     "[lunalux] a controller started this machine's output%s%s",
 				     change.group ? " to " : "", change.group ? change.group : "");
 				start_sending(true);
 			}
-		} else if (the_context && the_context->started_by_controller) {
+		} else if (the_context && the_context->started_by_controller &&
+			   the_context->video_on) {
+			/* Only a transmission carrying the picture: the video sender
+			 * of the sound alone is inactive already, and a resync saying
+			 * so must not stop the sound. */
 			blog(LOG_INFO, "[lunalux] a controller stopped this machine's output");
 			stop_sending();
 		}
+		obs_data_release(settings);
 		lunalux_node_change_release(&change);
 	}
 
@@ -2717,6 +2813,9 @@ static void watch_encoder(void)
 #define PANEL_TEXT_BYTES 8192
 static void panel_text(char *out, size_t len);
 static bool save_output_report(bool reveal, char *path, size_t path_len);
+static bool restart_clicked(obs_properties_t *props, obs_property_t *property, void *data);
+static void open_settings(void *unused);
+static obs_properties_t *output_properties(void *data);
 static void apply_settings(obs_data_t *settings);
 
 /*
@@ -2734,9 +2833,21 @@ static void apply_test_settings(void *param)
 		return;
 	}
 	/* OBS-14: `"test_save_report": true` presses Save report…, after the
-	 * rest is applied, and is not itself a setting. */
+	 * rest is applied, and is not itself a setting. OBS-17's two the same
+	 * way: `"test_restart": true` presses Restart now, before the report;
+	 * `"test_open_panel": true` opens the settings window, last. */
 	const bool save_report = obs_data_get_bool(changes, TEST_SAVE_REPORT);
+	const bool press_restart = obs_data_get_bool(changes, TEST_RESTART);
+	const bool open_panel = obs_data_get_bool(changes, TEST_OPEN_PANEL);
+	const bool dump_panel = obs_data_get_bool(changes, TEST_DUMP_PANEL);
+	char dump_source[256];
+	snprintf(dump_source, sizeof(dump_source), "%s",
+		 obs_data_get_string(changes, TEST_DUMP_SOURCE));
+	obs_data_erase(changes, TEST_DUMP_SOURCE);
 	obs_data_erase(changes, TEST_SAVE_REPORT);
+	obs_data_erase(changes, TEST_RESTART);
+	obs_data_erase(changes, TEST_OPEN_PANEL);
+	obs_data_erase(changes, TEST_DUMP_PANEL);
 	blog(LOG_WARNING, "[lunalux] TEST: applying settings as the panel would (%s): %s",
 	     TEST_SETTINGS_ENV, obs_data_get_json(changes));
 	obs_data_t *settings = obs_output_get_settings(the_output);
@@ -2744,6 +2855,10 @@ static void apply_test_settings(void *param)
 	apply_settings(settings);
 	obs_data_release(settings);
 	obs_data_release(changes);
+	if (press_restart) {
+		blog(LOG_WARNING, "[lunalux] TEST: pressing Restart now");
+		restart_clicked(NULL, NULL, NULL);
+	}
 
 	char *panel = bmalloc(PANEL_TEXT_BYTES);
 	panel_text(panel, PANEL_TEXT_BYTES);
@@ -2753,6 +2868,32 @@ static void apply_test_settings(void *param)
 		char path[1024];
 		if (save_output_report(false, path, sizeof(path)))
 			blog(LOG_INFO, "[lunalux] TEST: the report is at %s", path);
+	}
+	if (dump_panel) {
+		obs_properties_t *props = output_properties(NULL);
+		obs_data_t *now = obs_output_get_settings(the_output);
+		char *tree = lunalux_panel_dump(props, now);
+		blog(LOG_INFO, "[lunalux] TEST: the panel is drawn as:\n%s[end of panel tree]",
+		     tree ? tree : "");
+		bfree(tree);
+		obs_data_release(now);
+		obs_properties_destroy(props);
+	}
+	obs_source_t *source = dump_source[0] ? obs_get_source_by_name(dump_source) : NULL;
+	if (source) {
+		obs_properties_t *props = obs_source_properties(source);
+		obs_data_t *now = obs_source_get_settings(source);
+		char *tree = props ? lunalux_panel_dump(props, now) : NULL;
+		blog(LOG_INFO, "[lunalux] TEST: the source '%s' panel is drawn as:\n%s[end of panel tree]",
+		     dump_source, tree ? tree : "");
+		bfree(tree);
+		obs_data_release(now);
+		obs_properties_destroy(props);
+		obs_source_release(source);
+	}
+	if (open_panel) {
+		blog(LOG_WARNING, "[lunalux] TEST: opening the settings window");
+		open_settings(NULL);
 	}
 }
 
@@ -2928,6 +3069,8 @@ static void nmos_brief(char *out, size_t len)
 /* What a transmission is, for the What line. */
 struct what {
 	uint32_t width, height, fps_num, fps_den;
+	/* OBS-17: false for the sound alone. */
+	bool video;
 	/* NULL or "" for uncompressed. */
 	const char *codec;
 	double bpp;
@@ -2962,37 +3105,41 @@ static void what_line(const struct what *w, char *out, size_t len)
 	 * refuse the rate, and there is no sound in the sound. */
 	const bool refused_rate = !(w->codec && w->codec[0]) &&
 				  converter_refuses_rate(w->fps_num, w->fps_den);
+	if (!w->video) {
+		snprintf(out, len, "no picture · %s%s", sound,
+			 w->audio && w->silent ? " — SILENT" : "");
+		return;
+	}
 	snprintf(out, len, "%" PRIu32 "×%" PRIu32 " @ %s%s · %s · %s%s", w->width, w->height, rate,
 		 refused_rate ? " (a converter refuses 30)" : "", picture, sound,
 		 w->audio && w->silent ? " — SILENT" : "");
 }
 
-/* Where a transmission goes, for the Where line. */
+/* OBS-17: the Output interface line — which NIC the stream leaves by, and
+ * the name a controller routes it by. Where it goes is the Stream
+ * destination group's, field by field. */
 static void where_line(const char *name, const struct ll_carriage *c, char *out, size_t len)
 {
 	char nmos[224];
 	nmos_brief(nmos, sizeof(nmos));
-	char sound[160] = "";
-	if (c->audio)
-		snprintf(sound, sizeof(sound), " · audio to %s", c->audio_destination);
-	char from[96];
-	if (c->interface[0])
-		snprintf(from, sizeof(from), "on %s", c->interface);
-	else
-		snprintf(from, sizeof(from), "on the system's choice of interface");
-	snprintf(out, len, "\"%s\" %s · to %s%s · %s", name, nmos, c->destination, sound, from);
+	snprintf(out, len, "%s · \"%s\" %s",
+		 c->interface[0] ? c->interface : "the system's choice of interface", name, nmos);
 }
 
 /*
- * OBS-14: the four lines at the top of the panel. Is it sending, and since
- * when; what; where; and what is waiting for a restart (OBS-13). Stopped,
- * What and Where say what the next start would send.
+ * The Status group (OBS-14's four lines; OBS-17's labels, note and
+ * versions). Is it sending, and since when; its format; its interface and
+ * NMOS name; what is waiting for a restart (OBS-13) — shown only when
+ * something is; and the versions. Stopped, format and interface say what
+ * the next start would send.
  */
 static void output_top(struct ll_panel_top *top)
 {
 	memset(top, 0, sizeof(*top));
 	top->fourth_label = LL_LABEL_PENDING;
 	snprintf(top->fourth, sizeof(top->fourth), "nothing.");
+	top->fourth_hidden = true;
+	lunalux_panel_versions(top);
 	struct lunalux_output *ctx = the_context;
 	obs_data_t *settings = the_output ? obs_output_get_settings(the_output) : NULL;
 	if (!ctx || !settings) {
@@ -3018,11 +3165,13 @@ static void output_top(struct ll_panel_top *top)
 		top->ok = true;
 		snprintf(top->state, sizeof(top->state), "Sending since %s.%s", clock,
 			 ctx->started_by_controller ? " Started by a controller." : "");
+		snprintf(top->note, sizeof(top->note), "%s", ctx->last_restart);
 		const struct what w = {
 			.width = ctx->info.width,
 			.height = ctx->info.height,
 			.fps_num = ctx->info.fps_num,
 			.fps_den = ctx->info.fps_den,
+			.video = ctx->video_on,
 			.codec = ctx->codec,
 			.bpp = ctx->bpp,
 			.audio = ctx->audio_channels != 0,
@@ -3038,11 +3187,13 @@ static void output_top(struct ll_panel_top *top)
 		/* The line reads "Pending — …" in text; the panel puts its label
 		 * beside the rest. */
 		static const char prefix[] = "Pending — ";
-		if (line[0])
+		if (line[0]) {
 			snprintf(top->fourth, sizeof(top->fourth), "%s",
 				 strncmp(line, prefix, sizeof(prefix) - 1) == 0
 					 ? line + sizeof(prefix) - 1
 					 : line);
+			top->fourth_hidden = false;
+		}
 	} else {
 		top->ok = false;
 		/* A reason, when there is one: its first line here, the whole of
@@ -3063,6 +3214,7 @@ static void output_top(struct ll_panel_top *top)
 			.height = ovi.output_height,
 			.fps_num = ovi.fps_num,
 			.fps_den = ovi.fps_den,
+			.video = wanted.video,
 			.codec = wanted.codec,
 			.bpp = wanted.bpp,
 			.audio = wanted.audio,
@@ -3308,10 +3460,13 @@ static bool codec_modified(obs_properties_t *props, obs_property_t *property,
 {
 	const char *chosen = codec_of(settings);
 	obs_property_set_visible(obs_properties_get(props, S_BPP), chosen != NULL);
-	/* OBS-14: the one line beside Picture — the canvas format that makes
-	 * a codec cheapest, when the canvas is not already it. */
+	/* OBS-14's line beside Picture, always shown with a codec since OBS-17
+	 * (bench 2026-09-27: a rule the operator cannot see reads as a bug) —
+	 * the advice when the canvas is not I444, the tick when it is. */
+	const bool planar = canvas_is_planar_444();
 	obs_property_set_visible(obs_properties_get(props, "picture_note"),
-				 chosen != NULL && !canvas_is_planar_444());
+				 chosen != NULL && !planar);
+	obs_property_set_visible(obs_properties_get(props, "picture_ok"), chosen != NULL && planar);
 	if (!chosen)
 		return true;
 	char *listing = lunalux_codec_list(ll_codec_dir());
@@ -3332,7 +3487,7 @@ static bool codec_modified(obs_properties_t *props, obs_property_t *property,
 	return true;
 }
 
-/* Whether Details was open at the last look (`lunalux_panel_add_details`). */
+/* Whether Debug was open at the last look (`lunalux_panel_add_debug`). */
 static bool details_were_open = false;
 
 /* Details was just opened: redraw from the node thread, so the figures are
@@ -3345,11 +3500,13 @@ static void details_opened(void *unused)
 }
 
 /*
- * Start and Stop beside the Send box (owner, 2026-09-26: "can we also put
- * a start and stop button in the output settings?"). Each is the box,
- * clicked: Start ticks it and starts; Stop unticks it and stops — a
+ * Start and Stop, at the top of the panel and global (OBS-17: "the start
+ * and stop are global and should be outside of that at the top"). The
+ * output sends whichever essences Send video and Send audio say. Start
+ * sets the saved Send state and starts; Stop clears it and stops — a
  * transmission a controller started as well, because a person here asked
- * (decision 4). The Tools-menu entries stay.
+ * (decision 4). The saved state is what a relaunch resumes; the box it
+ * used to be is gone from the panel. The Tools-menu entries stay.
  */
 static bool start_clicked(obs_properties_t *props, obs_property_t *property, void *data)
 {
@@ -3391,15 +3548,29 @@ static bool save_report_clicked(obs_properties_t *props, obs_property_t *propert
 	return false;
 }
 
+/* OBS-17: the button under the Pending line — the stop-and-start it asks
+ * for, in one click, taking everything pending with it. */
+static bool restart_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	UNUSED_PARAMETER(data);
+	restart_sending("to send what was pending", "Restarted to send what was pending.");
+	return true;
+}
+
 static obs_properties_t *output_properties(void *data)
 {
 	UNUSED_PARAMETER(data);
 	obs_properties_t *props = obs_properties_create();
 
-	struct ll_panel_top top;
-	output_top(&top);
-	lunalux_panel_add_top(props, &top);
-
+	/*
+	 * OBS-17, the owner's layout (bench 2026-09-27): Start and Stop at the
+	 * top, outside any group; then Status — everything read, nothing
+	 * edited, all above the fold; then the groups of like controls OBS's
+	 * own panels draw as lighter rectangles: Video, Audio, Stream
+	 * destination; and Debug, collapsed.
+	 */
 	const bool sending = is_sending();
 	obs_property_t *start = obs_properties_add_button2(props, "start",
 							   obs_module_text("Output.Start"),
@@ -3412,24 +3583,20 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_set_long_description(stop, obs_module_text("Output.Stop.Hint"));
 	obs_property_set_enabled(stop, sending);
 
-	obs_property_t *send =
-		obs_properties_add_bool(props, S_SEND, obs_module_text("Output.Send"));
-	obs_property_set_long_description(send, obs_module_text("Output.Send.Hint"));
+	struct ll_panel_top top;
+	output_top(&top);
+	lunalux_panel_add_status(props, &top, sending ? restart_clicked : NULL, NULL);
+
+	obs_properties_t *video_group =
+		lunalux_panel_add_group(props, "video_group", obs_module_text("Group.Video"));
+	obs_properties_t *audio_group =
+		lunalux_panel_add_group(props, "audio_group", obs_module_text("Group.Audio"));
+	obs_properties_t *where_group = lunalux_panel_add_group(
+		props, "destination_group", obs_module_text("Group.Destination"));
 
 	obs_property_t *destination = obs_properties_add_text(
-		props, S_DESTINATION, obs_module_text("Output.Destination"), OBS_TEXT_DEFAULT);
+		where_group, S_DESTINATION, obs_module_text("Output.Destination"), OBS_TEXT_DEFAULT);
 	obs_property_set_long_description(destination, obs_module_text("Output.Destination.Hint"));
-
-	obs_property_t *iface =
-		obs_properties_add_list(props, S_INTERFACE, obs_module_text("Output.Interface"),
-					OBS_COMBO_TYPE_EDITABLE, OBS_COMBO_FORMAT_STRING);
-	obs_property_set_long_description(iface, obs_module_text("Output.Interface.Hint"));
-	fill_interfaces(iface);
-
-	obs_property_t *label = obs_properties_add_text(props, S_LABEL,
-						       obs_module_text("Output.Label"),
-						       OBS_TEXT_DEFAULT);
-	obs_property_set_long_description(label, obs_module_text("Output.Label.Hint"));
 
 	/*
 	 * OBS-10: what the picture leaves as. Uncompressed first — it is what
@@ -3438,7 +3605,10 @@ static obs_properties_t *output_properties(void *data)
 	 * machine does not have is still listed, marked, so a setting is never
 	 * silently lost and the reason a start fails is on the panel.
 	 */
-	obs_property_t *codec = obs_properties_add_list(props, S_CODEC,
+	obs_property_t *video =
+		obs_properties_add_bool(video_group, S_VIDEO, obs_module_text("Output.Video"));
+	obs_property_set_long_description(video, obs_module_text("Output.Video.Hint"));
+	obs_property_t *codec = obs_properties_add_list(video_group, S_CODEC,
 							obs_module_text("Output.Codec"),
 							OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(codec, obs_module_text("Output.Codec.Raw"), CODEC_RAW);
@@ -3447,28 +3617,43 @@ static obs_properties_t *output_properties(void *data)
 	lunalux_string_free(listing);
 	obs_property_set_long_description(codec, obs_module_text("Output.Codec.Hint"));
 	obs_property_set_modified_callback(codec, codec_modified);
-	obs_properties_add_text(props, "picture_note", obs_module_text("Output.Codec.I444"),
+	obs_property_t *advice = obs_properties_add_text(
+		video_group, "picture_note", obs_module_text("Output.Codec.I444"), OBS_TEXT_INFO);
+	obs_property_text_set_info_type(advice, OBS_TEXT_INFO_WARNING);
+	obs_properties_add_text(video_group, "picture_ok", obs_module_text("Output.Codec.I444.Ok"),
 				OBS_TEXT_INFO);
 
 	obs_property_t *bpp = obs_properties_add_float_slider(
-		props, S_BPP, obs_module_text("Output.Bpp"), 0.5, 12.0, 0.1);
+		video_group, S_BPP, obs_module_text("Output.Bpp"), 0.5, 12.0, 0.1);
 	obs_property_set_long_description(bpp, obs_module_text("Output.Bpp.Hint"));
 
 	obs_property_t *audio =
-		obs_properties_add_bool(props, S_AUDIO, obs_module_text("Output.Audio"));
+		obs_properties_add_bool(audio_group, S_AUDIO, obs_module_text("Output.Audio"));
 	obs_property_set_long_description(audio, obs_module_text("Output.Audio.Hint"));
 
 	obs_property_t *audio_destination =
-		obs_properties_add_text(props, S_AUDIO_DESTINATION,
+		obs_properties_add_text(where_group, S_AUDIO_DESTINATION,
 					obs_module_text("Output.Audio.Destination"),
 					OBS_TEXT_DEFAULT);
 	obs_property_set_long_description(audio_destination,
 					  obs_module_text("Output.Audio.Destination.Hint"));
 
+	obs_property_t *iface = obs_properties_add_list(where_group, S_INTERFACE,
+							obs_module_text("Output.Interface"),
+							OBS_COMBO_TYPE_EDITABLE,
+							OBS_COMBO_FORMAT_STRING);
+	obs_property_set_long_description(iface, obs_module_text("Output.Interface.Hint"));
+	fill_interfaces(iface);
+
+	obs_property_t *label = obs_properties_add_text(where_group, S_LABEL,
+						       obs_module_text("Output.Label"),
+						       OBS_TEXT_DEFAULT);
+	obs_property_set_long_description(label, obs_module_text("Output.Label.Hint"));
+
 	/* A list rather than a range, because the counts OBS can lay out are
 	 * not a range: there is no seven-channel layout. Offering one would
 	 * be offering a setting that could not work. */
-	obs_property_t *channels = obs_properties_add_list(props, S_AUDIO_CHANNELS,
+	obs_property_t *channels = obs_properties_add_list(audio_group, S_AUDIO_CHANNELS,
 							   obs_module_text("Output.Audio.Channels"),
 							   OBS_COMBO_TYPE_LIST,
 							   OBS_COMBO_FORMAT_INT);
@@ -3489,7 +3674,7 @@ static obs_properties_t *output_properties(void *data)
 	 * embeds nothing; only its native 16ch/125us reaches the SDI output
 	 * (bench, 2026-09-21).
 	 */
-	obs_property_t *shape = obs_properties_add_list(props, S_AUDIO_SHAPE,
+	obs_property_t *shape = obs_properties_add_list(audio_group, S_AUDIO_SHAPE,
 							obs_module_text("Output.Audio.Shape"),
 							OBS_COMBO_TYPE_LIST,
 							OBS_COMBO_FORMAT_STRING);
@@ -3509,7 +3694,7 @@ static obs_properties_t *output_properties(void *data)
 	 * the video frame queue against the same idea (`margin_of`). Higher
 	 * is more latency for more safety; each option says how much.
 	 */
-	obs_property_t *margin = obs_properties_add_list(props, S_AUDIO_MARGIN,
+	obs_property_t *margin = obs_properties_add_list(audio_group, S_AUDIO_MARGIN,
 							 obs_module_text("Output.Audio.Margin"),
 							 OBS_COMBO_TYPE_LIST,
 							 OBS_COMBO_FORMAT_STRING);
@@ -3522,9 +3707,10 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_set_long_description(margin, obs_module_text("Output.Audio.Margin.Help"));
 
 	/*
-	 * OBS-14: everything else, behind Details — the words every brief
-	 * added, kept as they were and moved off the top. The description on
-	 * the wire is here too; `Save report…` is how it leaves the panel.
+	 * OBS-14's Details, as OBS-17's Debug: everything else — the words
+	 * every brief added, kept as they were — collapsed. The description on
+	 * the wire is here too, and `Save report…`, which is how it leaves the
+	 * panel.
 	 */
 	obs_properties_t *details = obs_properties_create();
 	char *body = bmalloc(PANEL_TEXT_BYTES);
@@ -3538,9 +3724,8 @@ static obs_properties_t *output_properties(void *data)
 		obs_property_set_long_description(described, sdp);
 		bfree(sdp);
 	}
-	lunalux_panel_add_details(props, details, &details_were_open, details_opened, NULL);
-	lunalux_panel_add_report_button(props, save_report_clicked, NULL);
-	lunalux_panel_add_versions(props);
+	lunalux_panel_add_debug(props, details, &details_were_open, details_opened,
+				save_report_clicked, NULL);
 
 	return props;
 }

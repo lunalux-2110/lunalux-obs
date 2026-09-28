@@ -1,0 +1,8 @@
+Output status — Not sending since 05:30:11.
+Output format — 1280×720 @ 60 · pyrowave at 2.0 bpp (ST 2110-22) · no audio
+Output interface — lo0 · "LunaLux OBS-13 Renamed" on NMOS
+Pending — nothing.
+Versions — Plugin v0.3.1-22-g438fd43-dirty · built with LunaLux v0.3.1-113-gb3cf643 · LunaLux here v0.3.1-113-gb3cf643
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (127.0.0.1).

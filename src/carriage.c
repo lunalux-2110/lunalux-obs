@@ -19,6 +19,7 @@ static const struct {
 	enum ll_effect effect;
 	const char *name;
 } FIELDS[] = {
+	{LL_FIELD_VIDEO, LL_EFFECT_RESTARTS, "Video"},
 	{LL_FIELD_DESTINATION, LL_EFFECT_NEXT_START, "Destination"},
 	{LL_FIELD_INTERFACE, LL_EFFECT_NEXT_START, "Network interface"},
 	{LL_FIELD_PICTURE, LL_EFFECT_RESTARTS, "Picture"},
@@ -42,14 +43,20 @@ enum ll_effect ll_field_effect(enum ll_field field)
 unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_carriage *wanted)
 {
 	unsigned diff = 0;
-	if (strcmp(running->codec, wanted->codec) != 0)
-		diff |= LL_FIELD_PICTURE;
-	/* A rate only means something to a codec, and only to the one the
-	 * wire will carry. */
-	if (wanted->codec[0] && running->bpp != wanted->bpp)
-		diff |= LL_FIELD_BPP;
-	if (strcmp(running->destination, wanted->destination) != 0)
-		diff |= LL_FIELD_DESTINATION;
+	if (running->video != wanted->video)
+		diff |= LL_FIELD_VIDEO;
+	/* The picture nobody is sending has no shape to differ in, the way
+	 * sound nobody is sending has none (below). */
+	if (running->video && wanted->video) {
+		if (strcmp(running->codec, wanted->codec) != 0)
+			diff |= LL_FIELD_PICTURE;
+		/* A rate only means something to a codec, and only to the one
+		 * the wire will carry. */
+		if (wanted->codec[0] && running->bpp != wanted->bpp)
+			diff |= LL_FIELD_BPP;
+		if (strcmp(running->destination, wanted->destination) != 0)
+			diff |= LL_FIELD_DESTINATION;
+	}
 	if (strcmp(running->interface, wanted->interface) != 0)
 		diff |= LL_FIELD_INTERFACE;
 	/* Sizes the video frame queue as well as the audio ring, so it
@@ -139,6 +146,9 @@ static void describe(enum ll_field field, const struct ll_carriage *wanted, char
 		snprintf(out, len, "interface %s",
 			 wanted->interface[0] ? wanted->interface : "chosen by the system");
 		return;
+	case LL_FIELD_VIDEO:
+		snprintf(out, len, "video %s", wanted->video ? "on" : "off");
+		return;
 	case LL_FIELD_AUDIO:
 		snprintf(out, len, "audio %s", wanted->audio ? "on" : "off");
 		return;
@@ -172,7 +182,7 @@ void ll_pending_line(const struct ll_carriage *running, const struct ll_carriage
 	if (!count)
 		return;
 
-	append(out, len, "Pending — stop and start the output to send ");
+	append(out, len, "Pending — restart the output to send ");
 	size_t index = 0;
 	for (size_t i = 0; i < FIELD_COUNT; i++) {
 		if (!(diff & FIELDS[i].field))

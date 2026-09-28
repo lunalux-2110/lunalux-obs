@@ -29,27 +29,48 @@ static bool has_line(const char *text, const char *line)
 	return false;
 }
 
-/* The four lines come first, each labelled, then the details. */
+/* The Status group comes first, each line labelled, then the details. */
 static void test_panel_text(void)
 {
 	struct ll_panel_top top = {.ok = true};
 	snprintf(top.state, sizeof(top.state), "Sending since 14:32:05.");
 	snprintf(top.what, sizeof(top.what), "1920×1080 @ 60 · uncompressed");
-	snprintf(top.where, sizeof(top.where), "239.21.10.9:5004");
+	snprintf(top.where, sizeof(top.where), "en5 · \"OBS\" on NMOS");
 	snprintf(top.fourth, sizeof(top.fourth), "nothing.");
-	char text[1024];
+	char text[2048];
 	ll_panel_text(&top, "Frames sent 10.", text, sizeof(text));
-	CHECK(strncmp(text, "Status — Sending since 14:32:05.\n", 33) == 0);
-	CHECK(has_line(text, "What — 1920×1080 @ 60 · uncompressed"));
-	CHECK(has_line(text, "Where — 239.21.10.9:5004"));
-	/* No fourth label means Pending: the output's. */
+	CHECK(strncmp(text, "Output status — Sending since 14:32:05.\n", 40) == 0);
+	CHECK(has_line(text, "Output format — 1920×1080 @ 60 · uncompressed"));
+	CHECK(has_line(text, "Output interface — en5 · \"OBS\" on NMOS"));
+	/* No fourth label means Pending: the output's. Said in the text even
+	 * when the panel leaves it out. */
+	top.fourth_hidden = true;
+	ll_panel_text(&top, "Frames sent 10.", text, sizeof(text));
 	CHECK(has_line(text, "Pending — nothing."));
 	CHECK(strstr(text, "nothing.\n\nFrames sent 10.") != NULL);
+	CHECK(strstr(text, "Note —") == NULL && strstr(text, "Versions —") == NULL);
 
-	top.fourth_label = LL_LABEL_SOUND;
+	/* OBS-17: the restart note under the status, and the versions last. */
+	snprintf(top.note, sizeof(top.note), "Restarted for the Picture change.");
+	snprintf(top.versions, sizeof(top.versions), "Plugin a · built with LunaLux b · LunaLux here c");
+	snprintf(top.versions_warning, sizeof(top.versions_warning), "Reinstall.");
 	ll_panel_text(&top, NULL, text, sizeof(text));
-	CHECK(has_line(text, "Sound — nothing."));
+	CHECK(strstr(text, "Output status — Sending since 14:32:05.\n"
+			   "Note — Restarted for the Picture change.\n"
+			   "Output format — ") == text);
+	CHECK(has_line(text, "Versions — Plugin a · built with LunaLux b · LunaLux here c"));
+	CHECK(has_line(text, "Reinstall."));
 	CHECK(text[strlen(text) - 1] == '.');
+
+	/* The source's own labels. */
+	struct ll_panel_top source = {.state_label = LL_LABEL_SOURCE_STATE,
+				      .what_label = LL_LABEL_SOURCE_WHAT,
+				      .where_label = LL_LABEL_SOURCE_WHERE,
+				      .fourth_label = LL_LABEL_SOUND};
+	snprintf(source.fourth, sizeof(source.fourth), "nothing.");
+	ll_panel_text(&source, NULL, text, sizeof(text));
+	CHECK(strncmp(text, "Source status — ", 18) == 0);
+	CHECK(has_line(text, "Sound — nothing."));
 }
 
 /* R-40: the bench-day fallback, as the Status line says it. */
@@ -183,32 +204,56 @@ static void test_sdp_destination(void)
 }
 
 /* OBS-12: three lines; "not attached"; an old Bench; a mismatch said once. */
-static void test_versions_text(void)
+static void test_versions(void)
 {
-	char out[512];
+	char out[512], warning[256];
+
+	/* OBS-17: one line for the Status group, in ADR 0033's words. */
+	CHECK(!ll_versions_line("v0.3.1-10-g1a2b3c4", "v0.3.1-29-gd221be5", true,
+				"v0.3.1-29-gd221be5", 7811, out, sizeof(out), warning,
+				sizeof(warning)));
+	CHECK(strcmp(out, "Plugin v0.3.1-10-g1a2b3c4 · built with LunaLux v0.3.1-29-gd221be5 · "
+			  "LunaLux here v0.3.1-29-gd221be5") == 0);
+	CHECK(warning[0] == '\0');
+
+	/* Built before what is running: the bench day's -84 against -88. */
+	CHECK(ll_versions_line("p", "v0.3.1-84-gaaaaaaa", true, "v0.3.1-88-gbbbbbbb", 7811, out,
+			       sizeof(out), warning, sizeof(warning)));
+	CHECK(strcmp(warning, "This plugin was built with an older LunaLux than the one running — "
+			      "reinstall the plugin.") == 0);
+	/* After it: the other thing to update. */
+	CHECK(ll_versions_line("p", "v0.3.2", true, "v0.3.1-88-gbbbbbbb", 7811, out, sizeof(out),
+			       warning, sizeof(warning)));
+	CHECK(strstr(warning, "newer LunaLux") && strstr(warning, "update LunaLux on this machine"));
+	/* Not versions a person could order: only different. */
+	CHECK(ll_versions_line("p", "dev", true, "v0.3.1", 7811, out, sizeof(out), warning,
+			       sizeof(warning)));
+	CHECK(strstr(warning, "different LunaLux") != NULL);
+
+	CHECK(!ll_versions_line("p", "e", false, NULL, 7811, out, sizeof(out), warning,
+				sizeof(warning)));
+	CHECK(strstr(out, "LunaLux here: not running (looked at localhost:7811)") != NULL);
+	CHECK(!ll_versions_line("p", "e", true, NULL, 7811, out, sizeof(out), warning,
+				sizeof(warning)));
+	CHECK(strstr(out, "too old to say its version") != NULL);
+	/* A version heard before the attachment went is not a mismatch now. */
+	CHECK(!ll_versions_line("p", "e", false, "x", 7811, out, sizeof(out), warning,
+				sizeof(warning)));
+
+	/* The report's block, one per line, with the same warning. */
 	CHECK(!ll_versions_text("v0.3.1-10-g1a2b3c4", "v0.3.1-29-gd221be5", true,
 				"v0.3.1-29-gd221be5", 7811, out, sizeof(out)));
 	CHECK(strcmp(out, "Plugin v0.3.1-10-g1a2b3c4\n"
-			  "Engine v0.3.1-29-gd221be5\n"
-			  "Bench v0.3.1-29-gd221be5 at localhost:7811") == 0);
-
+			  "Built with LunaLux v0.3.1-29-gd221be5\n"
+			  "LunaLux on this machine v0.3.1-29-gd221be5 at localhost:7811") == 0);
 	CHECK(!ll_versions_text("p", "e", false, NULL, 7811, out, sizeof(out)));
-	CHECK(has_line(out, "Bench not attached (looked at localhost:7811)"));
-
-	CHECK(!ll_versions_text("p", "e", true, NULL, 7811, out, sizeof(out)));
-	CHECK(has_line(out, "Bench at localhost:7811, too old to say its version"));
-
-	CHECK(ll_versions_text("p", "v0.3.1-29-gd221be5", true, "v0.3.0-144-gd6fddb4", 7811, out,
+	CHECK(has_line(out, "LunaLux on this machine not running (looked at localhost:7811)"));
+	CHECK(ll_versions_text("p", "v0.3.0-144-gd6fddb4", true, "v0.3.1-29-gd221be5", 7811, out,
 			       sizeof(out)));
-	CHECK(has_line(out, "Bench v0.3.0-144-gd6fddb4 at localhost:7811"));
-	CHECK(has_line(out, "Engine and Bench differ — update one of them."));
-
-	/* A version heard before the attachment went is not a mismatch now. */
-	CHECK(!ll_versions_text("p", "e", false, "x", 7811, out, sizeof(out)));
-	CHECK(strstr(out, "differ") == NULL);
-
+	CHECK(has_line(out, "This plugin was built with an older LunaLux than the one running — "
+			    "reinstall the plugin."));
 	CHECK(!ll_versions_text(NULL, NULL, false, NULL, 7811, out, sizeof(out)));
-	CHECK(strncmp(out, "Plugin ?\nEngine ?\n", 18) == 0);
+	CHECK(strncmp(out, "Plugin ?\nBuilt with LunaLux ?\n", 30) == 0);
 }
 
 static void test_report(void)
@@ -217,7 +262,7 @@ static void test_report(void)
 		.title = "LunaLux 2110 Output",
 		.when = "2026-09-26 14:32:05",
 		.versions = "Plugin 0.3.1",
-		.panel = "Status — Sending since 14:32:05.\nWhat — x\nWhere — y\nPending — nothing.",
+		.panel = "Output status — Sending since 14:32:05.\nOutput format — x\nOutput interface — y\nPending — nothing.",
 		.sdp = "v=0\r\nm=video 5004 RTP/AVP 96\r\n",
 		.log = NULL,
 	};
@@ -227,7 +272,7 @@ static void test_report(void)
 		return;
 	CHECK(strncmp(text, "LunaLux report — LunaLux 2110 Output\n", 38) == 0);
 	CHECK(has_line(text, "== Versions =="));
-	CHECK(has_line(text, "Status — Sending since 14:32:05."));
+	CHECK(has_line(text, "Output status — Sending since 14:32:05."));
 	CHECK(has_line(text, "Pending — nothing."));
 	CHECK(strstr(text, "m=video 5004 RTP/AVP 96") != NULL);
 	CHECK(has_line(text, "(nothing logged yet)"));
@@ -284,7 +329,7 @@ int main(void)
 	test_brief();
 	test_presence_brief();
 	test_sdp_destination();
-	test_versions_text();
+	test_versions();
 	test_report();
 	test_log_ring();
 	if (failures) {

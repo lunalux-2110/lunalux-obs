@@ -29,31 +29,54 @@
 #include <time.h>
 
 /*
- * The four lines at the top of a panel. Each is a value; the panel puts
- * its label beside it and the text form puts the label in front of it.
+ * The Status group at the top of a panel (OBS-14's four lines; OBS-17 put
+ * them in a group with the restart note and the versions). Each is a
+ * value; the panel puts its label beside it and the text form puts the
+ * label in front of it.
  */
 struct ll_panel_top {
 	/* Green when true (sending, receiving), red when false. */
 	bool ok;
+	/* The labels. NULL takes the output's: Output status, Output format,
+	 * Output interface, Pending. */
+	const char *state_label;
+	const char *what_label;
+	const char *where_label;
+	const char *fourth_label;
 	char state[512];
 	char what[384];
 	char where[512];
 	/* The output's pending change, or the source's sound. */
-	const char *fourth_label;
 	char fourth[512];
+	/* OBS-17: the panel leaves the fourth line out — the output's Pending
+	 * when nothing is pending. The text form says it either way. */
+	bool fourth_hidden;
+	/* OBS-17: why the transmission last restarted, while that is news
+	 * ("Restarted for the Picture change."); "" otherwise. */
+	char note[256];
+	/* OBS-17: the versions as one line (`ll_versions_line`), and the
+	 * mismatch sentence when there is one, else "". */
+	char versions[384];
+	char versions_warning[256];
 };
 
 /* The labels, as the panel and the text both say them. */
-#define LL_LABEL_STATE "Status"
-#define LL_LABEL_WHAT "What"
-#define LL_LABEL_WHERE "Where"
+#define LL_LABEL_STATE "Output status"
+#define LL_LABEL_WHAT "Output format"
+#define LL_LABEL_WHERE "Output interface"
 #define LL_LABEL_PENDING "Pending"
+#define LL_LABEL_SOURCE_STATE "Source status"
+#define LL_LABEL_SOURCE_WHAT "Source format"
+#define LL_LABEL_SOURCE_WHERE "Source interface"
 #define LL_LABEL_SOUND "Sound"
+#define LL_LABEL_NOTE "Note"
+#define LL_LABEL_VERSIONS "Versions"
 
 /*
- * The four lines as text, one per line — `Status — Sending since
- * 14:32:05.` — then a blank line and `details`. What the test hook logs and
- * what a report carries.
+ * The Status group as text, one line each — `Output status — Sending since
+ * 14:32:05.`, the note when there is one, format, interface, the fourth
+ * line (always, hidden or not), the versions and their warning — then a
+ * blank line and `details`. What the test hook logs and a report carries.
  */
 void ll_panel_text(const struct ll_panel_top *top, const char *details, char *out, size_t len);
 
@@ -100,20 +123,32 @@ void ll_presence_brief(const char *presence, bool attached, char *out, size_t le
 bool ll_sdp_destination(const char *sdp, const char *media, char *out, size_t len);
 
 /*
- * OBS-12: which plugin, which engine it linked, and which Bench it attached
- * to — the Versions block, one per line:
+ * OBS-17: which plugin, which LunaLux it was built with, and which LunaLux
+ * is running here, as one line for the Status group, in ADR 0033's words:
+ *
+ *   Plugin v0.3.1-10-g1a2b3c4 · built with LunaLux v0.3.1-29-gd221be5 ·
+ *   LunaLux here v0.3.1-29-gd221be5
+ *
+ * `here` is the attach reply's version (`lunalux_node_host_version`), NULL
+ * when it did not say; `attached` whether there is an attachment at all;
+ * `port` the one this plugin dials. True when the two LunaLux versions are
+ * both known and differ; `warning` then says so and what to do — "This
+ * plugin was built with an older LunaLux than the one running — reinstall
+ * the plugin." — and is "" otherwise. Versions are told, not enforced.
+ */
+bool ll_versions_line(const char *plugin, const char *built, bool attached, const char *here,
+		      unsigned port, char *out, size_t len, char *warning, size_t warning_len);
+
+/*
+ * The same, one per line, for a report's Versions section:
  *
  *   Plugin v0.3.1-10-g1a2b3c4
- *   Engine v0.3.1-29-gd221be5
- *   Bench v0.3.1-29-gd221be5 at localhost:7811
+ *   Built with LunaLux v0.3.1-29-gd221be5
+ *   LunaLux on this machine v0.3.1-29-gd221be5 at localhost:7811
  *
- * `bench` is the attach reply's version (`lunalux_node_host_version`), NULL
- * when it did not say; `attached` whether there is an attachment at all;
- * `port` the one this plugin dials. True when the engine and Bench are
- * both known and differ — the block then ends with a line saying so.
- * Versions are told, not enforced.
+ * and the warning as a last line when they differ.
  */
-bool ll_versions_text(const char *plugin, const char *engine, bool attached, const char *bench,
+bool ll_versions_text(const char *plugin, const char *built, bool attached, const char *here,
 		      unsigned port, char *out, size_t len);
 
 /* What a report is made of. Any string may be NULL. */

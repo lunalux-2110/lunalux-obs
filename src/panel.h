@@ -1,6 +1,6 @@
 /*
- * LunaLux OBS — the panels' shared parts: the four lines, Details, and
- * `Save report…` with the log it keeps.
+ * LunaLux OBS — the panels' shared parts: the Status group and the other
+ * groups, Debug, and `Save report…` with the log it keeps.
  * Copyright (C) 2026 the LunaLux 2110 project
  *
  * This program is free software; you can redistribute it and/or modify it
@@ -38,31 +38,51 @@ bool lunalux_report_save(const char *kind, const char *title, const char *panel,
 			 bool reveal, char *path, size_t path_len);
 
 /*
- * The four lines at the top of a panel (OBS-14), as label-and-value rows.
- * Green for going, red for stopped (`operator-ui-density`).
+ * OBS-17: this machine's versions into `top` — the plugin, the LunaLux it
+ * was built with and the LunaLux running here, as one line, and the
+ * mismatch sentence when they differ (`ll_versions_line`).
  */
-void lunalux_panel_add_top(obs_properties_t *props, const struct ll_panel_top *top);
+void lunalux_panel_versions(struct ll_panel_top *top);
 
 /*
- * The Details group: `content` (owned by it from here), collapsed until its
- * box is ticked. `opened` is called, with `priv`, when the box is ticked —
- * the panel's cue to redraw itself with figures from now. `was_open` is
- * the caller's to keep for as long as the panel can be open: every redraw
- * builds new properties, and it is what tells a tick from a redraw.
+ * OBS-17: a group of like controls, drawn as OBS's own lighter rectangle
+ * (`OBS_GROUP_NORMAL`). Returns its content, owned by the group, for the
+ * caller to fill.
  */
-void lunalux_panel_add_details(obs_properties_t *props, obs_properties_t *content,
-			       bool *was_open, void (*opened)(void *priv), void *priv);
+obs_properties_t *lunalux_panel_add_group(obs_properties_t *props, const char *name,
+					  const char *label);
 
-/* Whether a Details group's content is shown; its switch in the settings. */
+/*
+ * OBS-17: the Status group — the owner's "status section" at the top, above
+ * everything that can be edited. The state, green for going and red for
+ * stopped (`operator-ui-density`); the restart note; the format and the
+ * interface; the fourth line unless `top` hides it, with `restart` — when
+ * not NULL — as a button right under it; and the versions, with a mismatch
+ * in red here rather than below the fold. Returns the group's content.
+ */
+obs_properties_t *lunalux_panel_add_status(obs_properties_t *props, const struct ll_panel_top *top,
+					   obs_property_clicked_t restart, void *restart_priv);
+
+/*
+ * The Debug group: `content` (owned by it from here) and `Save report…`,
+ * collapsed until its box is ticked. `opened` is called, with `priv`, when
+ * the box is ticked — the panel's cue to redraw itself with figures from
+ * now. `was_open` is the caller's to keep for as long as the panel can be
+ * open: every redraw builds new properties, and it is what tells a tick
+ * from a redraw. `report` is the button's callback, with `priv`.
+ */
+void lunalux_panel_add_debug(obs_properties_t *props, obs_properties_t *content, bool *was_open,
+			     void (*opened)(void *priv), obs_property_clicked_t report, void *priv);
+
+/*
+ * OBS-17: `props` as the window would draw it — every property in order,
+ * one per line, indented under its group: its kind, its label, its value
+ * when it is a line of text, and `(hidden)` when it is not shown — after
+ * applying `settings` the way the window does, so every modified callback
+ * has had its say. For a test to read; returned with `bmalloc`.
+ */
+char *lunalux_panel_dump(obs_properties_t *props, obs_data_t *settings);
+
+/* Whether the Debug group's content is shown; its switch in the settings.
+ * The key OBS-14's Details used, so nothing that saved it changes. */
 #define LL_DETAILS_KEY "details"
-
-/*
- * OBS-12: which plugin, which engine and which Bench, under the report
- * button — three short lines, and a red one when the engine and Bench
- * differ.
- */
-void lunalux_panel_add_versions(obs_properties_t *props);
-
-/* The `Save report…` button. */
-void lunalux_panel_add_report_button(obs_properties_t *props, obs_property_clicked_t clicked,
-				     void *priv);

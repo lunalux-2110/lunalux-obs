@@ -1,5 +1,5 @@
 #!/bin/bash
-# OBS-14's machine half: the output panel's four lines, as `Save report…`
+# OBS-14's machine half: the output panel's Status group, as `Save report…`
 # writes them, and a LunaLux source that has a size before its stream
 # arrives — through a real OBS, a real node and this branch's plugin, on
 # loopback.
@@ -12,8 +12,9 @@
 # obs-websocket cannot reach); the sources are made and measured over
 # obs-websocket, the way the "+" button makes one.
 #
-#   A. Sending: the report exists, and its panel opens with the four lines —
-#      Status (sending, since when), What, Where, Pending — then Details;
+#   A. Sending: the report exists, and its panel opens with the Status
+#      group — Output status (sending, since when), Output format, Output
+#      interface, Pending, Versions (OBS-17's labels) — then Details;
 #      it carries the versions, the description on the wire and the
 #      plugin's own log lines.
 #   B. A next-start change while sending: the Pending line names it.
@@ -144,8 +145,8 @@ report() {
     if [ -f "$path" ]; then
         echo "$path" >> "$WORK/reports.list"
         cp "$path" "$WORK/report-$1.txt"
-        echo "  $2 -> $(basename "$path"); its four lines:"
-        sed -n '/^== Panel ==$/,/^$/p' "$WORK/report-$1.txt" | grep -E "^(Status|What|Where|Pending) — " |
+        echo "  $2 -> $(basename "$path"); its Status group:"
+        sed -n '/^== Panel ==$/,/^$/p' "$WORK/report-$1.txt" | grep -E "^(Output status|Output format|Output interface|Pending|Versions) — " |
             sed 's/^/    | /'
     else
         : > "$WORK/report-$1.txt"
@@ -153,7 +154,7 @@ report() {
     fi
 }
 
-# The four lines, in order, as the first four of the report's panel.
+# The Status group, in order, as the first lines of the report's panel.
 four_lines() {
     python3 - "$WORK/report-$1.txt" <<'PY'
 import sys
@@ -163,7 +164,8 @@ if start < 0:
     sys.exit(1)
 lines = text[start + len("== Panel ==\n"):].splitlines()
 labels = [l.split(" — ", 1)[0] for l in lines[:4]]
-sys.exit(0 if labels == ["Status", "What", "Where", "Pending"] and lines[4] == "" else 1)
+ok = labels == ["Output status", "Output format", "Output interface", "Pending"]
+sys.exit(0 if ok and lines[4].startswith("Versions — Plugin ") else 1)
 PY
 }
 
@@ -271,7 +273,7 @@ LUNALUX_OBS_TEST_SETTINGS="$TEST_SETTINGS" /Applications/OBS.app/Contents/MacOS/
 OBS_PID=$!
 
 # ------------------------------------------------------------------ A
-note "A. sending: Save report… and its four lines"
+note "A. sending: Save report… and its Status group"
 for _ in $(seq 1 40); do [ -s "$PROGRAM_SDP" ] && break; sleep 0.25; done
 [ -s "$PROGRAM_SDP" ]
 check $? "the output started and wrote its description"
@@ -282,12 +284,12 @@ R="$WORK/report-A.txt"
 [ -s "$R" ] && grep -q "^== Versions ==$" "$R" && grep -q "^Plugin " "$R" && grep -q "^OBS: " "$R"
 check $? "Save report… wrote a file, with the versions"
 four_lines A
-check $? "the panel opens with the four lines — Status, What, Where, Pending — then Details"
-grep -Eqx "Status — Sending since [0-9]{2}:[0-9]{2}:[0-9]{2}\." "$R" &&
-    grep -qx "What — ${WIDTH}×${HEIGHT} @ $RATE · uncompressed (ST 2110-20) · audio 2 ch" "$R" &&
-    grep -qx "Where — \"$LABEL\" on NMOS · to 127.0.0.1:$OUT_PORT · audio to 127.0.0.1:$((OUT_PORT + 2)) · on lo0" "$R" &&
+check $? "the panel opens with Status — output status, format, interface, pending, versions — then Details"
+grep -Eqx "Output status — Sending since [0-9]{2}:[0-9]{2}:[0-9]{2}\." "$R" &&
+    grep -qx "Output format — ${WIDTH}×${HEIGHT} @ $RATE · uncompressed (ST 2110-20) · audio 2 ch" "$R" &&
+    grep -qx "Output interface — lo0 · \"$LABEL\" on NMOS" "$R" &&
     grep -qx "Pending — nothing." "$R"
-check $? "sending since when; what; where, with its NMOS name and both destinations; nothing pending"
+check $? "sending since when; format; interface, with its NMOS name; nothing pending"
 grep -q "^Frames sent [0-9]*, dropped for want of a buffer" "$R" && grep -q "^Sending ${WIDTH}x${HEIGHT}" "$R"
 check $? "Details keeps the words: the transmission in full and its counters"
 python3 - "$R" "$OUT_PORT" <<'PY'
@@ -303,8 +305,8 @@ check $? "the report carries the description on the wire and the plugin's own lo
 # ------------------------------------------------------------------ B
 note "B. a next-start change while sending: the Pending line"
 report B "{\"destination\": \"127.0.0.1:$NEW_PORT\", \"test_save_report\": true}"
-grep -qx "Pending — stop and start the output to send destination 127.0.0.1:$NEW_PORT and audio destination 127.0.0.1:$((NEW_PORT + 2))." \
-    "$WORK/report-B.txt" && grep -Eqx "Status — Sending since [0-9:]{8}\." "$WORK/report-B.txt"
+grep -qx "Pending — restart the output to send destination 127.0.0.1:$NEW_PORT and audio destination 127.0.0.1:$((NEW_PORT + 2))." \
+    "$WORK/report-B.txt" && grep -Eqx "Output status — Sending since [0-9:]{8}\." "$WORK/report-B.txt"
 check $? "still sending, and Pending names the new destination"
 
 # ------------------------------------------------------------------ C
@@ -328,10 +330,10 @@ check $? "a source playing a stream is the stream's size"
 note "D. stopped: since when, nothing pending, and the source keeps its size"
 report D "{\"send\": false, \"destination\": \"127.0.0.1:$OUT_PORT\", \"test_save_report\": true}"
 R="$WORK/report-D.txt"
-grep -Eqx "Status — Not sending since [0-9]{2}:[0-9]{2}:[0-9]{2}\." "$R" && grep -qx "Pending — nothing." "$R" &&
-    grep -qx "Where — \"$LABEL\" on NMOS · to 127.0.0.1:$OUT_PORT · audio to 127.0.0.1:$((OUT_PORT + 2)) · on lo0" "$R" &&
+grep -Eqx "Output status — Not sending since [0-9]{2}:[0-9]{2}:[0-9]{2}\." "$R" && grep -qx "Pending — nothing." "$R" &&
+    grep -qx "Output interface — lo0 · \"$LABEL\" on NMOS" "$R" &&
     grep -qx "(none — nothing is being sent or received)" "$R" && [ ! -f "$PROGRAM_SDP" ]
-check $? "not sending since when; Where says what the next start sends; no description"
+check $? "not sending since when; the interface the next start sends on; no description"
 sleep 3
 grep -q "'$PLAYING': no frames for" "$OBS_LOG" && [ "$(size_of "$ITEM_PLAYING")" = "${WIDTH}x${HEIGHT}" ]
 check $? "the source whose stream went is blank, and keeps its size rather than going to 0×0"

@@ -119,16 +119,30 @@ boundary is a repo boundary (ADR 0003).
   grepped while sending, pending and stopped; a fresh source the canvas's
   size, one that received keeping its stream's size through a stop and a
   canvas change, and that size in the scene collection after a quit.
-- **Every panel is four lines, then `Details`** (OBS-14). The output's are
-  `output_top`, the source's `source_top`; everything else goes in
-  `details_text` / `source_details`, inside a checkable group whose content
-  is *hidden* when unticked (Qt only greys it) — `panel.c`. A new line for
-  the panel goes in Details unless it answers sending?, what?, where? or
-  pending?. `ll_panel_text` is the same block as text: what the test hook
-  logs and a report carries. OBS draws info text as an unselectable label,
-  so `Save report…` is the copy path; the report's log lines come from a
-  handler put in front of OBS's at module load (`lunalux_log_capture_start`)
-  that keeps every `[lunalux]` line in a ring (`report.c`).
+- **Every panel is sections** (OBS-17, the owner's layout): the output has
+  Start and Stop on top, outside any group, then **Status** (read, never
+  edited: output status, the restart note, format, interface, Pending only
+  when a change waits — with *Restart now* under it — and the versions in
+  one line, a mismatch in red), then **Video**, **Audio**, **Stream
+  destination**, and **Debug**, collapsed, holding Details and
+  `Save report…`. The source: Status, Stream, Audio, Debug. Groups are
+  `OBS_GROUP_NORMAL` (OBS's lighter rectangles); Debug is a checkable group
+  whose content is *hidden* when unticked (Qt only greys it) — `panel.c`.
+  Status comes from `output_top` / `source_top`; everything else goes in
+  `details_text` / `source_details`. A new line goes in Debug unless it
+  answers sending?, what?, where? or pending?. `ll_panel_text` is Status as
+  text (Pending always said): what the test hook logs and a report
+  carries. OBS draws info text as an unselectable label, so `Save report…`
+  is the copy path; the report's log lines come from a handler put in
+  front of OBS's at module load (`lunalux_log_capture_start`) that keeps
+  every `[lunalux]` line in a ring (`report.c`).
+- `scripts/obs17-acceptance.sh` is the sections, Send video / Send audio
+  and a source's box through a change of raster (OBS-17). The test hook's
+  `test_dump_panel` (and `test_dump_source: "<name>"`) logs a panel's
+  property tree as the window draws it — groups, labels, values, hidden —
+  which is how an unattended run sees the layout; `test_restart` presses
+  *Restart now*; `test_open_panel` opens the window. Run it with
+  `LUNALUX_ENGINE` at an engine that has `LlSenderConfig::audio_only`.
 - `scripts/obs15-acceptance.sh` is a real OBS's own audio thread stalled
   300 ms once, at Normal margin (OBS-15): `LUNALUX_OBS_AUDIO_TEST_STALL_MS`
   holds `output_raw_audio` — libobs's own audio thread — for that long,

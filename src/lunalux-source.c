@@ -78,11 +78,13 @@
 #include "panel.h"
 
 #include <obs-module.h>
+#include <graphics/vec2.h>
 #include <util/dstr.h>
 #include <util/platform.h>
 #include <util/threading.h>
 
 #include <inttypes.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -235,7 +237,7 @@ struct lunalux_source {
 	/* The last size a stream gave this source, remembered in its settings
 	 * (`save`); 0 until one has. */
 	uint32_t last_width, last_height;
-	/* Details: open at the last look (`lunalux_panel_add_details`), and a
+	/* Debug: open at the last look (`lunalux_panel_add_debug`), and a
 	 * redraw asked for from the UI thread, done on the tick. */
 	bool details_were_open;
 	volatile bool redraw_due;
@@ -415,6 +417,90 @@ static void set_status(struct lunalux_source *ctx, const char *fmt, ...)
 	va_end(args);
 }
 
+/* OBS-17: one scene item's box kept through a change of raster. */
+struct fit_job {
+	obs_weak_source_t *source;
+	/* The size the source had, as OBS drew it, before the change. */
+	uint32_t width, height;
+};
+
+static bool fit_item(obs_scene_t *scene, obs_sceneitem_t *item, void *param)
+{
+	UNUSED_PARAMETER(scene);
+	const struct fit_job *job = param;
+	obs_source_t *source = obs_weak_source_get_source(job->source);
+	const bool ours = source && obs_sceneitem_get_source(item) == source;
+	obs_source_release(source);
+	/* Bounds the operator chose are theirs; only an item with none is
+	 * given its own box to keep. */
+	if (!ours || obs_sceneitem_get_bounds_type(item) != OBS_BOUNDS_NONE)
+		return true;
+	struct vec2 scale;
+	obs_sceneitem_get_scale(item, &scale);
+	struct obs_sceneitem_crop crop;
+	obs_sceneitem_get_crop(item, &crop);
+	const float width = (float)((int)job->width - crop.left - crop.right);
+	const float height = (float)((int)job->height - crop.top - crop.bottom);
+	if (width <= 0.0f || height <= 0.0f)
+		return true;
+	struct vec2 bounds;
+	vec2_set(&bounds, width * fabsf(scale.x), height * fabsf(scale.y));
+	/* The box it is drawn in now, anchored where it is: the item's
+	 * position is its top-left either way, so nothing moves. */
+	obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+	obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
+	obs_sceneitem_set_bounds(item, &bounds);
+	struct vec2 unit;
+	vec2_set(&unit, 1.0f, 1.0f);
+	obs_sceneitem_set_scale(item, &unit);
+	blog(LOG_INFO, "[lunalux] a scene item keeps its %.0f×%.0f box through a change of raster",
+	     bounds.x, bounds.y);
+	return true;
+}
+
+static bool fit_in_scene(void *param, obs_source_t *scene_source)
+{
+	obs_scene_t *scene = obs_scene_from_source(scene_source);
+	if (scene)
+		obs_scene_enum_items(scene, fit_item, param);
+	return true;
+}
+
+/* On OBS's UI thread, where its own frontend moves scene items. */
+static void fit_task(void *param)
+{
+	struct fit_job *job = param;
+	obs_enum_scenes(fit_in_scene, job);
+	obs_weak_source_release(job->source);
+	bfree(job);
+}
+
+/*
+ * OBS-17: a source that changes raster fills its scene item. At the
+ * 2026-09-27 bench an existing item showed a 720p stream in the top-left of
+ * the 1080p box it had been drawn at, because an item with no bounds is
+ * drawn at its source's own size. Each item of this source with no bounds
+ * of its own is given *Scale to inner bounds* at the size it was drawn at,
+ * so the new raster scales into the same box. `before` is the size OBS saw
+ * until now (`size`'s encoding; 0 is the canvas's).
+ */
+static void fit_scene_items(struct lunalux_source *ctx, long before)
+{
+	struct fit_job *job = bzalloc(sizeof(*job));
+	job->source = obs_source_get_weak_source(ctx->source);
+	if (before) {
+		job->width = (uint32_t)((uint64_t)before >> 32);
+		job->height = (uint32_t)((uint64_t)before & 0xffffffffu);
+	} else {
+		struct obs_video_info ovi;
+		if (obs_get_video_info(&ovi)) {
+			job->width = ovi.base_width;
+			job->height = ovi.base_height;
+		}
+	}
+	obs_queue_task(OBS_TASK_UI, fit_task, job, false);
+}
+
 /*
  * Tell OBS what size this source is (OBS-14). An async source with no frame
  * is 0×0 to OBS, and a 0×0 source cannot be placed in a scene — so a fresh
@@ -429,8 +515,11 @@ static void publish_size(struct lunalux_source *ctx)
 		width = ctx->info.width;
 		height = ctx->info.height;
 	}
-	os_atomic_set_long(&ctx->size,
-			   (width && height) ? (long)(((uint64_t)width << 32) | height) : 0);
+	const long after = (width && height) ? (long)(((uint64_t)width << 32) | height) : 0;
+	const long before = os_atomic_exchange_long(&ctx->size, after);
+	/* A new raster: every box this source is drawn in stays that box. */
+	if (after && after != before)
+		fit_scene_items(ctx, before);
 }
 
 static uint32_t lunalux_source_width(void *data)
@@ -1514,7 +1603,12 @@ static void audio_summary(const struct lunalux_source *ctx, char *out, size_t le
 static void source_top(const struct lunalux_source *ctx, struct ll_panel_top *top)
 {
 	memset(top, 0, sizeof(*top));
+	top->state_label = LL_LABEL_SOURCE_STATE;
+	top->what_label = LL_LABEL_SOURCE_WHAT;
+	top->where_label = LL_LABEL_SOURCE_WHERE;
 	top->fourth_label = LL_LABEL_SOUND;
+	/* OBS-17: the versions in Status, as the output's are. */
+	lunalux_panel_versions(top);
 	char clock[16];
 	ll_clock_text(ctx->since, clock, sizeof(clock));
 
@@ -1723,20 +1817,27 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	obs_properties_t *props = obs_properties_create();
 
 	/*
-	 * OBS-14: four lines first — receiving, what, where, the sound. Built
-	 * when the panel opens and redrawn when a controller routes or unroutes
-	 * this source, when the node's answer changes, and when the signal goes
-	 * or comes back. Not in the add-source dialog, which has no instance
-	 * behind it (`obs_get_source_properties`).
+	 * OBS-17, the output's layout for the source: Status on top — read,
+	 * not edited, versions included — then Stream, Audio and a collapsed
+	 * Debug, each a group OBS draws as its own lighter rectangle.
+	 *
+	 * Status is built when the panel opens and redrawn when a controller
+	 * routes or unroutes this source, when the node's answer changes, and
+	 * when the signal goes or comes back. Not in the add-source dialog,
+	 * which has no instance behind it (`obs_get_source_properties`).
 	 */
 	if (ctx) {
 		struct ll_panel_top top;
 		source_top(ctx, &top);
-		lunalux_panel_add_top(props, &top);
+		lunalux_panel_add_status(props, &top, NULL, NULL);
 	}
+	obs_properties_t *stream =
+		lunalux_panel_add_group(props, "stream_group", obs_module_text("Group.Stream"));
+	obs_properties_t *sound =
+		lunalux_panel_add_group(props, "audio_group", obs_module_text("Group.Audio"));
 
 	/* The choice. */
-	obs_property_t *mode = obs_properties_add_list(props, S_MODE, obs_module_text("Mode"),
+	obs_property_t *mode = obs_properties_add_list(stream, S_MODE, obs_module_text("Mode"),
 						       OBS_COMBO_TYPE_RADIO,
 						       OBS_COMBO_FORMAT_STRING);
 	obs_property_list_add_string(mode, obs_module_text("Mode.Nmos"), LL_MODE_NMOS_VALUE);
@@ -1744,8 +1845,8 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	obs_property_set_modified_callback(mode, mode_modified);
 
 	/* SDP mode: the box, and a line saying what the mode means for NMOS. */
-	obs_properties_add_text(props, "sdp_note", obs_module_text("Sdp.Note"), OBS_TEXT_INFO);
-	obs_property_t *sdp = obs_properties_add_text(props, S_SDP, obs_module_text("Sdp"),
+	obs_properties_add_text(stream, "sdp_note", obs_module_text("Sdp.Note"), OBS_TEXT_INFO);
+	obs_property_t *sdp = obs_properties_add_text(stream, S_SDP, obs_module_text("Sdp"),
 						      OBS_TEXT_MULTILINE);
 	obs_property_set_long_description(sdp, obs_module_text("Sdp.Hint"));
 
@@ -1753,7 +1854,7 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	obs_property_set_visible(sdp, sdp_mode);
 	obs_property_set_visible(obs_properties_get(props, "sdp_note"), sdp_mode);
 
-	obs_property_t *iface = obs_properties_add_list(props, S_INTERFACE,
+	obs_property_t *iface = obs_properties_add_list(stream, S_INTERFACE,
 						       obs_module_text("Interface"),
 						       OBS_COMBO_TYPE_EDITABLE,
 						       OBS_COMBO_FORMAT_STRING);
@@ -1766,13 +1867,18 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	if (ctx)
 		interface_warning(ctx->iface, warning, sizeof(warning));
 	if (warning[0]) {
-		obs_property_t *note = obs_properties_add_text(props, "interface_note", warning,
+		obs_property_t *note = obs_properties_add_text(stream, "interface_note", warning,
 							       OBS_TEXT_INFO);
 		obs_property_text_set_info_type(note, OBS_TEXT_INFO_WARNING);
 	}
+	/* OBS-17: a raster change scales into the source's box (see
+	 * `fit_scene_item`), said where the stream is chosen. */
+	obs_properties_add_text(stream, "size_note", obs_module_text("Size.Note"), OBS_TEXT_INFO);
+	obs_properties_add_button2(stream, "reconnect", obs_module_text("Reconnect"),
+				   reconnect_clicked, ctx);
 
 	/* OBS-09: which pair of the stream's audio OBS hears. */
-	obs_property_t *pair = obs_properties_add_list(props, S_AUDIO_PAIR,
+	obs_property_t *pair = obs_properties_add_list(sound, S_AUDIO_PAIR,
 						       obs_module_text("AudioPair"),
 						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_INT);
 	for (int first = 1; first <= 15; first += 2) {
@@ -1783,13 +1889,10 @@ static obs_properties_t *lunalux_source_properties(void *data)
 	}
 	obs_property_set_long_description(pair, obs_module_text("AudioPair.Hint"));
 
-	obs_properties_add_button2(props, "reconnect", obs_module_text("Reconnect"),
-				   reconnect_clicked, ctx);
-
 	if (!ctx)
 		return props;
 
-	/* Everything else, behind Details; and the way it leaves the panel. */
+	/* Everything else, behind Debug; and the way it leaves the panel. */
 	obs_properties_t *details = obs_properties_create();
 	char *body = bmalloc(PANEL_TEXT_BYTES);
 	source_details(ctx, body, PANEL_TEXT_BYTES);
@@ -1803,9 +1906,8 @@ static obs_properties_t *lunalux_source_properties(void *data)
 		obs_property_set_long_description(described, playing);
 		bfree(playing);
 	}
-	lunalux_panel_add_details(props, details, &ctx->details_were_open, details_opened, ctx);
-	lunalux_panel_add_report_button(props, save_report_clicked, ctx);
-	lunalux_panel_add_versions(props);
+	lunalux_panel_add_debug(props, details, &ctx->details_were_open, details_opened,
+				save_report_clicked, ctx);
 
 	return props;
 }
