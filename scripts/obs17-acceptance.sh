@@ -24,6 +24,9 @@
 #      the node and not active.
 #   E. A controller enables the video sender: the picture is back.
 #   F. Both off: not started, and the Status says why.
+#   H. OBS-18: Large packets. Off by default; on restarts the output to a
+#      stream declaring MAXUDP=8020 with large datagrams on the wire, and
+#      Status and Details say which size; greyed with the reason at 1500.
 #   G. A source's scene item keeps its box when the stream's raster
 #      changes; the source's panel is in the same sections.
 #
@@ -433,6 +436,51 @@ sed -n '/^== Panel ==$/,/^$/p' "$WORK/report-F2.txt" | grep -q "^Output status �
 check $? "not started, and the reason is the Status line"
 apply F3 '{"video": true, "audio": true, "send": true}'
 for _ in $(seq 1 20); do [ -s "$PROGRAM_SDP" ] && grep -q "^m=video" "$PROGRAM_SDP" && break; sleep 0.25; done
+
+# ------------------------------------------------------------------ H
+note "H. OBS-18: large packets — off by default, a restart, greyed at 1500"
+python3 -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1])).get("large_packets") else 0)' \
+    "$OUTPUT_CONFIG" && ! grep -q "MAXUDP" "$PROGRAM_SDP"
+check $? "off by default: standard packets, no MAXUDP in the description"
+apply H '{"test_save_report": true, "test_dump_panel": true}'
+grep -q "^  checkbox Large packets (LunaLux receivers only)" "$WORK/tree-H.txt" &&
+    ! grep -q "^  checkbox Large packets.*(disabled)" "$WORK/tree-H.txt" &&
+    grep -q "Packets: standard, 1208 bytes of payload." "$WORK/report-H.txt"
+check $? "the box is in Stream destination and enabled (lo0 is not at 1500); the report says standard, 1208"
+apply H2 '{"large_packets": true, "test_save_report": true}'
+for _ in $(seq 1 30); do grep -q "MAXUDP" "$PROGRAM_SDP" 2>/dev/null && break; sleep 0.25; done
+sleep 1
+apply H3 '{"test_save_report": true}'
+status_has H3 "Note — Restarted for the Large packets change." &&
+    grep -q "a=fmtp:.*MAXUDP=8020" "$PROGRAM_SDP" &&
+    grep -q "Packets: large, 8000 bytes of payload" "$WORK/report-H3.txt" &&
+    status_has H3 "Output format — ${WIDTH}×${HEIGHT} @ $RATE · uncompressed (ST 2110-20), large packets · audio 1 ch"
+check $? "turning it on restarted the output: a new stream declaring MAXUDP=8020, and Status and Details say large"
+BIG=$(tcpdump -i lo0 -nn -q -c 400 "udp and dst port $NEW_PORT" 2>/dev/null | awk '{print $NF}' | sort -n | tail -1)
+echo "  largest datagram seen on the video port: ${BIG:-none} bytes"
+[ "${BIG:-0}" -gt 7000 ]
+check $? "the wire carries the large datagrams"
+apply H4 '{"large_packets": false, "test_save_report": true}'
+for _ in $(seq 1 30); do grep -q "MAXUDP" "$PROGRAM_SDP" 2>/dev/null || break; sleep 0.25; done
+sleep 1
+! grep -q "MAXUDP" "$PROGRAM_SDP" &&
+    grep -q "Packets: standard, 1208 bytes of payload." "$WORK/report-H4.txt"
+check $? "turning it off restarts to standard packets again"
+# Greyed with the reason when the media interface is at 1500. The setting
+# names the interface (a next-start field), so nothing restarts.
+MTU1500=""
+for candidate in en0 en1 en2 en3 en4 en5; do
+    if ifconfig "$candidate" 2>/dev/null | head -1 | grep -q "mtu 1500"; then MTU1500="$candidate"; break; fi
+done
+if [ -n "$MTU1500" ]; then
+    apply H5 "{\"interface\": \"$MTU1500\", \"test_dump_panel\": true}"
+    grep -q "^  checkbox Large packets.*(disabled)" "$WORK/tree-H5.txt" &&
+        grep -q "network card is set to 1500" "$WORK/tree-H5.txt"
+    check $? "at MTU 1500 ($MTU1500) the box is greyed, with the reason"
+    apply H6 '{"interface": "lo0"}'
+else
+    echo "SKIP: no interface at MTU 1500 on this machine to grey the box"
+fi
 
 # ------------------------------------------------------------------ G
 note "G. a source keeps its box through a change of raster"

@@ -143,6 +143,10 @@ boundary is a repo boundary (ADR 0003).
   which is how an unattended run sees the layout; `test_restart` presses
   *Restart now*; `test_open_panel` opens the window. Run it with
   `LUNALUX_ENGINE` at an engine that has `LlSenderConfig::audio_only`.
+  Section H is OBS-18's *Large packets* box (needs
+  `LlSenderConfig::payload_budget`): off by default, a restart, `MAXUDP=8020`
+  on the wire, greyed at MTU 1500. `scripts/obs18-large-packets-cpu.sh` is
+  its 45 s Display Capture measurement, standard against large.
 - `scripts/obs15-acceptance.sh` is a real OBS's own audio thread stalled
   300 ms once, at Normal margin (OBS-15): `LUNALUX_OBS_AUDIO_TEST_STALL_MS`
   holds `output_raw_audio` — libobs's own audio thread — for that long,
