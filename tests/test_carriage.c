@@ -197,6 +197,26 @@ static void video_off_while_sending(void)
 	CHECK(strcmp(line, "Pending — restart the output to send video off.") == 0);
 }
 
+/* OBS-18: large packets are a new stream, so changing them while sending
+ * restarts; they mean nothing to a transmission with no picture. */
+static void large_packets_restart_the_stream(void)
+{
+	struct ll_carriage running = uncompressed();
+	struct ll_carriage settings = running;
+	settings.large_packets = true;
+	const unsigned diff = ll_carriage_diff(&running, &settings);
+	CHECK(diff == LL_FIELD_LARGE_PACKETS);
+	CHECK(ll_field_effect(LL_FIELD_LARGE_PACKETS) == LL_EFFECT_RESTARTS);
+	CHECK(ll_carriage_needs_restart(diff));
+	char line[256];
+	ll_pending_line(&running, &settings, line, sizeof(line));
+	CHECK(strcmp(line, "Pending — restart the output to send large packets on.") == 0);
+
+	running.video = false;
+	settings.video = false;
+	CHECK(ll_carriage_diff(&running, &settings) == 0);
+}
+
 /* The pending line names each field with what it will be. */
 static void pending_words(void)
 {
@@ -238,6 +258,7 @@ int main(void)
 	effects();
 	meaningless_differences();
 	video_off_while_sending();
+	large_packets_restart_the_stream();
 	pending_words();
 	if (failures) {
 		fprintf(stderr, "%d failure(s)\n", failures);

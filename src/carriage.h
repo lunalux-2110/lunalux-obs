@@ -41,6 +41,9 @@ struct ll_carriage {
 	/* Bits per pixel; means nothing when `codec` is "". */
 	double bpp;
 	char destination[128];
+	/* OBS-18: an 8000-byte payload budget instead of the standard 1208
+	 * (ADR 0035). Means nothing when `video` is false. */
+	bool large_packets;
 	/* The interface name as resolved (`lunalux_normalize_interface`). */
 	char interface[64];
 	/* OBS-17: whether the picture is sent at all (Send video). The three
@@ -69,6 +72,7 @@ enum ll_field {
 	LL_FIELD_SHAPE = 1u << 7,
 	LL_FIELD_MARGIN = 1u << 8,
 	LL_FIELD_VIDEO = 1u << 9,
+	LL_FIELD_LARGE_PACKETS = 1u << 10,
 };
 
 enum ll_effect {

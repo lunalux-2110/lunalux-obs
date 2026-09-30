@@ -202,6 +202,13 @@
 /* OBS-10: what the picture is sent as, and at what rate a codec aims for. */
 #define S_CODEC "codec"
 #define S_BPP "bpp"
+/* OBS-18 (ADR 0035): an 8000-byte payload budget instead of the standard
+ * 1208. Off by default; only LunaLux receivers on a jumbo network take it. */
+#define S_LARGE_PACKETS "large_packets"
+#define LARGE_PACKET_BUDGET 8000
+#define STANDARD_PACKET_BUDGET 1208
+/* RTP (12) + UDP (8) + IPv4 (20) on top of the payload. */
+#define PACKET_OVERHEAD 40
 #define CODEC_RAW "raw"
 /* LUNALUX_OBS_ENCODE_BUDGET_MS: a smaller frame budget than the frame
  * period, for proving the refusal on a machine fast enough never to need
@@ -408,6 +415,9 @@ struct lunalux_output {
 	 * uncompressed, and the rate it was asked for. */
 	char codec[64];
 	double bpp;
+	/* OBS-18: the payload budget the running transmission was started
+	 * with, 0 when it sends no picture. */
+	uint32_t payload_budget;
 	/* When the transmission started, for the bit rate in the panel. */
 	uint64_t started_ns;
 	/* The encoder's cost, judged once a second on the node thread (the
@@ -638,6 +648,8 @@ static void output_defaults(obs_data_t *settings)
 	 * content's working figure and the wall's `--resend-bpp` default. */
 	obs_data_set_default_string(settings, S_CODEC, CODEC_RAW);
 	obs_data_set_default_double(settings, S_BPP, 4.0);
+	/* OBS-18: standard-size packets, which every receiver takes. */
+	obs_data_set_default_bool(settings, S_LARGE_PACKETS, false);
 }
 
 /* The codec the settings name, or NULL for uncompressed. */
@@ -1106,6 +1118,10 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 			return false;
 		}
 		config->audio_only = 1;
+	} else if (obs_data_get_bool(settings, S_LARGE_PACKETS)) {
+		/* OBS-18: the engine refuses it, naming both numbers, when the
+		 * media interface's MTU cannot carry it. */
+		config->payload_budget = LARGE_PACKET_BUDGET;
 	}
 	return true;
 }
@@ -1130,6 +1146,7 @@ static void carriage_of(obs_data_t *settings, struct ll_carriage *out)
 							iface_scratch, sizeof(iface_scratch));
 	snprintf(out->interface, sizeof(out->interface), "%s", iface ? iface : "");
 	out->video = obs_data_get_bool(settings, S_VIDEO);
+	out->large_packets = obs_data_get_bool(settings, S_LARGE_PACKETS);
 	out->audio = audio_destination_of(settings, out->audio_destination,
 					  sizeof(out->audio_destination));
 	out->mix = mix_channels(settings);
@@ -1644,6 +1661,9 @@ static bool output_start(void *data)
 		/* The engine's word on the picture, over the settings'. */
 		snprintf(carriage.codec, sizeof(carriage.codec), "%s", ctx->codec);
 		carriage.video = ctx->video_on;
+		/* OBS-18: what the engine was told, not what the box says now. */
+		ctx->payload_budget = ctx->video_on ? config.payload_budget : 0;
+		carriage.large_packets = ctx->video_on && config.payload_budget != 0;
 		carriage.audio = ctx->info.audio_channels != 0;
 	}
 	ctx->refused[0] = '\0';
@@ -1938,6 +1958,16 @@ static bool output_start(void *data)
 			 ctx->codec, ctx->bpp);
 	else
 		snprintf(picture, sizeof(picture), "\nPicture: uncompressed (ST 2110-20).");
+	/* OBS-18: which packet size is on the wire, said in Details and the
+	 * saved report because it decides which receivers can take it. */
+	char packets[160];
+	if (ctx->payload_budget)
+		snprintf(packets, sizeof(packets),
+			 "\nPackets: large, %u bytes of payload (LunaLux receivers only).",
+			 ctx->payload_budget);
+	else
+		snprintf(packets, sizeof(packets), "\nPackets: standard, %d bytes of payload.",
+			 STANDARD_PACKET_BUDGET);
 	/* OBS-13: where the picture leaves from, beside where it goes. */
 	char from[96] = {0};
 	if (ctx->iface && ctx->iface[0])
@@ -1945,10 +1975,10 @@ static bool output_start(void *data)
 	if (ctx->video_on)
 		set_status(ctx,
 			   "Sending %" PRIu32 "x%" PRIu32 " @ %" PRIu32 "/%" PRIu32 " %s to %s%s.%s"
-			   "\nClock: %s.%s%s%s%s%s",
+			   "%s\nClock: %s.%s%s%s%s%s",
 			   ctx->info.width, ctx->info.height, ctx->info.fps_num, ctx->info.fps_den,
 			   colorimetry_name(config.colorimetry), ctx->destination, from, picture,
-			   clock_why, sound,
+			   packets, clock_why, sound,
 			   rate_refused ? "\n\n30 fps: a Blackmagic 2110 converter refuses this rate."
 					  "\nIts patch fails with 400 \"SDP format refused\"."
 					  "\nFor a converter, set Settings → Video → FPS to 60."
@@ -1977,6 +2007,10 @@ static bool output_start(void *data)
 	else
 		blog(LOG_INFO, "[lunalux] sending the sound alone on %s: Send video is off",
 		     (ctx->iface && ctx->iface[0]) ? ctx->iface : "the default interface");
+	if (ctx->video_on)
+		blog(LOG_INFO, "[lunalux] packets: %s (%u bytes of payload)",
+		     ctx->payload_budget ? "large" : "standard",
+		     ctx->payload_budget ? ctx->payload_budget : (unsigned)STANDARD_PACKET_BUDGET);
 	if (ctx->codec[0])
 		blog(LOG_INFO,
 		     "[lunalux] codec: %s at %.1f bpp; the encoder has %.2f ms a frame; it is "
@@ -2994,6 +3028,82 @@ static char *next_field(char **cursor)
  * first-class here — an operator may type a name or an address the
  * enumeration did not offer.
  */
+/*
+ * OBS-18: the MTU of the interface the stream will leave by — the one the
+ * settings name, or the one this machine's default route leaves by when
+ * they name none. 0 when it cannot be told; the engine then has the last
+ * word when the transmission starts (it refuses a budget that cannot fit).
+ */
+static uint32_t media_mtu(obs_data_t *settings)
+{
+	char scratch[64];
+	const char *want = lunalux_normalize_interface(obs_data_get_string(settings, S_INTERFACE),
+						       scratch, sizeof(scratch));
+	char *listing = lunalux_interface_list();
+	if (!listing)
+		return 0;
+	uint32_t mtu = 0;
+	char *cursor = listing;
+	while (*cursor) {
+		char *line = cursor;
+		char *newline = strchr(cursor, '\n');
+		if (newline) {
+			*newline = '\0';
+			cursor = newline + 1;
+		} else {
+			cursor = line + strlen(line);
+		}
+		char *fields = line;
+		const char *name = next_field(&fields);
+		const char *usable = next_field(&fields);
+		const char *addresses = next_field(&fields);
+		const char *mtu_text = next_field(&fields);
+		if (!*name || !mtu_text || !*mtu_text)
+			continue;
+		const bool chosen = want ? (strcmp(name, want) == 0 ||
+					    (addresses && strstr(addresses, want) != NULL))
+					 : (usable[0] == '1' &&
+					    lunalux_interface_has_default_route(name) == 1);
+		if (chosen) {
+			mtu = (uint32_t)strtoul(mtu_text, NULL, 10);
+			break;
+		}
+	}
+	lunalux_string_free(listing);
+	return mtu;
+}
+
+/* Large packets need an MTU that carries the datagram; unknown is allowed
+ * (the engine decides at start). */
+static bool mtu_allows_large_packets(uint32_t mtu)
+{
+	return mtu == 0 || mtu >= LARGE_PACKET_BUDGET + PACKET_OVERHEAD;
+}
+
+/* The Large packets box is greyed, with the reason beside it, when the
+ * media interface is at 1500. Redrawn when the interface changes. */
+static void large_packets_availability(obs_properties_t *props, obs_data_t *settings)
+{
+	const uint32_t mtu = media_mtu(settings);
+	const bool allowed = mtu_allows_large_packets(mtu);
+	obs_property_set_enabled(obs_properties_get(props, S_LARGE_PACKETS), allowed);
+	obs_property_t *why = obs_properties_get(props, "large_packets_why");
+	obs_property_set_visible(why, !allowed);
+	if (!allowed) {
+		char text[320];
+		snprintf(text, sizeof(text), obs_module_text("Output.LargePackets.Mtu"), mtu);
+		obs_property_set_description(why, text);
+	}
+}
+
+static bool interface_modified(obs_properties_t *props, obs_property_t *property,
+			       obs_data_t *settings)
+{
+	UNUSED_PARAMETER(property);
+	large_packets_availability(props, settings);
+	return true;
+}
+
 static void fill_interfaces(obs_property_t *list)
 {
 	obs_property_list_add_string(list, obs_module_text("Interface.Default"), "");
@@ -3074,6 +3184,8 @@ struct what {
 	/* NULL or "" for uncompressed. */
 	const char *codec;
 	double bpp;
+	/* OBS-18: large packets are on the wire. */
+	bool large_packets;
 	bool audio;
 	/* The mix's channels, and how it is carved onto the wire. */
 	long mix;
@@ -3090,6 +3202,10 @@ static void what_line(const struct what *w, char *out, size_t len)
 		snprintf(picture, sizeof(picture), "%s at %.1f bpp (ST 2110-22)", w->codec, w->bpp);
 	else
 		snprintf(picture, sizeof(picture), "uncompressed (ST 2110-20)");
+	if (w->large_packets) {
+		const size_t used = strlen(picture);
+		snprintf(picture + used, sizeof(picture) - used, ", large packets");
+	}
 	char sound[128];
 	if (!w->audio)
 		snprintf(sound, sizeof(sound), "no audio");
@@ -3174,6 +3290,7 @@ static void output_top(struct ll_panel_top *top)
 			.video = ctx->video_on,
 			.codec = ctx->codec,
 			.bpp = ctx->bpp,
+			.large_packets = ctx->payload_budget != 0,
 			.audio = ctx->audio_channels != 0,
 			.mix = ctx->source_channels,
 			.embed = ctx->audio_channels && ctx->source_channels != ctx->audio_channels,
@@ -3644,6 +3761,22 @@ static obs_properties_t *output_properties(void *data)
 							OBS_COMBO_FORMAT_STRING);
 	obs_property_set_long_description(iface, obs_module_text("Output.Interface.Hint"));
 	fill_interfaces(iface);
+	obs_property_set_modified_callback(iface, interface_modified);
+
+	/* OBS-18: a sender's setting, never automatic (ADR 0035). */
+	obs_property_t *large = obs_properties_add_bool(where_group, S_LARGE_PACKETS,
+							obs_module_text("Output.LargePackets"));
+	obs_property_set_long_description(large, obs_module_text("Output.LargePackets.Hint"));
+	obs_property_t *large_why = obs_properties_add_text(
+		where_group, "large_packets_why", "", OBS_TEXT_INFO);
+	obs_property_text_set_info_type(large_why, OBS_TEXT_INFO_WARNING);
+	{
+		obs_data_t *current = the_output ? obs_output_get_settings(the_output) : NULL;
+		if (current) {
+			large_packets_availability(props, current);
+			obs_data_release(current);
+		}
+	}
 
 	obs_property_t *label = obs_properties_add_text(where_group, S_LABEL,
 						       obs_module_text("Output.Label"),

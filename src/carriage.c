@@ -21,6 +21,7 @@ static const struct {
 } FIELDS[] = {
 	{LL_FIELD_VIDEO, LL_EFFECT_RESTARTS, "Video"},
 	{LL_FIELD_DESTINATION, LL_EFFECT_NEXT_START, "Destination"},
+	{LL_FIELD_LARGE_PACKETS, LL_EFFECT_RESTARTS, "Large packets"},
 	{LL_FIELD_INTERFACE, LL_EFFECT_NEXT_START, "Network interface"},
 	{LL_FIELD_PICTURE, LL_EFFECT_RESTARTS, "Picture"},
 	{LL_FIELD_BPP, LL_EFFECT_NEXT_START, "Bits per pixel"},
@@ -56,6 +57,9 @@ unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_car
 			diff |= LL_FIELD_BPP;
 		if (strcmp(running->destination, wanted->destination) != 0)
 			diff |= LL_FIELD_DESTINATION;
+		/* A new stream: the packet size is in its description. */
+		if (running->large_packets != wanted->large_packets)
+			diff |= LL_FIELD_LARGE_PACKETS;
 	}
 	if (strcmp(running->interface, wanted->interface) != 0)
 		diff |= LL_FIELD_INTERFACE;
@@ -145,6 +149,9 @@ static void describe(enum ll_field field, const struct ll_carriage *wanted, char
 	case LL_FIELD_INTERFACE:
 		snprintf(out, len, "interface %s",
 			 wanted->interface[0] ? wanted->interface : "chosen by the system");
+		return;
+	case LL_FIELD_LARGE_PACKETS:
+		snprintf(out, len, "large packets %s", wanted->large_packets ? "on" : "off");
 		return;
 	case LL_FIELD_VIDEO:
 		snprintf(out, len, "video %s", wanted->video ? "on" : "off");
