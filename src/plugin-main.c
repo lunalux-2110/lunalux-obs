@@ -136,7 +136,13 @@ bool obs_module_load(void)
 	 */
 	char instance[32];
 	snprintf(instance, sizeof(instance), "%d", (int)getpid());
-	node = lunalux_node_attach("lunalux-obs", instance, 0);
+	/*
+	 * Saying the plugin's own build (N-18), so the engine's Machines page
+	 * shows which plugin each machine runs. The engine hears the library
+	 * this plugin linked beside it, and marks it red when that is not its
+	 * own.
+	 */
+	node = lunalux_node_attach_as("lunalux-obs", instance, PLUGIN_VERSION, 0);
 	if (!node) {
 		/* Not fatal, and deliberately so: NMOS presence is a bonus on
 		 * top of a source that works from a pasted SDP. */
