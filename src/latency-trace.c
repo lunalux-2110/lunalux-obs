@@ -111,6 +111,10 @@ static void stage_add(struct ll_stage *stage, uint64_t ns)
  */
 #define RING 1024u
 
+/* How far a render's stamp may precede the frame it draws (see
+ * `ll_trace_output_frame`): less than any frame period OBS runs at. */
+#define PULL_SLACK_NS 8000000ull
+
 struct noted {
 	bool used;
 	uint32_t counter;
@@ -186,12 +190,19 @@ void ll_trace_output_frame(bool found, uint32_t counter, uint64_t canvas_ns, uin
 	last_counter = counter;
 
 	const struct noted *slot = &ring[counter % RING];
-	if (!slot->used || slot->counter != counter || canvas_ns < slot->pushed_ns) {
+	/* A canvas stamped a little before the frame was handed over is the
+	 * same render: a render's stamp is its tick's start, and a frame handed
+	 * over at the start of that tick (LAT-02's early pull) is drawn in it.
+	 * That stage is then nothing. More than PULL_SLACK_NS before is not
+	 * this frame's render. */
+	if (!slot->used || slot->counter != counter ||
+	    canvas_ns + PULL_SLACK_NS < slot->pushed_ns) {
 		budget.unmatched++;
 		pthread_mutex_unlock(&lock);
 		return;
 	}
-	stage_add(&budget.to_canvas, canvas_ns - slot->pushed_ns);
+	stage_add(&budget.to_canvas,
+		  canvas_ns > slot->pushed_ns ? canvas_ns - slot->pushed_ns : 0);
 	if (seen_ns >= canvas_ns)
 		stage_add(&budget.to_output, seen_ns - canvas_ns);
 	if (queued_ns >= seen_ns)

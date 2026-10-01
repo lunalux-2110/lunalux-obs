@@ -276,10 +276,12 @@ boundary is a repo boundary (ADR 0003).
   pausing — the 2026-09-26 soak found pauses up to 351 ms — and
   `margin_of` in `lunalux-output.c` derives everything else from it:
   `lunalux_drift_init`'s hand-off and queue (`audio-drift.h`'s doc comment
-  has the arithmetic), the engine's own audio ring size
-  (`LlSenderConfig::audio_ring_ms`, new in OBS-15), and the video frame
-  queue's depth (`LlSenderConfig::frame_queue_frames`) against OBS's video
-  thread stalling the same way. Past the margin, a stall still costs one
+  has the arithmetic) and the engine's own audio ring size
+  (`LlSenderConfig::audio_ring_ms`, new in OBS-15). **It does not size the
+  video** (LAT-02): the sender's frame queue is one frame at every margin
+  (`LIVE_FRAME_QUEUE`), because a queue between OBS's clock and the media
+  clock keeps whatever backlog a burst leaves — measured at 1.3–3.2 frames
+  of latency when OBS-15 sized it from the margin. Past the margin, a stall still costs one
   counted, honest hole — raising it changes how much is absorbed, not
   whether the honesty rule holds. Low reproduces this plugin's exact
   pre-OBS-15 numbers by construction, so an operator who never touches the

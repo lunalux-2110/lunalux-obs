@@ -145,6 +145,39 @@
  */
 #define NO_SIGNAL_NS (2ULL * 1000000000ULL)
 
+/*
+ * LAT-02: libobs's buffered playout, brought back for a comparison run.
+ *
+ * An async source is buffered by default: libobs anchors the first
+ * frame's stamp to its own clock and shows every later frame when its
+ * stamp comes due, so whatever wait the first frame happened to have is
+ * kept for the whole run, and a late frame makes it wait longer. On the
+ * 2026-10-01 runs that was 1.8–3.7 frames between the source handing a
+ * frame over and the canvas drawing it, where one tick is the floor. This
+ * source is unbuffered (`obs_source_set_async_unbuffered`): each tick
+ * draws the newest frame it has. Its sound stays on the picture — libobs
+ * moves an unbuffered, coupled source's audio by the same adjustment it
+ * makes to the video (`timing_adjust`). Any non-empty value other than
+ * "0" restores the buffering, which is how its cost is measured.
+ */
+#define SOURCE_BUFFERED_ENV "LUNALUX_OBS_SOURCE_BUFFERED"
+
+/*
+ * LAT-02: the picture is pulled before libobs looks for it, not after.
+ *
+ * libobs ticks an async source in two steps, in this order: `async_tick`
+ * picks the frame this render will draw, then the source's own
+ * `video_tick` runs. A frame pulled in `video_tick` therefore waits for the
+ * *next* render — a whole frame, every frame. So the pull is a tick
+ * callback (`obs_add_tick_callback`): libobs runs those before it ticks any
+ * source, on the same graphics thread, and the frame handed over there is
+ * the one this render draws. Everything else — the node, the panel, the
+ * sound, which still follows the picture — stays in `video_tick`. Any
+ * non-empty value other than "0" pulls in `video_tick` again, to measure
+ * the difference.
+ */
+#define SOURCE_PULL_ON_TICK_ENV "LUNALUX_OBS_SOURCE_PULL_ON_TICK"
+
 struct lunalux_source {
 	obs_source_t *source;
 
@@ -215,6 +248,10 @@ struct lunalux_source {
 	int64_t engine_offset_ns;
 	bool have_engine_offset;
 	uint64_t trace_due_ns;
+	/* LAT-02: the picture is pulled by `pull_picture`, a tick callback,
+	 * ahead of libobs's `async_tick`; false is the comparison run's
+	 * pull in `video_tick`. */
+	bool pull_early;
 
 	/* OBS-09: the stream's audio, NULL when it has none or it would not
 	 * open — `audio_status` says which. */
@@ -1110,6 +1147,15 @@ static void report_to_node(struct lunalux_source *ctx)
 	lunalux_node_receiver_report_audio(lunalux_node(), ctx->audio_key, ctx->audio);
 }
 
+/* LAT-02: see SOURCE_PULL_ON_TICK_ENV. */
+static void pull_picture(void *data, float seconds)
+{
+	UNUSED_PARAMETER(seconds);
+	struct lunalux_source *ctx = data;
+	if (ctx->receiver)
+		tick_video(ctx);
+}
+
 static void lunalux_source_tick(void *data, float seconds)
 {
 	UNUSED_PARAMETER(seconds);
@@ -1127,8 +1173,9 @@ static void lunalux_source_tick(void *data, float seconds)
 	}
 
 	/* The sound is pumped with no picture too: a sound routed on its own
-	 * is heard (N-10). */
-	if (ctx->receiver)
+	 * is heard (N-10). The picture was pulled already, ahead of this
+	 * render (`pull_picture`), unless this is the comparison run. */
+	if (ctx->receiver && !ctx->pull_early)
 		tick_video(ctx);
 	pump_audio(ctx);
 }
@@ -1328,6 +1375,21 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 	publish_size(ctx);
 	obs_data_erase(settings, LL_DETAILS_KEY);
 
+	/* LAT-02: the newest frame each tick, not a schedule. See the define. */
+	const char *buffered = getenv(SOURCE_BUFFERED_ENV);
+	if (buffered && *buffered && strcmp(buffered, "0") != 0)
+		blog(LOG_WARNING, "[lunalux] TEST: this source keeps libobs's buffered playout (%s).",
+		     SOURCE_BUFFERED_ENV);
+	else
+		obs_source_set_async_unbuffered(source, true);
+	const char *late_pull = getenv(SOURCE_PULL_ON_TICK_ENV);
+	ctx->pull_early = !(late_pull && *late_pull && strcmp(late_pull, "0") != 0);
+	if (ctx->pull_early)
+		obs_add_tick_callback(pull_picture, ctx);
+	else
+		blog(LOG_WARNING, "[lunalux] TEST: this source pulls its picture in video_tick (%s).",
+		     SOURCE_PULL_ON_TICK_ENV);
+
 	/*
 	 * Identity first, then the name. OBS has given this source both by
 	 * the time `create` runs, and the uuid is the one thing about it
@@ -1350,6 +1412,10 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 static void lunalux_source_destroy(void *data)
 {
 	struct lunalux_source *ctx = data;
+	/* First: libobs holds its tick-callback lock while it calls them, so
+	 * once this returns no pull is running and none will start. */
+	if (ctx->pull_early)
+		obs_remove_tick_callback(pull_picture, ctx);
 	signal_handler_disconnect(obs_source_get_signal_handler(ctx->source), "rename", on_rename,
 				  ctx);
 	/*

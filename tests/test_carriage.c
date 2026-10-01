@@ -163,6 +163,17 @@ static void meaningless_differences(void)
 	silent_settings.audio = true;
 	CHECK(ll_carriage_diff(&silent, &silent_settings) == LL_FIELD_AUDIO);
 
+	/* LAT-02: the margin is the sound's alone — a restart when sound is
+	 * carried, nothing when it is not (it sized the picture's queue too,
+	 * until the picture's queue became one frame at every margin). */
+	struct ll_carriage marginal = uncompressed();
+	snprintf(marginal.margin, sizeof(marginal.margin), "normal");
+	struct ll_carriage marginal_settings = marginal;
+	snprintf(marginal_settings.margin, sizeof(marginal_settings.margin), "high");
+	CHECK(ll_carriage_diff(&marginal, &marginal_settings) == LL_FIELD_MARGIN);
+	marginal.audio = marginal_settings.audio = false;
+	CHECK(ll_carriage_diff(&marginal, &marginal_settings) == 0);
+
 	/* OBS-17: the picture of a transmission sending none — codec, rate
 	 * and destination — on either side. */
 	struct ll_carriage sound_only = uncompressed();

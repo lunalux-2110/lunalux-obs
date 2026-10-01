@@ -120,21 +120,25 @@ static void test_the_stages_of_a_frame(void)
 			      in_obs + 7 * PERIOD_NS);
 	ll_trace_output_frame(false, 0, 0, 0, 0);
 	ll_trace_output_frame(true, 500, in_obs, in_obs, in_obs);
+	/* Frame 14, handed over just after the tick that draws it began: the
+	 * same render, a stage of nothing. */
+	const uint64_t pushed14 = t + 14 * PERIOD_NS + PERIOD_NS / 2;
+	ll_trace_output_frame(true, 14, pushed14 - 300000, pushed14 + PERIOD_NS, pushed14 + PERIOD_NS);
 
 	struct ll_budget b;
 	ll_trace_budget(&b);
 	CHECK(b.source_frames == 10);
 	CHECK(b.receive.frames == 10);
 	CHECK(ll_stage_mean_ns(&b.receive) == PERIOD_NS / 2);
-	CHECK(b.canvas_frames == 4);
+	CHECK(b.canvas_frames == 5);
 	CHECK(b.canvas_repeats == 1);
 	CHECK(b.canvas_skips == 2 + 486);
 	CHECK(b.no_strip == 1);
 	CHECK(b.unmatched == 1);
-	CHECK(b.to_canvas.frames == 2);
-	CHECK(b.to_canvas.least_ns == PERIOD_NS);
-	CHECK(b.to_output.frames == 2);
-	CHECK(ll_stage_mean_ns(&b.to_output) == 2 * PERIOD_NS);
+	CHECK(b.to_canvas.frames == 3);
+	CHECK(b.to_canvas.least_ns == 0);
+	CHECK(b.to_output.frames == 3);
+	CHECK(b.to_output.most_ns == 2 * PERIOD_NS);
 	CHECK(b.to_sender.most_ns == 1000000);
 
 	/* A new transmission measures from its own start, and the source's

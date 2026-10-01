@@ -972,24 +972,50 @@ static enum video_format planar_format_for(enum video_format canvas)
 /*
  * OBS-15: what one *Audio safety margin* setting means, in full — the
  * audio-drift loop's own target/hand-off/queue (see `audio-drift.h` for
- * how the three relate), the audio ring the engine gives this host room
- * in, and how many frames deep the video side's own queue holds against
- * OBS's video thread stalling the same way.
+ * how the three relate) and the audio ring the engine gives this host room
+ * in.
  *
  * Low is exactly this plugin's behaviour before OBS-15 — the macros — so
- * an operator who never touches the new setting sees no change. The video
- * side is sized from `target_ms` the same way the audio ring is: enough
- * frame periods, at whatever rate this canvas actually runs, to hold that
- * many milliseconds banked, plus the two extra frames every sender's pool
- * already keeps over its queue.
+ * an operator who never touches the new setting sees no change.
+ *
+ * It no longer sizes the video (LAT-02; see `LIVE_FRAME_QUEUE`).
  */
 struct ll_audio_margin {
 	double target_ms, handoff_ms, queue_ms;
 	uint32_t ring_ms;
-	uint32_t frame_queue_frames;
 };
 
-static struct ll_audio_margin margin_of(const char *setting, uint32_t fps_num, uint32_t fps_den)
+/*
+ * LAT-02: how many frames the sender's queue holds — one, at every margin.
+ *
+ * OBS-15 sized it from the audio margin (four frames at Normal, nine at
+ * High) so a stall on OBS's video thread would be absorbed the way the
+ * audio ring absorbs one on its audio thread. A queue can only do that
+ * from frames it is already holding, and holding a frame is a frame of
+ * latency: OBS hands over one frame a period and the sender sends one a
+ * slot, so whatever backlog a burst leaves — OBS catching up after a stall
+ * delivers its frames back to back — stays for the rest of the run.
+ * LAT-02 measured that queue at 1.3–3.2 frames of a 1080p60 output's
+ * latency, varying from run to run with the start. Sound cannot skip; a
+ * picture can, so for video a stall costs a counted missing frame instead
+ * (the sender's `slots_skipped`) and a burst costs the older frames
+ * (`frames_dropped_queue_full`), never a permanent delay.
+ *
+ * `LUNALUX_OBS_FRAME_QUEUE=<n>` sets another depth for a comparison run
+ * (0 is the engine's own default of three).
+ */
+#define LIVE_FRAME_QUEUE 1u
+#define FRAME_QUEUE_ENV "LUNALUX_OBS_FRAME_QUEUE"
+
+static uint32_t frame_queue_frames(void)
+{
+	const char *forced = getenv(FRAME_QUEUE_ENV);
+	if (forced && *forced)
+		return (uint32_t)strtoul(forced, NULL, 10);
+	return LIVE_FRAME_QUEUE;
+}
+
+static struct ll_audio_margin margin_of(const char *setting)
 {
 	double target_ms = LUNALUX_DRIFT_TARGET_MS;
 	if (setting && strcmp(setting, AUDIO_MARGIN_NORMAL) == 0)
@@ -1009,14 +1035,6 @@ static struct ll_audio_margin margin_of(const char *setting, uint32_t fps_num, u
 	 * hand-off — the same 170 ms beyond hand-off Low always had. */
 	margin.queue_ms = margin.handoff_ms + 170.0;
 
-	if (target_ms <= LUNALUX_DRIFT_TARGET_MS || !fps_num) {
-		/* Low: the engine's own defaults, untouched. */
-		margin.frame_queue_frames = 0;
-		return margin;
-	}
-	const double frame_period_ms = 1000.0 * (double)fps_den / (double)fps_num;
-	const double frames = ceil(target_ms / frame_period_ms);
-	margin.frame_queue_frames = (uint32_t)(frames > 3.0 ? frames : 3.0);
 	return margin;
 }
 
@@ -1055,14 +1073,13 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 	config->ttl = 0;
 	config->multicast_loop = 0;
 	/* OBS-15: the same margin the drift loop is set up with below sizes
-	 * the engine's own audio ring and video frame queue, so a stall on
-	 * either of OBS's threads is absorbed by the same choice. */
+	 * the engine's own audio ring. LAT-02: the video queue is one frame
+	 * whatever the margin — see `LIVE_FRAME_QUEUE`. */
 	{
 		const struct ll_audio_margin margin =
-			margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN), ovi->fps_num,
-				  ovi->fps_den);
+			margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN));
 		config->audio_ring_ms = margin.ring_ms;
-		config->frame_queue_frames = margin.frame_queue_frames;
+		config->frame_queue_frames = frame_queue_frames();
 	}
 	/* OBS-10: the codec, where plugins are, and the rate. Ignored by the
 	 * engine for an uncompressed sender. */
@@ -1647,7 +1664,7 @@ static bool output_start(void *data)
 	 * frame queue from, needed again here for the drift loop itself once
 	 * `settings` is gone. */
 	const struct ll_audio_margin margin =
-		margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN), config.fps_num, config.fps_den);
+		margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN));
 	obs_data_release(settings);
 
 	LlSender *sender = NULL;
@@ -3893,9 +3910,9 @@ static obs_properties_t *output_properties(void *data)
 	/*
 	 * OBS-15. How much of a pause on OBS's own audio thread — the
 	 * 2026-09-26 soak found up to 351 ms — the output banks enough sound
-	 * to shrug off before it costs a counted, audible hole. Also sizes
-	 * the video frame queue against the same idea (`margin_of`). Higher
-	 * is more latency for more safety; each option says how much.
+	 * to shrug off before it costs a counted, audible hole. Higher is
+	 * more latency for more safety; each option says how much. The
+	 * picture's queue is one frame whatever this says (LAT-02).
 	 */
 	obs_property_t *margin = obs_properties_add_list(audio_group, S_AUDIO_MARGIN,
 							 obs_module_text("Output.Audio.Margin"),
