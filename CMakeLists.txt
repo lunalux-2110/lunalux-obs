@@ -112,7 +112,8 @@ add_library(lunalux-obs MODULE
     src/carriage.c
     src/source-state.c
     src/report.c
-    src/panel.c)
+    src/panel.c
+    src/latency-trace.c)
 
 target_include_directories(lunalux-obs PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
@@ -216,3 +217,10 @@ add_executable(test-report tests/test_report.c src/report.c)
 target_include_directories(test-report PRIVATE src)
 target_compile_options(test-report PRIVATE -Wall -Wextra -Werror)
 add_test(NAME report COMMAND test-report)
+
+# LAT-02: the latency pattern's strip read off a plane, and the budget's
+# stages, matching and text.
+add_executable(test-latency-trace tests/test_latency_trace.c src/latency-trace.c)
+target_include_directories(test-latency-trace PRIVATE src)
+target_compile_options(test-latency-trace PRIVATE -Wall -Wextra -Werror)
+add_test(NAME latency-trace COMMAND test-latency-trace)

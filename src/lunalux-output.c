@@ -119,6 +119,7 @@
 #include "carriage.h"
 #include "report.h"
 #include "panel.h"
+#include "latency-trace.h"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -1463,6 +1464,32 @@ static double megabits_per_second(const struct lunalux_output *ctx, const LlSend
 	return (double)stats->payload_bytes * 8.0 / seconds / 1e6;
 }
 
+/*
+ * LAT-02: the latency budget — this machine's stages, from the trace and
+ * the sender's own figures — as `ll_budget_text` writes it.
+ */
+static void latency_text(const struct lunalux_output *ctx, const LlSenderStats *stats, char *out,
+			 size_t len)
+{
+	const struct ll_trace_send send = {
+		.running = true,
+		.compressed = stats->compressed != 0,
+		.frames_taken = stats->frames_taken,
+		.queue_wait_mean_ns = stats->queue_wait_mean_ns,
+		.lead_mean_ns = stats->lead_mean_ns,
+		.encode_mean_ns = stats->encode_mean_ns,
+		.unpack_mean_ns = stats->unpack_mean_ns,
+		.slots_deferred = stats->slots_deferred,
+		.slots_skipped = stats->slots_skipped,
+		.frames_sent = stats->frames_sent,
+	};
+	const uint64_t period_ns =
+		ctx->info.fps_num ? 1000000000ULL * ctx->info.fps_den / ctx->info.fps_num : 0;
+	struct ll_budget budget;
+	ll_trace_budget(&budget);
+	ll_budget_text(&budget, &send, period_ns, out, len);
+}
+
 static void log_session_summary(struct lunalux_output *ctx)
 {
 	LlSenderStats stats = {0};
@@ -1497,6 +1524,18 @@ static void log_session_summary(struct lunalux_output *ctx)
 									 : VIDEO_FORMAT_I210),
 	     ctx->pixel_frames ? (double)ctx->pixel_ns / (double)ctx->pixel_frames / 1e6 : 0.0,
 	     ctx->info.surface_path);
+	/* LAT-02: the budget, a line at a time, for a script reading the log. */
+	{
+		char budget[2048];
+		latency_text(ctx, &stats, budget, sizeof(budget));
+		for (char *line = budget; line && *line;) {
+			char *end = strchr(line, '\n');
+			if (end)
+				*end = '\0';
+			blog(LOG_INFO, "[lunalux] %s", line);
+			line = end ? end + 1 : NULL;
+		}
+	}
 	if (stats.audio_frames_pushed || stats.audio_frames_dropped) {
 		/* A word rather than "-inf dBFS" for the one case this number
 		 * exists to catch. */
@@ -1887,6 +1926,8 @@ static bool output_start(void *data)
 	ctx->frames_unpackable = 0;
 	ctx->pixel_ns = 0;
 	ctx->pixel_frames = 0;
+	/* LAT-02: this transmission's budget is measured from its own start. */
+	ll_trace_reset();
 	ctx->pixel_ns_checked = 0;
 	ctx->pixel_frames_checked = 0;
 	ctx->last_pixel_ms = 0.0;
@@ -2209,9 +2250,31 @@ static void send_planar(struct lunalux_output *ctx, struct video_data *frame)
 					   : lunalux_last_error());
 }
 
+/*
+ * LAT-02: this canvas frame, by its latency-pattern counter, against when
+ * OBS rendered it (`frame->timestamp`, on `os_gettime_ns`'s clock), when
+ * the output was given it and when it reached the sender's queue. See
+ * `latency-trace.h`; a canvas without the pattern costs the read.
+ */
+static void trace_canvas(const struct lunalux_output *ctx, const struct video_data *frame,
+			 uint64_t seen_ns)
+{
+	const uint64_t queued_ns = os_gettime_ns();
+	enum ll_strip_samples samples = LL_STRIP_U16_10BIT;
+	if (ctx->planar_from == VIDEO_FORMAT_I444)
+		samples = LL_STRIP_U8;
+	else if (ctx->planar_from == VIDEO_FORMAT_P416)
+		samples = LL_STRIP_U16;
+	uint32_t counter = 0;
+	const bool found = ll_strip_read(frame->data[0], frame->linesize[0], ctx->info.width,
+					 ctx->info.height, samples, &counter);
+	ll_trace_output_frame(found, counter, frame->timestamp, seen_ns, queued_ns);
+}
+
 static void output_raw_video(void *data, struct video_data *frame)
 {
 	struct lunalux_output *ctx = data;
+	const uint64_t seen_ns = os_gettime_ns();
 
 	pthread_mutex_lock(&ctx->frame_lock);
 	/* OBS-17: the sound alone takes no frames — its capture asks for audio
@@ -2225,6 +2288,7 @@ static void output_raw_video(void *data, struct video_data *frame)
 
 	if (ctx->planar_from != VIDEO_FORMAT_NONE) {
 		send_planar(ctx, frame);
+		trace_canvas(ctx, frame, seen_ns);
 		pthread_mutex_unlock(&ctx->frame_lock);
 		return;
 	}
@@ -2262,6 +2326,7 @@ static void output_raw_video(void *data, struct video_data *frame)
 	ctx->pixel_ns += os_gettime_ns() - began;
 	ctx->pixel_frames++;
 	lunalux_sender_submit(ctx->sender, &out);
+	trace_canvas(ctx, frame, seen_ns);
 	pthread_mutex_unlock(&ctx->frame_lock);
 }
 
@@ -3494,14 +3559,19 @@ static void details_text(char *out, size_t len)
 			 "\n\nReal-time reservation: NOT granted. A busy Mac can starve the "
 			 "sender's thread. See the OBS log at start for what to try.");
 
+	/* LAT-02: where a frame's time goes on this machine, when the latency
+	 * pattern is on the canvas. */
+	char latency[2048];
+	latency_text(ctx, &stats, latency, sizeof(latency));
+
 	snprintf(out, len,
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s%s\n\n%s",
+		 "kernel %" PRIu64 ".%s%s%s\n\n%s\n\n%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
 		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound,
-		 reservation, nmos);
+		 reservation, latency, nmos);
 }
 
 /* The whole panel as text: the four lines, then Details. What the test

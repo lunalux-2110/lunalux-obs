@@ -76,6 +76,7 @@
 #include "codec-choice.h"
 #include "source-state.h"
 #include "panel.h"
+#include "latency-trace.h"
 
 #include <obs-module.h>
 #include <graphics/vec2.h>
@@ -207,6 +208,13 @@ struct lunalux_source {
 	uint64_t frames_skipped;
 	uint64_t last_frame_ns;
 	bool blanked;
+
+	/* LAT-02: the engine's clock against OBS's — `os_gettime_ns` minus the
+	 * engine's reading, taken once a second — so a frame's first-packet
+	 * stamp can be put on OBS's clock. 0 until the first reading. */
+	int64_t engine_offset_ns;
+	bool have_engine_offset;
+	uint64_t trace_due_ns;
 
 	/* OBS-09: the stream's audio, NULL when it has none or it would not
 	 * open — `audio_status` says which. */
@@ -1125,6 +1133,48 @@ static void lunalux_source_tick(void *data, float seconds)
 	pump_audio(ctx);
 }
 
+/*
+ * LAT-02: the frame just handed to OBS, noted by its latency-pattern
+ * counter (`latency-trace.h`) with when its first packet arrived — on OBS's
+ * clock, through the engine-clock offset this keeps — and when OBS was
+ * given it. Once a second, the offset is read again and the receiver's own
+ * figures are noted. A frame without the strip costs the read and nothing
+ * else.
+ */
+static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
+{
+	const uint64_t pushed_ns = os_gettime_ns();
+	if (pushed_ns >= ctx->trace_due_ns) {
+		ctx->trace_due_ns = pushed_ns + 1000000000ULL;
+		LlEngine *engine = lunalux_engine();
+		int64_t engine_now = 0;
+		const uint64_t before = os_gettime_ns();
+		if (engine && lunalux_engine_now_ns(engine, &engine_now) == LL_OK) {
+			const uint64_t after = os_gettime_ns();
+			ctx->engine_offset_ns = (int64_t)(before + (after - before) / 2) - engine_now;
+			ctx->have_engine_offset = true;
+		}
+		LlReceiverStats stats;
+		if (lunalux_receiver_stats(ctx->receiver, &stats) == LL_OK) {
+			const struct ll_trace_receive receive = {
+				.compressed = stats.compressed != 0,
+				.latency_mean_ns = stats.latency_mean_ns,
+				.decode_wait_mean_ns = stats.decode_wait_mean_ns,
+				.decode_mean_ns = stats.decode_mean_ns,
+				.pack_mean_ns = stats.pack_mean_ns,
+			};
+			ll_trace_source_receive(&receive);
+		}
+	}
+	uint32_t counter;
+	if (!ll_strip_read(ctx->image.plane[0], ctx->image.linesize[0], ctx->image.width,
+			   ctx->image.height, LL_STRIP_U16_10BIT, &counter))
+		return;
+	const int64_t first_packet = ctx->have_engine_offset ? arrival_ns + ctx->engine_offset_ns
+							      : 0;
+	ll_trace_source_frame(counter, first_packet > 0 ? (uint64_t)first_packet : 0, pushed_ns);
+}
+
 static void tick_video(struct lunalux_source *ctx)
 {
 	LlVideoFrame frame;
@@ -1205,6 +1255,7 @@ static void tick_video(struct lunalux_source *ctx)
 	/* libobs copies the frame into its own async cache, so the image
 	 * buffer is reusable the moment this returns. */
 	obs_source_output_video2(ctx->source, &out);
+	trace_frame(ctx, frame.arrival_ns);
 
 	/* The first frame of a stream, or the first since it went: the
 	 * Status line changes, and this is the size to remember. */
