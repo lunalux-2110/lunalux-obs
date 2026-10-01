@@ -1,0 +1,9 @@
+17:48  up 1 day, 11:52, 2 users, load averages: 4.78 8.03 7.17
+ %CPU COMM
+ 81.0 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 13.4 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
+  8.4 /usr/libexec/avconferenced
+  6.9 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
+  5.9 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  4.7 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  3.1 /usr/sbin/bluetoothd
