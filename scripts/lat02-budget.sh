@@ -252,7 +252,7 @@ for n in 1 2 3; do
         grep '^frames_behind=' | cut -d= -f2)
     READS="$READS ${r:-?}"
 done
-BUILD=$(grep -o "\[lunalux\] [^|]*build[^|]*" "$OUT/obs.log" | head -1)
+BUILD=$(grep -o "\[lunalux\] loaded version .*" "$OUT/obs.log" | head -1 | sed 's/\[lunalux\] //')
 {
     echo "# LAT-02 — $IN in, $OUT_CODEC out through OBS ($STAMP)${LABEL:+ — $LABEL}"
     echo
