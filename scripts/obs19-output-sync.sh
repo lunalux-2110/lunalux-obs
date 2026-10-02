@@ -3,6 +3,7 @@
 # machine, unattended.
 #
 #   scripts/obs19-output-sync.sh [--margins "low normal high"] [--seconds 30]
+#                                [--out raw|pyrowave] [--low-latency-audio]
 #                                [--pattern-on HOST] [--reader-on HOST]
 #                                [--label TEXT] [--env NAME=VALUE ...]
 #
@@ -40,7 +41,16 @@
 # source adds is then the difference between the two.
 #
 # `--env NAME=VALUE` sets a variable in OBS's environment for every run (an
-# experiment's switch: LUNALUX_OBS_FRAME_QUEUE=4 is OBS-15's video queue).
+# experiment's switch: LUNALUX_OBS_FRAME_QUEUE=4 is OBS-15's video queue,
+# LUNALUX_OBS_AUDIO_FROM_RAW=1 is the sound through libobs's raw output as
+# before OBS-20).
+#
+# `--out pyrowave` sends the picture compressed (OBS-20): the reader decodes
+# it and reads the flash off the decoded frame (`probe live --sync-test` on
+# a compressed description). `--low-latency-audio` turns on OBS's
+# Settings → Advanced → Low-latency audio buffering mode for the run (put
+# back with the rest of the owner's configuration); the output's log says
+# what libobs reported.
 # Evidence: docs/evidence/obs-19-<stamp>/, a README.md with the table.
 set -u
 
@@ -52,6 +62,8 @@ SECONDS_EACH=30
 PATTERN_HOST=the-brain
 READER_HOST=lab-brat
 LABEL=""
+OUT_CODEC=raw
+LOW_LATENCY_AUDIO=""
 OBS_ENV=()
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -60,6 +72,8 @@ while [ $# -gt 0 ]; do
         --pattern-on) PATTERN_HOST="$2"; shift 2 ;;
         --reader-on) READER_HOST="$2"; shift 2 ;;
         --label) LABEL="$2"; shift 2 ;;
+        --out) OUT_CODEC="$2"; shift 2 ;;
+        --low-latency-audio) LOW_LATENCY_AUDIO=1; shift ;;
         --env)
             case "$2" in
                 [A-Z_]*=*) OBS_ENV+=("$2") ;;
@@ -72,6 +86,8 @@ done
 for margin in $MARGINS; do
     case "$margin" in low|normal|high) ;; *) echo "obs19: --margins takes low, normal, high" >&2; exit 2 ;; esac
 done
+case "$OUT_CODEC" in raw|pyrowave) ;; *) echo "obs19: --out raw|pyrowave" >&2; exit 2 ;; esac
+CODEC_DIR="${LUNALUX_CODEC_DIR:-$HOME/Library/Application Support/LunaLux/codecs}"
 # One run per margin of --seconds is the brief's own allowance; longer is a
 # person's run, not a session's (the bench-run rule).
 [ "$SECONDS_EACH" -le 45 ] 2>/dev/null || { echo "obs19: --seconds is at most 45" >&2; exit 2; }
@@ -98,7 +114,7 @@ SCENE_FILE="$OBS_DIR/basic/scenes/$NAME.json"
 PROFILE_DIR="$OBS_DIR/basic/profiles/$NAME"
 
 STAMP="$(date +%Y%m%d-%H%M%S)"
-OUT="$REPO/docs/evidence/obs-19-$STAMP"
+OUT="$REPO/docs/evidence/obs-19-$STAMP$([ "$OUT_CODEC" = raw ] || echo "-$OUT_CODEC")$([ -n "$LOW_LATENCY_AUDIO" ] && echo "-lowlatency")"
 WORK="$REPO/build/obs19-$STAMP"
 PLUGIN_BACKUP="$WORK/installed-before.plugin"
 REMOTE="obs19-$STAMP"
@@ -244,6 +260,33 @@ config = json.load(open(sys.argv[1]))
 config.update(server_enabled=True, auth_required=False, server_port=4455)
 json.dump(config, open(sys.argv[1], "w"), indent=2)
 PY
+# OBS-20: OBS's Low-latency audio buffering mode, in both of the files OBS
+# keeps settings in (owner_config_save has them; restored on exit).
+if [ -n "$LOW_LATENCY_AUDIO" ]; then
+    for ini in "$OBS_DIR/user.ini" "$OBS_DIR/global.ini"; do
+        python3 - "$ini" <<'PY'
+import os, sys
+path = sys.argv[1]
+lines = open(path).read().splitlines() if os.path.exists(path) else []
+out, in_audio, done = [], False, False
+for line in lines:
+    if line.startswith("["):
+        if in_audio and not done:
+            out.append("LowLatencyAudioBuffering=true")
+            done = True
+        in_audio = line.strip() == "[Audio]"
+    if in_audio and line.startswith("LowLatencyAudioBuffering="):
+        line, done = "LowLatencyAudioBuffering=true", True
+    out.append(line)
+if in_audio and not done:
+    out.append("LowLatencyAudioBuffering=true")
+    done = True
+if not done:
+    out += ["", "[Audio]", "LowLatencyAudioBuffering=true"]
+open(path, "w").write("\n".join(out) + "\n")
+PY
+    done
+fi
 if [ -d "$INSTALLED" ]; then mv "$INSTALLED" "$PLUGIN_BACKUP"; fi
 PLUGIN_SWAPPED=1
 mkdir -p "$(dirname "$INSTALLED")" "$PROFILE_DIR" "$PLUGIN_CONFIG_DIR"
@@ -256,9 +299,9 @@ python3 "$REPO/scripts/make_scene.py" --out "$SCENE_FILE" --collection "$NAME" \
 
 for margin in $MARGINS; do
     echo "=== margin $margin: OBS's output with its sound to $OBS_DEST ==="
-    python3 - "$OUTPUT_CONFIG" "$OBS_DEST" "$IFACE" "$margin" <<'PY'
+    python3 - "$OUTPUT_CONFIG" "$OBS_DEST" "$IFACE" "$margin" "$OUT_CODEC" <<'PY'
 import json, os, sys
-path, destination, iface, margin = sys.argv[1:5]
+path, destination, iface, margin, codec = sys.argv[1:6]
 settings = {}
 if os.path.exists(path):
     try:
@@ -266,14 +309,15 @@ if os.path.exists(path):
     except Exception:
         settings = {}
 settings.update({"destination": destination, "interface": iface, "send": True,
-                 "video": True, "codec": "raw", "audio": True, "audio_destination": "",
+                 "video": True, "codec": codec, "bpp": 4.0, "audio": True,
+                 "audio_destination": "",
                  "audio_channels": 2, "audio_shape": "2110", "audio_margin": margin,
                  "large_packets": False,
                  "label": "LunaLux OBS-19"})
 json.dump(settings, open(path, "w"), indent=4)
 PY
     rm -f "$OBS_DIR/.sentinel/"run_* "$PROGRAM_SDP" 2>/dev/null
-    env ${OBS_ENV[@]+"${OBS_ENV[@]}"} \
+    env ${OBS_ENV[@]+"${OBS_ENV[@]}"} LUNALUX_CODEC_DIR="$CODEC_DIR" \
         /Applications/OBS.app/Contents/MacOS/OBS --collection "$NAME" --profile "$NAME" \
         --scene Program --disable-updater --disable-shutdown-check > "$OUT/obs-$margin.log" 2>&1 &
     OBS_PID=$!
@@ -294,13 +338,17 @@ PY
     for _ in $(seq 1 30); do kill -0 "$OBS_PID" 2>/dev/null || break; sleep 0.5; done
     kill -9 "$OBS_PID" 2>/dev/null
     OBS_PID=""
+    # OBS's own log file too: libobs's "adding N milliseconds of audio
+    # buffering" is written there (OBS-19), not always to stdout.
+    newest=$(ls -t "$OBS_DIR/logs/"*.txt 2>/dev/null | head -1)
+    [ -n "$newest" ] && cp "$newest" "$OUT/obs-$margin-file.log"
 done
 
 echo "=== reading ==="
 BUILD=$(grep -ho "\[lunalux\] loaded version .*" "$OUT"/obs-*.log | head -1 | sed 's/\[lunalux\] //')
-python3 - "$OUT" "$MARGINS" "$STAMP" "$LABEL" "${OBS_ENV[*]:-}" "$PATTERN_HOST" "$READER_HOST" "$(hostname -s)" "${BUILD:-}" <<'PY' > "$OUT/README.md"
+python3 - "$OUT" "$MARGINS" "$STAMP" "$LABEL" "${OBS_ENV[*]:-}" "$PATTERN_HOST" "$READER_HOST" "$(hostname -s)" "${BUILD:-}" "$OUT_CODEC" "${LOW_LATENCY_AUDIO:-}" <<'PY' > "$OUT/README.md"
 import json, os, re, sys
-out, margins, stamp, label, env, pattern_host, reader_host, here, build = sys.argv[1:10]
+out, margins, stamp, label, env, pattern_host, reader_host, here, build, codec, lowlat = sys.argv[1:12]
 
 def summary(margin):
     path = os.path.join(out, f"sync-{margin}.jsonl")
@@ -317,17 +365,22 @@ def cell(spread):
             f"{spread['max_ms']:+.1f}){mark}")
 
 def obs_line(margin, pattern):
-    try:
-        text = open(os.path.join(out, f"obs-{margin}.log"), errors="replace").read()
-    except OSError:
-        return ""
+    text = ""
+    for name in (f"obs-{margin}.log", f"obs-{margin}-file.log"):
+        try:
+            text += open(os.path.join(out, name), errors="replace").read()
+        except OSError:
+            pass
     found = re.findall(pattern, text)
     return found[-1] if found else ""
 
 print(f"# OBS-19 — lip-sync through the OBS output ({stamp}){' — ' + label if label else ''}")
 print()
 print(f"`pattern sync-test` on {pattern_host} → OBS's LunaLux source on {here} → OBS's "
-      f"LunaLux output (raw, 2 ch) → `probe live --sync-test` on {reader_host}. 1920x1080@60.")
+      f"LunaLux output ({'PyroWave at 4 bpp, decoded by the reader' if codec == 'pyrowave' else 'raw'}, 2 ch) "
+      f"→ `probe live --sync-test` on {reader_host}. 1920x1080@60.")
+if lowlat:
+    print("OBS's Low-latency audio buffering mode: on for these runs.")
 print("Positive: the sound is late. One frame is 16.7 ms.")
 if env:
     print(f"\nOBS environment: `{env}`")
@@ -346,7 +399,9 @@ print(f"Plugin: {build or '—'}")
 print()
 for margin in margins.split():
     print(f"- **{margin}**: {obs_line(margin, r'transmission ended: .*') or '—'}")
-    for pattern in (r'Lip-sync: .*?(?= \[|$)', r'audio clock over the run: .*?(?= \[|$)'):
+    for pattern in (r'Lip-sync: .*?(?= \[|$)', r'audio clock over the run: .*?(?= \[|$)',
+                    r'sound: .*?(?= \[|$)', r"OBS's audio buffering: .*?(?= \[|$)",
+                    r'take: .*?(?= \[|$)', r'adding \d+ milliseconds of audio buffering.*?(?= \(source|$)'):
         line = obs_line(margin, pattern)
         if line:
             print(f"  - {line}")
