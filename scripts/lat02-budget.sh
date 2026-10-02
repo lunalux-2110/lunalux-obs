@@ -109,7 +109,9 @@ gate_lock_acquire
 echo "LAT-02 measuring through OBS (lat02-budget.sh, pid $$) since $(date '+%H:%M:%S')" > "$GATE_LOCK_INFO"
 quiet=0; waited=0
 while [ $quiet -lt 20 ]; do
-    if pgrep -xq 'cargo|rustc|cargo-nextest'; then
+    # LAT-03: a test binary still running after its gate let go spoils a
+    # run as surely as a build does.
+    if pgrep -xq 'cargo|rustc|cargo-nextest' || pgrep -fq '^/[^ ]*/target/[a-z]*/deps/'; then
         quiet=0
         [ $((waited % 30)) -eq 0 ] &&
             echo "lat02: waiting for a quiet Mac — a build is running (${waited}s)" >&2
