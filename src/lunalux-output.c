@@ -1551,7 +1551,7 @@ static double megabits_per_second(const struct lunalux_output *ctx, const LlSend
  * LAT-02: the latency budget — this machine's stages, from the trace and
  * the sender's own figures — as `ll_budget_text` writes it.
  */
-static struct ll_trace_send send_of(const LlSenderStats *stats)
+static struct ll_trace_send send_of(const struct lunalux_output *ctx, const LlSenderStats *stats)
 {
 	const struct ll_trace_send send = {
 		.running = true,
@@ -1573,7 +1573,7 @@ static struct ll_trace_send send_of(const LlSenderStats *stats)
 static void latency_text(const struct lunalux_output *ctx, const LlSenderStats *stats, char *out,
 			 size_t len)
 {
-	const struct ll_trace_send send = send_of(stats);
+	const struct ll_trace_send send = send_of(ctx, stats);
 	const uint64_t period_ns =
 		ctx->info.fps_num ? 1000000000ULL * ctx->info.fps_den / ctx->info.fps_num : 0;
 	struct ll_budget budget;
@@ -1596,7 +1596,7 @@ static void log_stages(struct lunalux_output *ctx, uint64_t now_ns)
 	LlSenderStats stats = {0};
 	if (lunalux_sender_stats(ctx->sender, &stats) != LL_OK)
 		return;
-	const struct ll_trace_send send = send_of(&stats);
+	const struct ll_trace_send send = send_of(ctx, &stats);
 	struct ll_output_meters trace;
 	ll_trace_output_meters(&trace);
 	struct ll_stages record;
