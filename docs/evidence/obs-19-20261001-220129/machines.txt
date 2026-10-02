@@ -1,0 +1,22 @@
+## prawnstar
+22:01  up 1 day, 16:05, 2 users, load averages: 6.55 12.45 11.57
+ %CPU COMM
+ 77.4 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+  3.3 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
+  1.4 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
+  1.0 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude
+  1.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+  0.8 /usr/sbin/bluetoothd
+  0.8 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
+
+## the-brain
+ 22:01:53 up 6 days,  3:00,  3 users,  load average: 0.24, 2.37, 2.13
+%CPU COMMAND
+ 8.3 sshd-session
+ 7.6 gnome-shell
+ 5.0 firefox
+ 2.2 lunalux-bench
+ 2.0 localsearch-3
+
+## lab-brat
+22:01  up 6 days,  3:03, 1 user, load averages: 1.22 1.28 1.25
