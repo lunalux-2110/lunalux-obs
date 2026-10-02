@@ -92,8 +92,9 @@ struct ll_trace_receive {
 /*
  * What the output's sender says about its own share (`LlSenderStats`): how
  * long a frame sat in its queue; the mean from taking a frame to its slot;
- * the encode inside that; and how many slots it moved a frame on from
- * (MV-25).
+ * the encode inside that; how many slots it moved a frame on from
+ * (MV-25); and whether it takes live, and how many frames that passed over
+ * for a newer one (LAT-03).
  */
 struct ll_trace_send {
 	bool running;
@@ -106,6 +107,8 @@ struct ll_trace_send {
 	uint64_t slots_deferred;
 	uint64_t slots_skipped;
 	uint64_t frames_sent;
+	bool live;
+	uint64_t frames_superseded;
 };
 
 /* The run so far, as `ll_trace_budget` reads it. */
