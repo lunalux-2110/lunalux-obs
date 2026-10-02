@@ -1,0 +1,9 @@
+ 5:17  up 1 day, 23:21, 2 users, load averages: 9.75 13.22 12.93
+ %CPU COMM
+ 92.9 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 76.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+ 73.6 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+  6.2 /usr/libexec/avconferenced
+  5.3 /usr/libexec/textunderstandingd
+  4.7 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  4.3 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer

@@ -1,0 +1,9 @@
+ 5:39  up 1 day, 23:42, 2 users, load averages: 7.25 9.45 11.55
+ %CPU COMM
+ 81.8 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 14.1 /usr/libexec/searchpartyd
+ 10.9 /sbin/launchd
+ 10.3 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  7.2 /usr/libexec/trustd
+  5.1 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+  3.9 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude

@@ -1,0 +1,5 @@
+/Users/engineer/Desktop/Project 2110/worktrees/LAT-03-obs/build/obs15-acceptance-20261002-060933/audio.pcap: is the tone unbroken?
+  60679 packets, 16 channels, timestamp step 12; 364074 of 721530 sample frames captured (50%), 15.0 s
+  wire 1 (500 Hz): 248506 consecutive triples checked, 0 breaks, worst residual 8.1e-05 of the tone
+  wire 2 (1000 Hz): 248506 consecutive triples checked, 0 breaks, worst residual 6.8e-05 of the tone
+  the tone is unbroken wherever the capture can see
