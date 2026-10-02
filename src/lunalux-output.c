@@ -190,6 +190,11 @@
 #define AUDIO_MARGIN_LOW "low"
 #define AUDIO_MARGIN_NORMAL "normal"
 #define AUDIO_MARGIN_HIGH "high"
+/* OBS-20: the take — Lowest latency (live, the default) or Smoothest
+ * (queued: every frame, in order). */
+#define S_TAKE "take"
+#define TAKE_LIVE "live"
+#define TAKE_QUEUED "queued"
 
 /* How long the programme may be digital silence before the log and the
  * panel say so. Long enough that a pause between cues is not an alarm;
@@ -451,6 +456,20 @@ struct lunalux_output {
 	uint32_t payload_budget;
 	/* LAT-03: the take the running transmission was started with. */
 	uint32_t take;
+	/* OBS-20: the sound straight from OBS's mix (`audio_output_connect`),
+	 * not through libobs's raw output, which holds back up to a block. The
+	 * mix and mixer it is connected to, and the conversion it asked for —
+	 * `mix_connected` is written only on OBS's output thread (start and
+	 * stop), before capture begins and after it ends. */
+	audio_t *mix_audio;
+	size_t mix_index;
+	bool mix_connected;
+	struct audio_convert_info mix_conversion;
+	/* OBS-20: OBS's audio buffering when this transmission started —
+	 * fixed (Settings → Advanced → Low-latency audio buffering mode) or
+	 * free to grow at runtime — and its ceiling. */
+	bool fixed_buffering;
+	uint32_t max_buffering_ms;
 	/* When the transmission started, for the bit rate in the panel. */
 	uint64_t started_ns;
 	/* The encoder's cost, judged once a second on the node thread (the
@@ -672,10 +691,12 @@ static void output_defaults(obs_data_t *settings)
 	 * choice for a converter, not something to hand somebody who asked
 	 * for stereo. */
 	obs_data_set_default_string(settings, S_AUDIO_SHAPE, AUDIO_SHAPE_2110);
-	/* OBS-15: banked enough to shrug off the pauses the 2026-09-26 soak
-	 * found ordinary, without a new operator ever having to find the
-	 * setting. */
-	obs_data_set_default_string(settings, S_AUDIO_MARGIN, AUDIO_MARGIN_NORMAL);
+	/* OBS-20, the owner's ruling: Low, the least delay. An output that
+	 * saved Normal or High keeps it; one that never chose gets Low. Normal
+	 * and High are for machines that pause (OBS-15's soak). */
+	obs_data_set_default_string(settings, S_AUDIO_MARGIN, AUDIO_MARGIN_LOW);
+	/* OBS-20: the live take (LAT-03), the owner's lean. */
+	obs_data_set_default_string(settings, S_TAKE, TAKE_LIVE);
 	/* OBS-10: uncompressed unless somebody chooses otherwise, which is
 	 * what every converter on a plant can take. 4 bpp is camera
 	 * content's working figure and the wall's `--resend-bpp` default. */
@@ -1061,10 +1082,31 @@ static uint32_t frame_queue_frames(void)
  */
 #define TAKE_ENV "LUNALUX_OBS_TAKE"
 
-static uint32_t take_wanted(void)
+/* OBS-20: the take setting, *Lowest latency* (live) or *Smoothest*
+ * (queued), unless TAKE_ENV says otherwise for a comparison run. */
+static uint32_t take_wanted(obs_data_t *settings)
 {
 	const char *forced = getenv(TAKE_ENV);
-	return forced && strcmp(forced, "queued") == 0 ? LL_TAKE_QUEUED : LL_TAKE_LIVE;
+	const char *take = forced && *forced ? forced : obs_data_get_string(settings, S_TAKE);
+	return take && strcmp(take, TAKE_QUEUED) == 0 ? LL_TAKE_QUEUED : LL_TAKE_LIVE;
+}
+
+/*
+ * OBS-20: the sound straight from OBS's mix, not through libobs's raw
+ * output. That path (`default_raw_audio_callback`) pushes each mix block
+ * into a buffer and hands on only what is *more* than one block, so up to
+ * a block (21.3 ms at 48 kHz) waits there for the next. Connected to the
+ * mix directly, each block arrives as it is mixed.
+ *
+ * `LUNALUX_OBS_AUDIO_FROM_RAW=1` takes it through the raw output, as
+ * before OBS-20, for a comparison run.
+ */
+#define AUDIO_FROM_RAW_ENV "LUNALUX_OBS_AUDIO_FROM_RAW"
+
+static bool audio_from_mix_wanted(void)
+{
+	const char *forced = getenv(AUDIO_FROM_RAW_ENV);
+	return !(forced && strcmp(forced, "1") == 0);
 }
 
 /*
@@ -1146,7 +1188,7 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 		config->audio_ring_ms = margin.ring_ms;
 		config->frame_queue_frames = frame_queue_frames();
 	}
-	config->take = take_wanted();
+	config->take = take_wanted(settings);
 	/* OBS-10: the codec, where plugins are, and the rate. Ignored by the
 	 * engine for an uncompressed sender. */
 	config->codec = codec_of(settings);
@@ -1238,6 +1280,8 @@ static void carriage_of(obs_data_t *settings, struct ll_carriage *out)
 	snprintf(out->shape, sizeof(out->shape), "%s", shape ? shape : "");
 	const char *margin = obs_data_get_string(settings, S_AUDIO_MARGIN);
 	snprintf(out->margin, sizeof(out->margin), "%s", margin ? margin : "");
+	snprintf(out->take, sizeof(out->take), "%s",
+		 take_wanted(settings) == LL_TAKE_QUEUED ? TAKE_QUEUED : TAKE_LIVE);
 }
 
 /*
@@ -1727,6 +1771,8 @@ static void log_session_summary(struct lunalux_output *ctx)
 	}
 }
 
+static void output_mix_audio(void *param, size_t mix_idx, struct audio_data *frames);
+
 static bool output_start(void *data)
 {
 	struct lunalux_output *ctx = data;
@@ -1851,6 +1897,8 @@ static bool output_start(void *data)
 		/* OBS-18: what the engine was told, not what the box says now. */
 		ctx->payload_budget = ctx->video_on ? config.payload_budget : 0;
 		ctx->take = config.take;
+		snprintf(carriage.take, sizeof(carriage.take), "%s",
+			 config.take == LL_TAKE_QUEUED ? TAKE_QUEUED : TAKE_LIVE);
 		carriage.large_packets = ctx->video_on && config.payload_budget != 0;
 		carriage.audio = ctx->info.audio_channels != 0;
 	}
@@ -1929,6 +1977,17 @@ static bool output_start(void *data)
 			.allow_clipping = false,
 		};
 		obs_output_set_audio_conversion(ctx->output, &audio);
+		ctx->mix_conversion = audio;
+	}
+
+	/* OBS-20: OBS's audio buffering, read once at start for the log and
+	 * Details — fixed at its ceiling in Low-latency audio buffering mode,
+	 * otherwise grown by libobs whenever a source is late. */
+	{
+		struct obs_audio_info2 oai2 = {0};
+		const bool known = obs_get_audio_info2(&oai2);
+		ctx->fixed_buffering = known && oai2.fixed_buffering;
+		ctx->max_buffering_ms = known ? oai2.max_buffering_ms : 0;
 	}
 
 	/* The frame the fan-out writes into, sized once here because
@@ -2054,8 +2113,15 @@ static bool output_start(void *data)
 	if (ctx->video_on)
 		obs_output_set_video_conversion(ctx->output, &conversion);
 	/* OBS-17: the sound alone asks libobs for the sound alone, so no frame
-	 * is ever converted for a picture nobody is sending. */
-	const uint32_t capture = ctx->video_on ? 0 : OBS_OUTPUT_AUDIO;
+	 * is ever converted for a picture nobody is sending. OBS-20: with the
+	 * sound from the mix, a picture asks for the picture alone, so libobs's
+	 * raw output never buffers sound nobody takes from it. The sound alone
+	 * still begins audio capture — the output is active on it — and
+	 * ignores what comes (`output_raw_audio`). */
+	const bool from_mix = ctx->audio_channels && audio_from_mix_wanted();
+	const uint32_t capture = !ctx->video_on ? OBS_OUTPUT_AUDIO
+				 : from_mix	 ? OBS_OUTPUT_VIDEO
+						 : 0;
 
 	if (!obs_output_can_begin_data_capture(ctx->output, capture)) {
 		lunalux_sender_free(sender);
@@ -2115,7 +2181,34 @@ static bool output_start(void *data)
 	pthread_mutex_unlock(&advert.lock);
 	lunalux_string_free(sdp);
 
+	/* OBS-20: connected before capture begins, so the sound never comes
+	 * through both doors at once. */
+	ctx->mix_connected = false;
+	if (from_mix) {
+		ctx->mix_audio = obs_output_audio(ctx->output);
+		ctx->mix_index = obs_output_get_mixer(ctx->output);
+		ctx->mix_connected = ctx->mix_audio &&
+				     audio_output_connect(ctx->mix_audio, ctx->mix_index,
+							  &ctx->mix_conversion, output_mix_audio, ctx);
+		if (!ctx->mix_connected) {
+			lunalux_sender_free(ctx->sender);
+			ctx->sender = NULL;
+			set_status(ctx, "OBS would not hand this output its sound. See the OBS log.");
+			blog(LOG_WARNING,
+			     "[lunalux] audio_output_connect refused mixer %zu; not sending. "
+			     "%s=1 takes the sound through libobs's raw output instead.",
+			     ctx->mix_index, AUDIO_FROM_RAW_ENV);
+			obs_output_set_last_error(ctx->output, ctx->status);
+			GIVE_BACK_CLOCK();
+			return false;
+		}
+	}
+
 	if (!obs_output_begin_data_capture(ctx->output, capture)) {
+		if (ctx->mix_connected) {
+			audio_output_disconnect(ctx->mix_audio, ctx->mix_index, output_mix_audio, ctx);
+			ctx->mix_connected = false;
+		}
 		lunalux_sender_free(ctx->sender);
 		ctx->sender = NULL;
 		set_status(ctx, "OBS refused to hand this output its video.");
@@ -2240,8 +2333,25 @@ static bool output_start(void *data)
 		     ctx->audio_destination);
 		blog(LOG_INFO,
 		     "[lunalux] audio safety margin: %s (~%.0f ms banked ahead of the wire).",
-		     carriage.margin[0] ? carriage.margin : AUDIO_MARGIN_NORMAL, margin.target_ms);
+		     carriage.margin[0] ? carriage.margin : AUDIO_MARGIN_LOW, margin.target_ms);
+		blog(LOG_INFO, "[lunalux] sound: %s.",
+		     ctx->mix_connected ? "straight from OBS's mix"
+					: "through libobs's raw output (" AUDIO_FROM_RAW_ENV "=1)");
+		if (ctx->fixed_buffering)
+			blog(LOG_INFO,
+			     "[lunalux] OBS's audio buffering: fixed at %u ms (Low-latency audio "
+			     "buffering mode).",
+			     ctx->max_buffering_ms);
+		else
+			blog(LOG_INFO,
+			     "[lunalux] OBS's audio buffering: grows at runtime when a source is late, "
+			     "up to %u ms (Low-latency audio buffering mode is off).",
+			     ctx->max_buffering_ms);
 	}
+	if (ctx->video_on)
+		blog(LOG_INFO, "[lunalux] take: %s.",
+		     ctx->take == LL_TAKE_LIVE ? "lowest latency (live)"
+					       : "smoothest (queued: every frame, in order)");
 	/* The SDP in the log, in full, and in a file beside the settings: it
 	 * is what somebody on the other end needs, and there should be
 	 * somewhere to get it that is not a log. */
@@ -2278,6 +2388,13 @@ static void output_stop(void *data, uint64_t ts)
 	pthread_mutex_lock(&ctx->frame_lock);
 	ctx->drift_frozen = true;
 	pthread_mutex_unlock(&ctx->frame_lock);
+	/* OBS-20: libobs calls the mix's inputs under the mix's lock, so once
+	 * this returns no block is still in `take_sound`. Not under
+	 * `frame_lock`, which `take_sound` takes. */
+	if (ctx->mix_connected) {
+		audio_output_disconnect(ctx->mix_audio, ctx->mix_index, output_mix_audio, ctx);
+		ctx->mix_connected = false;
+	}
 	obs_output_end_data_capture(ctx->output);
 
 	/* The counters are read before the handle is taken away, because the
@@ -2632,7 +2749,7 @@ static void log_drift(const struct lunalux_drift_report *r, bool whole_run, doub
  * only what it has room for, and the loop keeps its level where neither
  * wall is near (see `audio-drift.h`).
  */
-static void output_raw_audio(void *data, struct audio_data *frames)
+static void take_sound(void *data, struct audio_data *frames)
 {
 	struct lunalux_output *ctx = data;
 
@@ -2810,6 +2927,24 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		     SILENCE_REPORT_SECONDS);
 	if (say_back)
 		blog(LOG_INFO, "[lunalux] OBS's programme audio has sound again.");
+}
+
+/* libobs's raw output's sound — taken only when the mix is not connected
+ * (LUNALUX_OBS_AUDIO_FROM_RAW=1), or not at all. */
+static void output_raw_audio(void *data, struct audio_data *frames)
+{
+	struct lunalux_output *ctx = data;
+	if (ctx->mix_connected)
+		return;
+	take_sound(data, frames);
+}
+
+/* OBS-20: OBS's mix, block by block as it is mixed (`audio_output_connect`
+ * in `output_start`). The same handling as ever; only the door differs. */
+static void output_mix_audio(void *param, size_t mix_idx, struct audio_data *frames)
+{
+	UNUSED_PARAMETER(mix_idx);
+	take_sound(param, frames);
 }
 
 static void output_update(void *data, obs_data_t *settings)
@@ -3857,6 +3992,19 @@ static void details_text(char *out, size_t len)
 	}
 	pthread_mutex_unlock(&ctx->frame_lock);
 
+	/* OBS-20: which take, and what the live one passed over; and OBS's
+	 * audio buffering, said only when it can grow under this output. */
+	char take[256] = {0};
+	if (ctx->video_on && ctx->take == LL_TAKE_LIVE)
+		snprintf(take, sizeof(take),
+			 "\n\nTake: lowest latency. Frames passed over for a newer one: %" PRIu64 ".",
+			 stats.frames_superseded);
+	else if (ctx->video_on)
+		snprintf(take, sizeof(take), "\n\nTake: smoothest — every frame, in order.");
+	char buffering[192] = {0};
+	if (ctx->audio_channels && !ctx->fixed_buffering)
+		snprintf(buffering, sizeof(buffering),
+			 "\nOBS's Low-latency audio buffering mode is off (Settings → Advanced).");
 	/* LAT-02: where a frame's time goes on this machine, when the latency
 	 * pattern is on the canvas. */
 	char latency[2048];
@@ -3866,10 +4014,10 @@ static void details_text(char *out, size_t len)
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s%s%s\n\n%s\n\n%s",
+		 "kernel %" PRIu64 ".%s%s%s%s%s%s\n\n%s\n\n%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound,
-		 lipsync, reservation, latency, nmos);
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, take, encode, sound,
+		 lipsync, buffering, reservation, latency, nmos);
 }
 
 /* The whole panel as text: the four lines, then Details. What the test
@@ -4111,6 +4259,15 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_t *bpp = obs_properties_add_float_slider(
 		video_group, S_BPP, obs_module_text("Output.Bpp"), 0.5, 12.0, 0.1);
 	obs_property_set_long_description(bpp, obs_module_text("Output.Bpp.Hint"));
+
+	/* OBS-20: the take (LAT-03). The live take sends the newest frame as
+	 * late as it can; the queued one every frame, in order. */
+	obs_property_t *take = obs_properties_add_list(video_group, S_TAKE,
+						       obs_module_text("Output.Take"),
+						       OBS_COMBO_TYPE_LIST, OBS_COMBO_FORMAT_STRING);
+	obs_property_list_add_string(take, obs_module_text("Output.Take.Live"), TAKE_LIVE);
+	obs_property_list_add_string(take, obs_module_text("Output.Take.Queued"), TAKE_QUEUED);
+	obs_property_set_long_description(take, obs_module_text("Output.Take.Help"));
 
 	obs_property_t *audio =
 		obs_properties_add_bool(audio_group, S_AUDIO, obs_module_text("Output.Audio"));
