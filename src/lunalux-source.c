@@ -108,15 +108,16 @@
  * A description with an `m=audio` line opens a second receiver beside the
  * picture's, from the same text. On every tick the source tells it which
  * video frame it just showed (`lunalux_audio_receiver_note_video`), pulls
- * every run of audio that is waiting, and hands each to OBS stamped with
- * its `present_ns` — the arrival stamp of the video made at the same
- * instant, which is exactly the stamp this source gives that video frame.
- * libobs keeps an async source's audio and video on one timeline by their
- * stamps, so that is lip-sync, by construction.
+ * every run of audio that is waiting, and hands each to OBS stamped on
+ * OBS's own clock for the moment the picture of the same instant is shown
+ * (OBS-19, `audio_stamp`): its `present_ns` — the arrival stamp of the
+ * video made at the same instant — moved onto OBS's clock, plus how long a
+ * frame takes from its first packet to OBS. The picture is drawn unbuffered
+ * by the render that pulls it, so that is lip-sync in OBS's timeline.
  *
  * OBS takes the first block's stamp and snaps later ones to contiguous
  * (see `ll_audio_may_start`), so the first block waits — at most two
- * seconds — for the pairing to be measured. Lost audio arrives filled with
+ * seconds — for the pairing to be measured and the show lag to settle. Lost audio arrives filled with
  * silence of its own length, and is counted in the panel. OBS hears one
  * *pair* of the essence, 1–2 unless the panel says otherwise
  * (`audio-fan.h` has the mapping and why).
@@ -131,6 +132,12 @@
 /* How much one read can hold: 100 ms of the widest essence. A tick drains
  * the queue in as many reads as it takes. */
 #define AUDIO_READ_FRAMES 4800
+/* OBS-19: the picture's show lag (see `show_lag_ns`): smoothed over this
+ * many frames, measured over at least this many before the sound starts,
+ * and a reading this long is a stall, not a lag. */
+#define SHOW_LAG_SMOOTHING 16
+#define SHOW_LAG_SETTLE_FRAMES 30
+#define SHOW_LAG_MAX_NS 500000000LL
 
 /*
  * How long without a frame before the source goes blank.
@@ -247,6 +254,14 @@ struct lunalux_source {
 	 * stamp can be put on OBS's clock. 0 until the first reading. */
 	int64_t engine_offset_ns;
 	bool have_engine_offset;
+	/* OBS-19: how long after its first packet a frame is handed to OBS —
+	 * reassembly, then the wait for the render tick that pulls it —
+	 * smoothed, on OBS's clock. A frame pulled ahead of the render is
+	 * drawn by that render (LAT-02), so this is when OBS *shows* the
+	 * picture of an instant, and the sound of that instant is stamped
+	 * for the same moment. */
+	int64_t show_lag_ns;
+	uint64_t show_lag_frames;
 	uint64_t trace_due_ns;
 	/* LAT-02: the picture is pulled by `pull_picture`, a tick callback,
 	 * ahead of libobs's `async_tick`; false is the comparison run's
@@ -654,6 +669,7 @@ static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char 
 	ctx->audio_started = false;
 	ctx->audio_frames_out = 0;
 	ctx->audio_frames_waited = 0;
+	ctx->show_lag_frames = 0;
 	if (!ll_sdp_has_audio(sdp)) {
 		if (ctx->mode == LL_MODE_NMOS)
 			snprintf(ctx->audio_status, sizeof(ctx->audio_status),
@@ -1068,6 +1084,36 @@ static void watch_presence(struct lunalux_source *ctx)
 }
 
 /*
+ * OBS-19: the stamp a run of audio goes to OBS with — on OBS's own clock,
+ * at the moment the picture of the same instant is shown.
+ *
+ * `present_ns` is on the engine's clock: the first-packet arrival of the
+ * video made at the same instant. Until OBS-19 it went to libobs as it
+ * was. A stamp that far from `os_gettime_ns` is not one libobs can use
+ * directly, so libobs placed the first block at the moment it was handed
+ * over and every later one contiguous with it — with no slack at all.
+ * Whenever this source was a little late for one of libobs's 21.3 ms mix
+ * ticks, the sound slipped a whole tick, and stayed slipped: +21 and
+ * +43 ms steps against the picture within half a minute, measured on the
+ * wire and inside OBS (OBS-09's seven-second recording ended first).
+ *
+ * On OBS's clock, within two seconds of its own, libobs uses a stamp as it
+ * is. And stamped for when its picture is *shown* — reassembly and the
+ * wait for the render tick after the first packet, `show_lag_ns` — the
+ * sound sits on its picture in OBS's timeline and reaches libobs before
+ * its own moment rather than after it.
+ */
+static uint64_t audio_stamp(const struct lunalux_source *ctx, int64_t present_ns, bool unpaired)
+{
+	if (!ctx->have_engine_offset)
+		return (uint64_t)present_ns;
+	int64_t at = present_ns + ctx->engine_offset_ns;
+	if (!unpaired && ctx->show_lag_frames)
+		at += ctx->show_lag_ns;
+	return at > 0 ? (uint64_t)at : (uint64_t)present_ns;
+}
+
+/*
  * Hand OBS every run of audio that is waiting (OBS-09; see the top of this
  * file). Runs after the picture on the same tick, so the pairing has heard
  * about the frame just shown.
@@ -1089,22 +1135,37 @@ static void pump_audio(struct lunalux_source *ctx)
 				     name_of(ctx), lunalux_last_error());
 			return;
 		}
+		const bool unpaired = run.alignment == LlAvAlignment_Unpaired;
 		if (!ctx->audio_started) {
 			/* A sound with no picture in its description has nothing
-			 * to wait for (N-10: routed with no picture). */
-			bool unpaired = run.alignment == LlAvAlignment_Unpaired;
-			bool measured = run.alignment == LlAvAlignment_Measured;
-			if (!unpaired &&
-			    !ll_audio_may_start(measured, os_gettime_ns() - ctx->audio_opened_ns)) {
+			 * to wait for (N-10: routed with no picture). OBS-19: one
+			 * with a picture also waits for when that picture is
+			 * shown, which takes the clock offset and a few frames. */
+			const bool measured = run.alignment == LlAvAlignment_Measured;
+			const uint64_t waited = os_gettime_ns() - ctx->audio_opened_ns;
+			const bool shown_known = ctx->have_engine_offset &&
+						 ctx->show_lag_frames >= SHOW_LAG_SETTLE_FRAMES;
+			if (!unpaired && (!ll_audio_may_start(measured, waited) ||
+					  (!shown_known && waited < LL_AUDIO_ALIGN_WAIT_NS))) {
 				ctx->audio_frames_waited += run.frames;
 				continue;
 			}
 			ctx->audio_started = true;
-			blog(LOG_INFO, "[lunalux] '%s': audio starts, %s", name_of(ctx),
+			blog(LOG_INFO, "[lunalux] '%s': audio starts, %s; stamped on OBS's clock %s",
+			     name_of(ctx),
 			     unpaired   ? "on its own — there is no picture to align it with"
 			     : measured ? "aligned to the picture by measurement"
 					: "aligned by what the stream declares — nothing was measured "
-					  "in two seconds");
+					  "in two seconds",
+			     !ctx->have_engine_offset ? "— not: the engine's clock could not be read"
+			     : unpaired || !ctx->show_lag_frames
+				     ? "at its own instant"
+				     : "for when its picture is shown");
+			if (!unpaired && ctx->show_lag_frames)
+				blog(LOG_INFO,
+				     "[lunalux] '%s': the picture is shown %.1f ms after its first "
+				     "packet arrives, and the sound is stamped for then",
+				     name_of(ctx), (double)ctx->show_lag_ns / 1e6);
 		}
 		lunalux_take_audio_channels(ctx->audio_wire, ctx->audio_heard, run.frames,
 					    ctx->audio_info.channels, first, heard);
@@ -1114,10 +1175,7 @@ static void pump_audio(struct lunalux_source *ctx)
 		out.speakers = heard == 1 ? SPEAKERS_MONO : SPEAKERS_STEREO;
 		out.format = AUDIO_FORMAT_FLOAT;
 		out.samples_per_sec = run.sample_rate;
-		/* On the engine's clock, the one `frame.arrival_ns` is on (see
-		 * the video's timestamp below) — which is what puts the two on
-		 * one timeline in libobs. */
-		out.timestamp = (uint64_t)run.present_ns;
+		out.timestamp = audio_stamp(ctx, run.present_ns, unpaired);
 		obs_source_output_audio(ctx->source, &out);
 		ctx->audio_frames_out += run.frames;
 	}
@@ -1211,6 +1269,17 @@ static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
 				.pack_mean_ns = stats.pack_mean_ns,
 			};
 			ll_trace_source_receive(&receive);
+		}
+	}
+	/* OBS-19: when this picture is shown, against its first packet. */
+	if (ctx->have_engine_offset) {
+		const int64_t lag = (int64_t)pushed_ns - (arrival_ns + ctx->engine_offset_ns);
+		if (lag >= 0 && lag < SHOW_LAG_MAX_NS) {
+			if (ctx->show_lag_frames == 0)
+				ctx->show_lag_ns = lag;
+			else
+				ctx->show_lag_ns += (lag - ctx->show_lag_ns) / SHOW_LAG_SMOOTHING;
+			ctx->show_lag_frames++;
 		}
 	}
 	uint32_t counter;
