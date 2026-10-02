@@ -88,17 +88,10 @@ WALL="$ENGINE/target/release/lunalux-multiview"
 . "$ENGINE/scripts/lib-gate-lock.sh"
 gate_lock_acquire
 echo "TOOL-08 OBS run log (tool08-run-log.sh, pid $$) since $(date '+%H:%M:%S')" > "$GATE_LOCK_INFO"
-quiet=0; waited=0
-while [ $quiet -lt 10 ]; do
-    if pgrep -xq 'cargo|rustc|cargo-nextest'; then
-        quiet=0
-        [ $((waited % 30)) -eq 0 ] && echo "tool08: waiting for a quiet Mac (${waited}s)" >&2
-    else
-        quiet=$((quiet + 1))
-    fi
-    sleep 1; waited=$((waited + 1))
-    [ $waited -lt 900 ] || { echo "tool08: no quiet minute in 15 min" >&2; exit 75; }
-done
+# A quiet machine: no build, no test binary, Spotlight settled (OBS-20,
+# the engine's lib-quiet-mac.sh). Says what it waits for every 30 s.
+. "$ENGINE/scripts/lib-quiet-mac.sh"
+quiet_mac_wait tool08 10 || exit $?
 mkdir -p "$OUT" "$WORK" "$RESULTS"
 # The machine's switch, on — in this run's own settings file.
 printf '[bench]\nresults = "%s"\nlogging = true\n' "$RESULTS" > "$LUNALUX_CONFIG"

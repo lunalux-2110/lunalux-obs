@@ -119,24 +119,14 @@ done
 [ "$(lat02_os "$READER_HOST")" = Darwin ] && [ "$(uname -m)" = "$("${SSH[@]}" "$READER_HOST" uname -m)" ] ||
     { echo "obs19: the reader host must be a Mac like this one (the probe is copied, not built there)" >&2; exit 2; }
 
-# A quiet Mac: this machine's gate lock, then no cargo or rustc for 20 s.
+# This machine's gate lock, then a quiet machine.
 . "$ENGINE/scripts/lib-gate-lock.sh"
 gate_lock_acquire
 echo "OBS-19 measuring through OBS (obs19-output-sync.sh, pid $$) since $(date '+%H:%M:%S')" > "$GATE_LOCK_INFO"
-quiet=0; waited=0
-while [ $quiet -lt 20 ]; do
-    # LAT-03: a test binary still running after its gate let go spoils a
-    # run as surely as a build does.
-    if pgrep -xq 'cargo|rustc|cargo-nextest' || pgrep -fq '^/[^ ]*/target/[a-z]*/deps/'; then
-        quiet=0
-        [ $((waited % 30)) -eq 0 ] &&
-            echo "obs19: waiting for a quiet Mac — a build is running (${waited}s)" >&2
-    else
-        quiet=$((quiet + 1))
-    fi
-    sleep 1; waited=$((waited + 1))
-    [ $waited -lt 900 ] || { echo "obs19: no quiet minute in 15 min; not measuring" >&2; exit 75; }
-done
+# A quiet machine: no build, no test binary, Spotlight settled (OBS-20,
+# the engine's lib-quiet-mac.sh). Says what it waits for every 30 s.
+. "$ENGINE/scripts/lib-quiet-mac.sh"
+quiet_mac_wait obs19 20 || exit $?
 mkdir -p "$OUT" "$WORK"
 
 if [ -n "$LOCAL_PATTERN" ]; then

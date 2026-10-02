@@ -103,24 +103,14 @@ done
 # A quiet Mac (the sprint's "all three, quiet"): a build beside OBS starved
 # its video thread into skipping 96 % of its frames on 2026-10-01. Take the
 # machine's gate lock, so another session's gate queues behind this run,
-# then wait until no cargo or rustc has run for 20 s.
+# then wait for a quiet machine.
 . "$ENGINE/scripts/lib-gate-lock.sh"
 gate_lock_acquire
 echo "LAT-02 measuring through OBS (lat02-budget.sh, pid $$) since $(date '+%H:%M:%S')" > "$GATE_LOCK_INFO"
-quiet=0; waited=0
-while [ $quiet -lt 20 ]; do
-    # LAT-03: a test binary still running after its gate let go spoils a
-    # run as surely as a build does.
-    if pgrep -xq 'cargo|rustc|cargo-nextest' || pgrep -fq '^/[^ ]*/target/[a-z]*/deps/'; then
-        quiet=0
-        [ $((waited % 30)) -eq 0 ] &&
-            echo "lat02: waiting for a quiet Mac — a build is running (${waited}s)" >&2
-    else
-        quiet=$((quiet + 1))
-    fi
-    sleep 1; waited=$((waited + 1))
-    [ $waited -lt 900 ] || { echo "lat02: no quiet minute in 15 min; not measuring" >&2; exit 75; }
-done
+# A quiet machine: no build, no test binary, Spotlight settled (OBS-20,
+# the engine's lib-quiet-mac.sh). Says what it waits for every 30 s.
+. "$ENGINE/scripts/lib-quiet-mac.sh"
+quiet_mac_wait lat02 20 || exit $?
 mkdir -p "$OUT" "$WORK"
 # What else this Mac was doing: a sender sharing the GPU or the NIC moves
 # the numbers, and the reader of the evidence should see it.
