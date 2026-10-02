@@ -113,7 +113,9 @@ add_library(lunalux-obs MODULE
     src/source-state.c
     src/report.c
     src/panel.c
-    src/latency-trace.c)
+    src/latency-trace.c
+    src/lipsync.c
+    src/frame-hold.c)
 
 target_include_directories(lunalux-obs PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
@@ -224,3 +226,10 @@ add_executable(test-latency-trace tests/test_latency_trace.c src/latency-trace.c
 target_include_directories(test-latency-trace PRIVATE src)
 target_compile_options(test-latency-trace PRIVATE -Wall -Wextra -Werror)
 add_test(NAME latency-trace COMMAND test-latency-trace)
+
+# OBS-19: how long the output's picture waits for its sound, and the line
+# of frames it waits in.
+add_executable(test-lipsync tests/test_lipsync.c src/lipsync.c src/frame-hold.c)
+target_include_directories(test-lipsync PRIVATE src)
+target_compile_options(test-lipsync PRIVATE -Wall -Wextra -Werror)
+add_test(NAME lipsync COMMAND test-lipsync)

@@ -138,6 +138,8 @@
 #define SHOW_LAG_SMOOTHING 16
 #define SHOW_LAG_SETTLE_FRAMES 30
 #define SHOW_LAG_MAX_NS 500000000LL
+/* OBS-19: how often the sound's own thread hands OBS what has arrived. */
+#define AUDIO_PUMP_MS 2
 
 /*
  * How long without a frame before the source goes blank.
@@ -262,6 +264,21 @@ struct lunalux_source {
 	 * for the same moment. */
 	int64_t show_lag_ns;
 	uint64_t show_lag_frames;
+
+	/* OBS-19: the sound is handed to OBS from a thread of its own, every
+	 * AUDIO_PUMP_NS, never from the render tick. libobs mixes in 21.3 ms
+	 * ticks, and a source whose sound is not in by its tick is mixed
+	 * without it for that tick; the late sound then goes in contiguously
+	 * after, a whole tick later, for good. Pumped from the render tick,
+	 * every render stall longer than the slack (a busy Mac's are tens of
+	 * milliseconds) slipped the sound a tick against the picture.
+	 * `audio_lock` is held by that thread while it pumps, and by anything
+	 * that opens or closes the sound, tells it about a frame, or writes the
+	 * clock offset and show lag it stamps with. */
+	pthread_mutex_t audio_lock;
+	pthread_t audio_thread;
+	bool audio_thread_started;
+	volatile bool audio_thread_stop;
 	uint64_t trace_due_ns;
 	/* LAT-02: the picture is pulled by `pull_picture`, a tick callback,
 	 * ahead of libobs's `async_tick`; false is the comparison run's
@@ -636,7 +653,7 @@ static void log_session_summary(const struct lunalux_source *ctx)
 }
 
 /* The audio's half of the session summary, and the handle closed. */
-static void close_audio(struct lunalux_source *ctx)
+static void close_audio_locked(struct lunalux_source *ctx)
 {
 	if (!ctx->audio)
 		return;
@@ -658,13 +675,20 @@ static void close_audio(struct lunalux_source *ctx)
 	ctx->audio_wire = NULL;
 }
 
+static void close_audio(struct lunalux_source *ctx)
+{
+	pthread_mutex_lock(&ctx->audio_lock);
+	close_audio_locked(ctx);
+	pthread_mutex_unlock(&ctx->audio_lock);
+}
+
 /*
  * Open the stream's audio, if it has any. Never a reason the picture does
  * not play: an audio essence this source cannot hear is a sentence in the
  * panel, and the video goes on.
  */
-static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char *sdp,
-		       const char *iface)
+static void open_audio_locked(struct lunalux_source *ctx, LlEngine *engine, const char *sdp,
+			      const char *iface)
 {
 	ctx->audio_started = false;
 	ctx->audio_frames_out = 0;
@@ -700,6 +724,14 @@ static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char 
 	     "[lunalux] '%s': audio %" PRIu16 " ch L%" PRIu16 " at %" PRIu32
 	     " Hz, %" PRIu32 " sample frames a packet; aligning with the picture",
 	     name_of(ctx), info.channels, info.bits, info.sample_rate, info.packet_frames);
+}
+
+static void open_audio(struct lunalux_source *ctx, LlEngine *engine, const char *sdp,
+		       const char *iface)
+{
+	pthread_mutex_lock(&ctx->audio_lock);
+	open_audio_locked(ctx, engine, sdp, iface);
+	pthread_mutex_unlock(&ctx->audio_lock);
 }
 
 /*
@@ -1230,12 +1262,26 @@ static void lunalux_source_tick(void *data, float seconds)
 		obs_source_update_properties(ctx->source);
 	}
 
-	/* The sound is pumped with no picture too: a sound routed on its own
-	 * is heard (N-10). The picture was pulled already, ahead of this
-	 * render (`pull_picture`), unless this is the comparison run. */
+	/* The picture was pulled already, ahead of this render
+	 * (`pull_picture`), unless this is the comparison run. The sound is
+	 * pumped by its own thread (OBS-19, `audio_thread`). */
 	if (ctx->receiver && !ctx->pull_early)
 		tick_video(ctx);
-	pump_audio(ctx);
+}
+
+/* OBS-19: see `audio_lock`. Also pumps a sound routed with no picture
+ * (N-10). */
+static void *audio_thread(void *data)
+{
+	struct lunalux_source *ctx = data;
+	os_set_thread_name("lunalux: source audio");
+	while (!ctx->audio_thread_stop) {
+		pthread_mutex_lock(&ctx->audio_lock);
+		pump_audio(ctx);
+		pthread_mutex_unlock(&ctx->audio_lock);
+		os_sleep_ms(AUDIO_PUMP_MS);
+	}
+	return NULL;
 }
 
 /*
@@ -1256,8 +1302,10 @@ static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
 		const uint64_t before = os_gettime_ns();
 		if (engine && lunalux_engine_now_ns(engine, &engine_now) == LL_OK) {
 			const uint64_t after = os_gettime_ns();
+			pthread_mutex_lock(&ctx->audio_lock);
 			ctx->engine_offset_ns = (int64_t)(before + (after - before) / 2) - engine_now;
 			ctx->have_engine_offset = true;
+			pthread_mutex_unlock(&ctx->audio_lock);
 		}
 		LlReceiverStats stats;
 		if (lunalux_receiver_stats(ctx->receiver, &stats) == LL_OK) {
@@ -1272,6 +1320,7 @@ static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
 		}
 	}
 	/* OBS-19: when this picture is shown, against its first packet. */
+	pthread_mutex_lock(&ctx->audio_lock);
 	if (ctx->have_engine_offset) {
 		const int64_t lag = (int64_t)pushed_ns - (arrival_ns + ctx->engine_offset_ns);
 		if (lag >= 0 && lag < SHOW_LAG_MAX_NS) {
@@ -1282,6 +1331,7 @@ static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
 			ctx->show_lag_frames++;
 		}
 	}
+	pthread_mutex_unlock(&ctx->audio_lock);
 	uint32_t counter;
 	if (!ll_strip_read(ctx->image.plane[0], ctx->image.linesize[0], ctx->image.width,
 			   ctx->image.height, LL_STRIP_U16_10BIT, &counter))
@@ -1321,8 +1371,10 @@ static void tick_video(struct lunalux_source *ctx)
 	/* The pairing is told about every frame this source shows, with the
 	 * two numbers it needs — whole or not, because the first packet's
 	 * arrival is what the stamp below is, either way. */
+	pthread_mutex_lock(&ctx->audio_lock);
 	if (ctx->audio)
 		lunalux_audio_receiver_note_video(ctx->audio, frame.rtp_time, frame.arrival_ns);
+	pthread_mutex_unlock(&ctx->audio_lock);
 
 	/*
 	 * Geometry can change under us only if the stream did, which the
@@ -1428,6 +1480,7 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 {
 	struct lunalux_source *ctx = bzalloc(sizeof(struct lunalux_source));
 	ctx->source = source;
+	pthread_mutex_init(&ctx->audio_lock, NULL);
 	/* A source saved before OBS-08 has no mode. Write down the one it was
 	 * effectively in, so the switch shows it and nothing changes under
 	 * the operator. */
@@ -1475,6 +1528,10 @@ static void *lunalux_source_create(obs_data_t *settings, obs_source_t *source)
 	signal_handler_connect(obs_source_get_signal_handler(source), "rename", on_rename, ctx);
 
 	open_receiver(ctx);
+	ctx->audio_thread_started = pthread_create(&ctx->audio_thread, NULL, audio_thread, ctx) == 0;
+	if (!ctx->audio_thread_started)
+		blog(LOG_WARNING, "[lunalux] '%s': the sound's thread would not start; it is silent",
+		     name_of(ctx));
 	return ctx;
 }
 
@@ -1485,6 +1542,12 @@ static void lunalux_source_destroy(void *data)
 	 * once this returns no pull is running and none will start. */
 	if (ctx->pull_early)
 		obs_remove_tick_callback(pull_picture, ctx);
+	/* OBS-19: and the sound's thread, before anything it reads goes. */
+	if (ctx->audio_thread_started) {
+		ctx->audio_thread_stop = true;
+		pthread_join(ctx->audio_thread, NULL);
+		ctx->audio_thread_started = false;
+	}
 	signal_handler_disconnect(obs_source_get_signal_handler(ctx->source), "rename", on_rename,
 				  ctx);
 	/*
@@ -1525,6 +1588,7 @@ static void lunalux_source_destroy(void *data)
 	bfree(ctx->patched_audio_sdp);
 	bfree(ctx->sdp);
 	bfree(ctx->iface);
+	pthread_mutex_destroy(&ctx->audio_lock);
 	bfree(ctx);
 }
 
