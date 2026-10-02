@@ -294,6 +294,12 @@ void ll_budget_text(const struct ll_budget *b, const struct ll_trace_send *send,
 	if (send && send->running && send->compressed)
 		snprintf(moved, sizeof(moved), " Slots deferred %" PRIu64 " of %" PRIu64 " sent (MV-25).",
 			 send->slots_deferred, send->frames_sent);
+	if (send && send->running && send->live) {
+		const size_t used = strlen(moved);
+		snprintf(moved + used, sizeof(moved) - used,
+			 " Live take: %" PRIu64 " frames passed over for a newer one (LAT-03).",
+			 send->frames_superseded);
+	}
 
 	snprintf(out, len,
 		 "Latency budget, in frames of %.2f ms (LAT-02):\n"

@@ -125,7 +125,9 @@ gate_lock_acquire
 echo "OBS-19 measuring through OBS (obs19-output-sync.sh, pid $$) since $(date '+%H:%M:%S')" > "$GATE_LOCK_INFO"
 quiet=0; waited=0
 while [ $quiet -lt 20 ]; do
-    if pgrep -xq 'cargo|rustc|cargo-nextest'; then
+    # LAT-03: a test binary still running after its gate let go spoils a
+    # run as surely as a build does.
+    if pgrep -xq 'cargo|rustc|cargo-nextest' || pgrep -fq '^/[^ ]*/target/[a-z]*/deps/'; then
         quiet=0
         [ $((waited % 30)) -eq 0 ] &&
             echo "obs19: waiting for a quiet Mac — a build is running (${waited}s)" >&2

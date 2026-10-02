@@ -1,0 +1,9 @@
+ 5:49  up 1 day, 23:53, 2 users, load averages: 3.79 5.07 8.07
+ %CPU COMM
+ 78.3 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+  3.7 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude
+  3.2 /usr/libexec/locationd
+  1.5 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking
+  1.1 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
+  1.1 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude
+  1.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer

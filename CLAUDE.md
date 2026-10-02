@@ -103,7 +103,8 @@ boundary is a repo boundary (ADR 0003).
   waits for no cargo/rustc, because a build beside OBS wrecks the numbers.
   `--env NAME=VALUE` is how one cut is switched off for comparison
   (`LUNALUX_OBS_FRAME_QUEUE`, `LUNALUX_OBS_SOURCE_BUFFERED`,
-  `LUNALUX_OBS_SOURCE_PULL_ON_TICK`). `obs10-latency-look.sh --wall-on
+  `LUNALUX_OBS_SOURCE_PULL_ON_TICK`, LAT-03's `LUNALUX_OBS_TAKE=queued`).
+  The quiet-Mac wait also waits out running test binaries (LAT-03). `obs10-latency-look.sh --wall-on
   lab-brat [--pattern-on the-brain]` is the same for a person's eyes.
 - `scripts/obs19-output-sync.sh` is lip-sync through the output, by
   content, machine to machine (OBS-19): `pattern sync-test` on the-brain
@@ -335,7 +336,12 @@ boundary is a repo boundary (ADR 0003).
   video** (LAT-02): the sender's frame queue is one frame at every margin
   (`LIVE_FRAME_QUEUE`), because a queue between OBS's clock and the media
   clock keeps whatever backlog a burst leaves — measured at 1.3–3.2 frames
-  of latency when OBS-15 sized it from the margin. Past the margin, a stall still costs one
+  of latency when OBS-15 sized it from the margin. **And the sender takes
+  OBS's frames live** (LAT-03, `LlSenderConfig::take`): the newest one, as
+  late as it can still meet its slot, the grid placed after OBS's first
+  eight frames; `LUNALUX_OBS_TAKE=queued` is the comparison. It costs a
+  frame now and then — 1–2 % on prawnstar, a slot left empty when OBS hands
+  a frame over late — for 0.3–1 frame less latency. Past the margin, a stall still costs one
   counted, honest hole — raising it changes how much is absorbed, not
   whether the honesty rule holds. Low reproduces this plugin's exact
   pre-OBS-15 numbers by construction, so an operator who never touches the
@@ -353,7 +359,8 @@ boundary is a repo boundary (ADR 0003).
   costs one counted frame. So **the margin's latency is the picture's
   too**, and LAT-02's budget shows the wait in "output → sender". The sound's
   wait counts the engine's ring *and* `LlSenderStats::audio_lead_mean_ns`
-  (the sender takes a frame's worth of sound with the frame, ~20 ms early).
+  (about a burst period, ~1 ms, since LAT-03; ~20 ms before, when the
+  sender took a frame's worth of sound with the frame).
   A reading more than two frames off is set aside unless it lasts 2 s, so a
   stalled OBS's late frames do not move the wait.
   `LUNALUX_OBS_LIPSYNC_HOLD=0` turns it off for a comparison.

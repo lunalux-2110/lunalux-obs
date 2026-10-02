@@ -445,6 +445,8 @@ struct lunalux_output {
 	/* OBS-18: the payload budget the running transmission was started
 	 * with, 0 when it sends no picture. */
 	uint32_t payload_budget;
+	/* LAT-03: the take the running transmission was started with. */
+	uint32_t take;
 	/* When the transmission started, for the bit rate in the panel. */
 	uint64_t started_ns;
 	/* The encoder's cost, judged once a second on the node thread (the
@@ -1042,6 +1044,26 @@ static uint32_t frame_queue_frames(void)
 }
 
 /*
+ * LAT-03: the sender takes OBS's frames live — the newest one waiting, as
+ * late as it can still meet its slot, the older ones passed over and
+ * counted (`frames_superseded`) — rather than every frame in order, a frame
+ * period ahead. OBS's picture is live: the frame it has now is the one to
+ * send. LAT-02's one-frame queue already sheds a burst at hand-over; what
+ * the live take adds is the moment, which a queued take leaves a whole
+ * period before the slot once a start-up hiccup has put the stream there.
+ *
+ * `LUNALUX_OBS_TAKE=queued` takes every frame in order, for a comparison
+ * run.
+ */
+#define TAKE_ENV "LUNALUX_OBS_TAKE"
+
+static uint32_t take_wanted(void)
+{
+	const char *forced = getenv(TAKE_ENV);
+	return forced && strcmp(forced, "queued") == 0 ? LL_TAKE_QUEUED : LL_TAKE_LIVE;
+}
+
+/*
  * OBS-19: the picture waits for its sound (`lipsync.h`).
  * `LUNALUX_OBS_LIPSYNC_HOLD=0` sends it as soon as it comes, for a
  * comparison run.
@@ -1120,6 +1142,7 @@ static bool config_from(obs_data_t *settings, struct obs_video_info *ovi, LlSend
 		config->audio_ring_ms = margin.ring_ms;
 		config->frame_queue_frames = frame_queue_frames();
 	}
+	config->take = take_wanted();
 	/* OBS-10: the codec, where plugins are, and the rate. Ignored by the
 	 * engine for an uncompressed sender. */
 	config->codec = codec_of(settings);
@@ -1538,6 +1561,8 @@ static void latency_text(const struct lunalux_output *ctx, const LlSenderStats *
 		.slots_deferred = stats->slots_deferred,
 		.slots_skipped = stats->slots_skipped,
 		.frames_sent = stats->frames_sent,
+		.live = ctx->take == LL_TAKE_LIVE,
+		.frames_superseded = stats->frames_superseded,
 	};
 	const uint64_t period_ns =
 		ctx->info.fps_num ? 1000000000ULL * ctx->info.fps_den / ctx->info.fps_num : 0;
@@ -1787,6 +1812,7 @@ static bool output_start(void *data)
 		carriage.video = ctx->video_on;
 		/* OBS-18: what the engine was told, not what the box says now. */
 		ctx->payload_budget = ctx->video_on ? config.payload_budget : 0;
+		ctx->take = config.take;
 		carriage.large_packets = ctx->video_on && config.payload_budget != 0;
 		carriage.audio = ctx->info.audio_channels != 0;
 	}
@@ -2684,8 +2710,8 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		const int64_t block_ns = (int64_t)((uint64_t)frames->frames * 1000000000ULL / rate);
 		const int64_t in_ns = (int64_t)(now_ns - frames->timestamp) - block_ns;
 		/* The ring's level, and then how far ahead of its departure the
-		 * sender takes sound out of it (`audio_lead_mean_ns`): it builds
-		 * a frame's worth of audio with the frame, a period early. */
+		 * sender takes sound out of it (`audio_lead_mean_ns`): about half
+		 * a burst period since LAT-03, a frame period before. */
 		const int64_t wait_ns = (int64_t)(waiting * 1000000000ULL / rate) +
 					(int64_t)stats.audio_lead_mean_ns;
 		ctx->av_sound_in_ns += in_ns;

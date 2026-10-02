@@ -180,7 +180,9 @@ static void test_the_budget_text(void)
 					   .lead_mean_ns = PERIOD_NS,
 					   .encode_mean_ns = PERIOD_NS / 4,
 					   .slots_deferred = 2,
-					   .frames_sent = 100};
+					   .frames_sent = 100,
+					   .live = true,
+					   .frames_superseded = 3};
 	ll_budget_text(&b, &send, PERIOD_NS, text, sizeof(text));
 	CHECK(strstr(text, "Latency 1 first packet \xe2\x86\x92 in OBS: 1.00 frames") != NULL);
 	CHECK(strstr(text, "decode 0.50") != NULL);
@@ -190,6 +192,7 @@ static void test_the_budget_text(void)
 	CHECK(strstr(text, "encode 0.25") != NULL);
 	CHECK(strstr(text, "Latency total on this machine: 8.00 frames") != NULL);
 	CHECK(strstr(text, "Slots deferred 2 of 100 sent") != NULL);
+	CHECK(strstr(text, "Live take: 3 frames passed over") != NULL);
 	for (const char *line = text; line; line = strchr(line, '\n') ? strchr(line, '\n') + 1 : NULL)
 		CHECK(strncmp(line, "Latency", 7) == 0);
 }

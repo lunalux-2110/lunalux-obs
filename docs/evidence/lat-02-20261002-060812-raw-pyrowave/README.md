@@ -1,0 +1,23 @@
+# LAT-02 — raw in, pyrowave out through OBS (20261002-060812) — LAT-03 live take (watched start)
+
+Pattern on the-brain, OBS on prawnstar, wall on lab-brat. 1920x1080@60.
+
+| | |
+|---|---|
+| **frames behind the pattern, wall (three looks)** | **5 4 4** |
+| plugin | loaded version v0.3.1-45-ge45261f, built for OBS 32.2.2, engine v0.3.1-365-g75a571a (ST 2110-20 source and output, arm64 macOS) |
+| the OBS sender's own account | transmission ended: frames from OBS 2480, submitted 2480, sent 2419 \| dropped no-buffer 0, queue-full 53, slots skipped 57 \| packets 806897, late 188 (worst 4318704 ns), blocked 0 |
+
+OBS's budget for the same frames:
+
+```
+Latency budget, in frames of 16.67 ms (LAT-02):
+Latency 1 first packet → in OBS: 1.89 frames (1.24–2.05). Of it, the engine's reassembly: 0.99.
+Latency 2 in OBS → on the canvas: 0.00 frames (0.00–0.00).
+Latency 3 canvas → output: 1.92 frames (1.56–4.67).
+Latency 4 output → sender: 0.11 frames (0.03–0.40).
+Latency 5 sender's queue: 0.51 frames.
+Latency 6 taken → slot: 0.51 frames. Of it, encode 0.32 and unpack 0.00.
+Latency total on this machine: 4.94 frames, first packet in to first packet out.
+Latency frames: 2477 read on the canvas, 2 drawn twice, 2 never drawn, 1 unmatched, 3 without the strip. Slots deferred 0 of 2419 sent (MV-25). Live take: 8 frames passed over for a newer one (LAT-03).
+```
