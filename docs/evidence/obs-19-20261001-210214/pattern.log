@@ -1,0 +1,161 @@
+pattern 0.0.1
+pattern: sending 1920x1080@60 to 127.0.0.1:5204 as 'prawnstar · Sync test'
+pattern: + sync blips, 3 x 1000 Hz then 2000 Hz every 60 frames (1.000 s), 60 ms each of L24 48000 Hz 2ch to 127.0.0.1:5206
+[    1.01s] prawnstar · Sync test: frames 61 sent / 0 dropped / 0 skipped | packets 265027 queued, 319216056 bytes | tx 228683 sent, 0 late, 31647 drops, 39.4/syscall | rtcp 4 sent, 0 dropped [unexplained drops]
+[    1.01s] prawnstar · Sync test: 31647 send errors (last: errno 61)
+[    2.01s] prawnstar · Sync test: frames 121 sent / 0 dropped / 0 skipped | packets 525645 queued, 633121968 bytes | tx 473409 sent, 1 late, 47059 drops, 40.8/syscall | rtcp 6 sent, 0 dropped [unexplained drops]
+[    2.01s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    3.02s] prawnstar · Sync test: frames 182 sent / 0 dropped / 0 skipped | packets 789465 queued, 950883648 bytes | tx 737913 sent, 1 late, 47059 drops, 42.2/syscall | rtcp 8 sent, 0 dropped [unexplained drops]
+[    3.02s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    4.04s] prawnstar · Sync test: frames 243 sent / 0 dropped / 0 skipped | packets 1054377 queued, 1269961992 bytes | tx 1002542 sent, 1 late, 47059 drops, 42.8/syscall | rtcp 10 sent, 0 dropped [unexplained drops]
+[    4.04s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    5.06s] prawnstar · Sync test: frames 304 sent / 0 dropped / 0 skipped | packets 1318724 queued, 1588356032 bytes | tx 1267027 sent, 1 late, 47059 drops, 43.2/syscall | rtcp 12 sent, 0 dropped [unexplained drops]
+[    5.06s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    6.07s] prawnstar · Sync test: frames 365 sent / 0 dropped / 0 skipped | packets 1583186 queued, 1906892616 bytes | tx 1531529 sent, 1 late, 47059 drops, 43.5/syscall | rtcp 14 sent, 0 dropped [unexplained drops]
+[    6.07s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    7.09s] prawnstar · Sync test: frames 426 sent / 0 dropped / 0 skipped | packets 1847832 queued, 2225648136 bytes | tx 1796158 sent, 1 late, 47059 drops, 43.7/syscall | rtcp 16 sent, 0 dropped [unexplained drops]
+[    7.09s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    8.09s] prawnstar · Sync test: frames 486 sent / 0 dropped / 0 skipped | packets 2108522 queued, 2539639816 bytes | tx 2056360 sent, 1 late, 47059 drops, 43.8/syscall | rtcp 18 sent, 0 dropped [unexplained drops]
+[    8.09s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[    9.11s] prawnstar · Sync test: frames 547 sent / 0 dropped / 0 skipped | packets 2372789 queued, 2857940552 bytes | tx 2320845 sent, 1 late, 47059 drops, 44.0/syscall | rtcp 20 sent, 0 dropped [unexplained drops]
+[    9.11s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   10.12s] prawnstar · Sync test: frames 608 sent / 0 dropped / 0 skipped | packets 2636712 queued, 3175825736 bytes | tx 2585347 sent, 1 late, 47059 drops, 44.0/syscall | rtcp 22 sent, 0 dropped [unexplained drops]
+[   10.12s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   11.12s] prawnstar · Sync test: frames 668 sent / 0 dropped / 0 skipped | packets 2896929 queued, 3489249080 bytes | tx 2845549 sent, 1 late, 47059 drops, 44.1/syscall | rtcp 24 sent, 0 dropped [unexplained drops]
+[   11.12s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   12.12s] prawnstar · Sync test: frames 728 sent / 0 dropped / 0 skipped | packets 3157703 queued, 3803342232 bytes | tx 3105751 sent, 1 late, 47059 drops, 44.2/syscall | rtcp 26 sent, 0 dropped [unexplained drops]
+[   12.12s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   13.14s] prawnstar · Sync test: frames 789 sent / 0 dropped / 0 skipped | packets 3422138 queued, 4121844992 bytes | tx 3370380 sent, 1 late, 47059 drops, 44.2/syscall | rtcp 28 sent, 0 dropped [unexplained drops]
+[   13.14s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   14.16s] prawnstar · Sync test: frames 850 sent / 0 dropped / 0 skipped | packets 3686452 queued, 4440200376 bytes | tx 3634865 sent, 1 late, 47059 drops, 44.3/syscall | rtcp 30 sent, 0 dropped [unexplained drops]
+[   14.16s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   15.16s] prawnstar · Sync test: frames 910 sent / 0 dropped / 0 skipped | packets 3946988 queued, 4754008152 bytes | tx 3895067 sent, 1 late, 47059 drops, 44.3/syscall | rtcp 32 sent, 0 dropped [unexplained drops]
+[   15.16s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   16.17s] prawnstar · Sync test: frames 971 sent / 0 dropped / 0 skipped | packets 4211316 queued, 5072381656 bytes | tx 4159569 sent, 1 late, 47059 drops, 44.3/syscall | rtcp 34 sent, 0 dropped [unexplained drops]
+[   16.17s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   17.17s] prawnstar · Sync test: frames 1031 sent / 0 dropped / 0 skipped | packets 4471737 queued, 5386049304 bytes | tx 4419771 sent, 1 late, 47059 drops, 44.4/syscall | rtcp 36 sent, 0 dropped [unexplained drops]
+[   17.17s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   18.19s] prawnstar · Sync test: frames 1092 sent / 0 dropped / 0 skipped | packets 4735777 queued, 5704074616 bytes | tx 4684400 sent, 1 late, 47059 drops, 44.4/syscall | rtcp 38 sent, 0 dropped [unexplained drops]
+[   18.19s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   19.19s] prawnstar · Sync test: frames 1152 sent / 0 dropped / 0 skipped | packets 4996314 queued, 6017882392 bytes | tx 4944602 sent, 1 late, 47059 drops, 44.4/syscall | rtcp 40 sent, 0 dropped [unexplained drops]
+[   19.19s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   20.21s] prawnstar · Sync test: frames 1213 sent / 0 dropped / 0 skipped | packets 5260684 queued, 6336306632 bytes | tx 5209087 sent, 1 late, 47059 drops, 44.4/syscall | rtcp 42 sent, 0 dropped [unexplained drops]
+[   20.21s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   21.21s] prawnstar · Sync test: frames 1273 sent / 0 dropped / 0 skipped | packets 5520951 queued, 6649789456 bytes | tx 5469289 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 44 sent, 0 dropped [unexplained drops]
+[   21.21s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   22.22s] prawnstar · Sync test: frames 1334 sent / 0 dropped / 0 skipped | packets 5785905 queued, 6968916120 bytes | tx 5733791 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 46 sent, 0 dropped [unexplained drops]
+[   22.22s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   23.24s] prawnstar · Sync test: frames 1395 sent / 0 dropped / 0 skipped | packets 6049822 queued, 7286794976 bytes | tx 5998420 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 48 sent, 0 dropped [unexplained drops]
+[   23.24s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   24.24s] prawnstar · Sync test: frames 1455 sent / 0 dropped / 0 skipped | packets 6310658 queued, 7600963024 bytes | tx 6258622 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 50 sent, 0 dropped [unexplained drops]
+[   24.24s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   25.26s] prawnstar · Sync test: frames 1516 sent / 0 dropped / 0 skipped | packets 6575035 queued, 7919394800 bytes | tx 6523107 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 52 sent, 0 dropped [unexplained drops]
+[   25.26s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   26.27s] prawnstar · Sync test: frames 1577 sent / 0 dropped / 0 skipped | packets 6839139 queued, 8237498632 bytes | tx 6787609 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 54 sent, 0 dropped [unexplained drops]
+[   26.27s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   27.27s] prawnstar · Sync test: frames 1637 sent / 0 dropped / 0 skipped | packets 7099693 queued, 8551328152 bytes | tx 7047811 sent, 1 late, 47059 drops, 44.5/syscall | rtcp 56 sent, 0 dropped [unexplained drops]
+[   27.27s] prawnstar · Sync test: 47059 send errors (last: errno 61)
+[   28.29s] prawnstar · Sync test: frames 1698 sent / 0 dropped / 0 skipped | packets 7364224 queued, 8869944752 bytes | tx 7292692 sent, 1 late, 66807 drops, 44.4/syscall | rtcp 58 sent, 0 dropped [unexplained drops]
+[   28.29s] prawnstar · Sync test: 66807 send errors (last: errno 61)
+[   29.30s] prawnstar · Sync test: frames 1759 sent / 0 dropped / 0 skipped | packets 7628217 queued, 9187916624 bytes | tx 7524175 sent, 1 late, 99873 drops, 44.3/syscall | rtcp 60 sent, 0 dropped [unexplained drops]
+[   29.30s] prawnstar · Sync test: 99873 send errors (last: errno 61)
+[   30.31s] prawnstar · Sync test: frames 1819 sent / 0 dropped / 0 skipped | packets 7889086 queued, 9502123616 bytes | tx 7751897 sent, 1 late, 132353 drops, 44.1/syscall | rtcp 62 sent, 0 dropped [unexplained drops]
+[   30.31s] prawnstar · Sync test: 132353 send errors (last: errno 61)
+[   31.32s] prawnstar · Sync test: frames 1880 sent / 0 dropped / 0 skipped | packets 8153914 queued, 9821098992 bytes | tx 7983397 sent, 1 late, 165291 drops, 43.9/syscall | rtcp 64 sent, 0 dropped [unexplained drops]
+[   31.32s] prawnstar · Sync test: 165291 send errors (last: errno 61)
+[   32.34s] prawnstar · Sync test: frames 1941 sent / 0 dropped / 0 skipped | packets 8417878 queued, 10139033704 bytes | tx 8214962 sent, 1 late, 198355 drops, 43.8/syscall | rtcp 66 sent, 0 dropped [unexplained drops]
+[   32.34s] prawnstar · Sync test: 198355 send errors (last: errno 61)
+[   33.34s] prawnstar · Sync test: frames 2001 sent / 0 dropped / 0 skipped | packets 8677991 queued, 10452330208 bytes | tx 8442682 sent, 1 late, 230837 drops, 43.7/syscall | rtcp 68 sent, 0 dropped [unexplained drops]
+[   33.34s] prawnstar · Sync test: 230837 send errors (last: errno 61)
+[   34.34s] prawnstar · Sync test: frames 2061 sent / 0 dropped / 0 skipped | packets 8938654 queued, 10766290192 bytes | tx 8670404 sent, 1 late, 263317 drops, 43.5/syscall | rtcp 70 sent, 0 dropped [unexplained drops]
+[   34.34s] prawnstar · Sync test: 263317 send errors (last: errno 61)
+[   35.36s] prawnstar · Sync test: frames 2122 sent / 0 dropped / 0 skipped | packets 9203467 queued, 11085247736 bytes | tx 8901887 sent, 1 late, 296383 drops, 43.4/syscall | rtcp 72 sent, 0 dropped [unexplained drops]
+[   35.36s] prawnstar · Sync test: 296383 send errors (last: errno 61)
+[   36.37s] prawnstar · Sync test: frames 2183 sent / 0 dropped / 0 skipped | packets 9467396 queued, 11403140168 bytes | tx 9133389 sent, 1 late, 329319 drops, 43.3/syscall | rtcp 74 sent, 0 dropped [unexplained drops]
+[   36.37s] prawnstar · Sync test: 329319 send errors (last: errno 61)
+[   37.37s] prawnstar · Sync test: frames 2243 sent / 0 dropped / 0 skipped | packets 9728195 queued, 11717263520 bytes | tx 9361109 sent, 1 late, 361801 drops, 43.2/syscall | rtcp 76 sent, 0 dropped [unexplained drops]
+[   37.37s] prawnstar · Sync test: 361801 send errors (last: errno 61)
+[   38.39s] prawnstar · Sync test: frames 2304 sent / 0 dropped / 0 skipped | packets 9992542 queued, 12035659976 bytes | tx 9592674 sent, 1 late, 394865 drops, 43.1/syscall | rtcp 78 sent, 0 dropped [unexplained drops]
+[   38.39s] prawnstar · Sync test: 394865 send errors (last: errno 61)
+[   39.41s] prawnstar · Sync test: frames 2365 sent / 0 dropped / 0 skipped | packets 10256560 queued, 12353660840 bytes | tx 9824078 sent, 1 late, 428010 drops, 43.0/syscall | rtcp 80 sent, 0 dropped [unexplained drops]
+[   39.41s] prawnstar · Sync test: 428010 send errors (last: errno 61)
+[   40.42s] prawnstar · Sync test: frames 2426 sent / 0 dropped / 0 skipped | packets 10520774 queued, 12671896632 bytes | tx 10055580 sent, 1 late, 460946 drops, 42.9/syscall | rtcp 82 sent, 0 dropped [unexplained drops]
+[   40.42s] prawnstar · Sync test: 460946 send errors (last: errno 61)
+[   41.42s] prawnstar · Sync test: frames 2486 sent / 0 dropped / 0 skipped | packets 10781702 queued, 12986174896 bytes | tx 10283300 sent, 1 late, 493428 drops, 42.8/syscall | rtcp 84 sent, 0 dropped [unexplained drops]
+[   41.42s] prawnstar · Sync test: 493428 send errors (last: errno 61)
+[   42.42s] prawnstar · Sync test: frames 2546 sent / 0 dropped / 0 skipped | packets 11041963 queued, 13299650184 bytes | tx 10511022 sent, 1 late, 525908 drops, 42.7/syscall | rtcp 86 sent, 0 dropped [unexplained drops]
+[   42.42s] prawnstar · Sync test: 525908 send errors (last: errno 61)
+[   43.42s] prawnstar · Sync test: frames 2606 sent / 0 dropped / 0 skipped | packets 11302485 queued, 13613439840 bytes | tx 10738742 sent, 1 late, 558390 drops, 42.6/syscall | rtcp 88 sent, 0 dropped [unexplained drops]
+[   43.42s] prawnstar · Sync test: 558390 send errors (last: errno 61)
+[   44.44s] prawnstar · Sync test: frames 2667 sent / 0 dropped / 0 skipped | packets 11566327 queued, 13931228096 bytes | tx 10970307 sent, 1 late, 591454 drops, 42.6/syscall | rtcp 90 sent, 0 dropped [unexplained drops]
+[   44.44s] prawnstar · Sync test: 591454 send errors (last: errno 61)
+[   45.46s] prawnstar · Sync test: frames 2728 sent / 0 dropped / 0 skipped | packets 11831430 queued, 14250535040 bytes | tx 11201790 sent, 1 late, 624520 drops, 42.5/syscall | rtcp 92 sent, 0 dropped [unexplained drops]
+[   45.46s] prawnstar · Sync test: 624520 send errors (last: errno 61)
+[   46.47s] prawnstar · Sync test: frames 2789 sent / 0 dropped / 0 skipped | packets 12095556 queued, 14568665448 bytes | tx 11433292 sent, 1 late, 657456 drops, 42.4/syscall | rtcp 94 sent, 0 dropped [unexplained drops]
+[   46.47s] prawnstar · Sync test: 657456 send errors (last: errno 61)
+[   47.47s] prawnstar · Sync test: frames 2849 sent / 0 dropped / 0 skipped | packets 12356023 queued, 14882389872 bytes | tx 11661012 sent, 1 late, 689938 drops, 42.3/syscall | rtcp 96 sent, 0 dropped [unexplained drops]
+[   47.47s] prawnstar · Sync test: 689938 send errors (last: errno 61)
+[   48.47s] prawnstar · Sync test: frames 2909 sent / 0 dropped / 0 skipped | packets 12616315 queued, 15195901400 bytes | tx 11888734 sent, 1 late, 722418 drops, 42.3/syscall | rtcp 98 sent, 0 dropped [unexplained drops]
+[   48.47s] prawnstar · Sync test: 722418 send errors (last: errno 61)
+[   49.47s] prawnstar · Sync test: frames 2969 sent / 0 dropped / 0 skipped | packets 12876706 queued, 15509532808 bytes | tx 12116454 sent, 1 late, 754900 drops, 42.2/syscall | rtcp 100 sent, 0 dropped [unexplained drops]
+[   49.47s] prawnstar · Sync test: 754900 send errors (last: errno 61)
+[   50.49s] prawnstar · Sync test: frames 3030 sent / 0 dropped / 0 skipped | packets 13140911 queued, 15827759856 bytes | tx 12348020 sent, 1 late, 787963 drops, 42.2/syscall | rtcp 102 sent, 0 dropped [unexplained drops]
+[   50.49s] prawnstar · Sync test: 787963 send errors (last: errno 61)
+[   51.49s] prawnstar · Sync test: frames 3090 sent / 0 dropped / 0 skipped | packets 13401338 queued, 16141433544 bytes | tx 12575740 sent, 1 late, 820445 drops, 42.1/syscall | rtcp 104 sent, 0 dropped [unexplained drops]
+[   51.49s] prawnstar · Sync test: 820445 send errors (last: errno 61)
+[   52.51s] prawnstar · Sync test: frames 3151 sent / 0 dropped / 0 skipped | packets 13665350 queued, 16459426240 bytes | tx 12807225 sent, 1 late, 853509 drops, 42.0/syscall | rtcp 106 sent, 0 dropped [unexplained drops]
+[   52.51s] prawnstar · Sync test: 853509 send errors (last: errno 61)
+[   53.52s] prawnstar · Sync test: frames 3212 sent / 0 dropped / 0 skipped | packets 13929672 queued, 16777793704 bytes | tx 13038725 sent, 1 late, 886447 drops, 42.0/syscall | rtcp 108 sent, 0 dropped [unexplained drops]
+[   53.52s] prawnstar · Sync test: 886447 send errors (last: errno 61)
+[   54.52s] prawnstar · Sync test: frames 3272 sent / 0 dropped / 0 skipped | packets 14190529 queued, 17091987120 bytes | tx 13266447 sent, 1 late, 918927 drops, 41.9/syscall | rtcp 110 sent, 0 dropped [unexplained drops]
+[   54.52s] prawnstar · Sync test: 918927 send errors (last: errno 61)
+[   55.54s] prawnstar · Sync test: frames 3333 sent / 0 dropped / 0 skipped | packets 14454127 queued, 17409479416 bytes | tx 13497957 sent, 1 late, 952046 drops, 41.9/syscall | rtcp 112 sent, 0 dropped [unexplained drops]
+[   55.54s] prawnstar · Sync test: 952046 send errors (last: errno 61)
+[   56.54s] prawnstar · Sync test: frames 3393 sent / 0 dropped / 0 skipped | packets 14715378 queued, 17724149072 bytes | tx 13726576 sent, 1 late, 983629 drops, 41.8/syscall | rtcp 114 sent, 0 dropped [unexplained drops]
+[   56.54s] prawnstar · Sync test: 983629 send errors (last: errno 61)
+[   57.56s] prawnstar · Sync test: frames 3454 sent / 0 dropped / 0 skipped | packets 14979573 queued, 18042360704 bytes | tx 13959121 sent, 1 late, 1015633 drops, 41.8/syscall | rtcp 116 sent, 0 dropped [unexplained drops]
+[   57.56s] prawnstar · Sync test: 1015633 send errors (last: errno 61)
+[   58.57s] prawnstar · Sync test: frames 3515 sent / 0 dropped / 0 skipped | packets 15243831 queued, 18360650568 bytes | tx 14191457 sent, 1 late, 1047735 drops, 41.8/syscall | rtcp 118 sent, 0 dropped [unexplained drops]
+[   58.57s] prawnstar · Sync test: 1047735 send errors (last: errno 61)
+[   59.59s] prawnstar · Sync test: frames 3576 sent / 0 dropped / 0 skipped | packets 15509063 queued, 18680113632 bytes | tx 14423990 sent, 1 late, 1079831 drops, 41.7/syscall | rtcp 120 sent, 0 dropped [unexplained drops]
+[   59.59s] prawnstar · Sync test: 1079831 send errors (last: errno 61)
+[   60.61s] prawnstar · Sync test: frames 3637 sent / 0 dropped / 0 skipped | packets 15773186 queued, 18998239208 bytes | tx 14656410 sent, 1 late, 1111896 drops, 41.7/syscall | rtcp 122 sent, 0 dropped [unexplained drops]
+[   60.61s] prawnstar · Sync test: 1111896 send errors (last: errno 61)
+[   61.62s] prawnstar · Sync test: frames 3698 sent / 0 dropped / 0 skipped | packets 16037548 queued, 19316653784 bytes | tx 14888870 sent, 1 late, 1143938 drops, 41.6/syscall | rtcp 124 sent, 0 dropped [unexplained drops]
+[   61.62s] prawnstar · Sync test: 1143938 send errors (last: errno 61)
+[   62.62s] prawnstar · Sync test: frames 3758 sent / 0 dropped / 0 skipped | packets 16297782 queued, 19630097664 bytes | tx 15117489 sent, 1 late, 1175521 drops, 41.6/syscall | rtcp 126 sent, 0 dropped [unexplained drops]
+[   62.62s] prawnstar · Sync test: 1175521 send errors (last: errno 61)
+[   63.62s] prawnstar · Sync test: frames 3818 sent / 0 dropped / 0 skipped | packets 16558455 queued, 19944067600 bytes | tx 15346169 sent, 1 late, 1207043 drops, 41.6/syscall | rtcp 128 sent, 0 dropped [unexplained drops]
+[   63.62s] prawnstar · Sync test: 1207043 send errors (last: errno 61)
+[   64.64s] prawnstar · Sync test: frames 3879 sent / 0 dropped / 0 skipped | packets 16823148 queued, 20262881104 bytes | tx 15578103 sent, 1 late, 1239738 drops, 41.5/syscall | rtcp 130 sent, 0 dropped [unexplained drops]
+[   64.64s] prawnstar · Sync test: 1239738 send errors (last: errno 61)
+[   65.65s] prawnstar · Sync test: frames 3940 sent / 0 dropped / 0 skipped | packets 17086711 queued, 20580333248 bytes | tx 15809650 sent, 1 late, 1272804 drops, 41.5/syscall | rtcp 132 sent, 0 dropped [unexplained drops]
+[   65.65s] prawnstar · Sync test: 1272804 send errors (last: errno 61)
+[   66.66s] prawnstar · Sync test: frames 4000 sent / 0 dropped / 0 skipped | packets 17347094 queued, 20893956200 bytes | tx 16037308 sent, 1 late, 1305284 drops, 41.5/syscall | rtcp 134 sent, 0 dropped [unexplained drops]
+[   66.66s] prawnstar · Sync test: 1305284 send errors (last: errno 61)
+[   67.66s] prawnstar · Sync test: frames 4060 sent / 0 dropped / 0 skipped | packets 17607680 queued, 21207821960 bytes | tx 16265029 sent, 1 late, 1337765 drops, 41.4/syscall | rtcp 136 sent, 0 dropped [unexplained drops]
+[   67.66s] prawnstar · Sync test: 1337765 send errors (last: errno 61)
+[   68.66s] prawnstar · Sync test: frames 4120 sent / 0 dropped / 0 skipped | packets 17867845 queued, 21521181280 bytes | tx 16492801 sent, 1 late, 1370195 drops, 41.4/syscall | rtcp 138 sent, 0 dropped [unexplained drops]
+[   68.66s] prawnstar · Sync test: 1370195 send errors (last: errno 61)
+[   69.66s] prawnstar · Sync test: frames 4180 sent / 0 dropped / 0 skipped | packets 18128377 queued, 21834983016 bytes | tx 16720521 sent, 1 late, 1402677 drops, 41.4/syscall | rtcp 140 sent, 0 dropped [unexplained drops]
+[   69.66s] prawnstar · Sync test: 1402677 send errors (last: errno 61)
+[   70.67s] prawnstar · Sync test: frames 4241 sent / 0 dropped / 0 skipped | packets 18392993 queued, 22153703504 bytes | tx 16952023 sent, 1 late, 1435613 drops, 41.3/syscall | rtcp 142 sent, 0 dropped [unexplained drops]
+[   70.67s] prawnstar · Sync test: 1435613 send errors (last: errno 61)
+[   71.69s] prawnstar · Sync test: frames 4302 sent / 0 dropped / 0 skipped | packets 18657466 queued, 22472251248 bytes | tx 17183586 sent, 1 late, 1468679 drops, 41.3/syscall | rtcp 144 sent, 0 dropped [unexplained drops]
+[   71.69s] prawnstar · Sync test: 1468679 send errors (last: errno 61)
+[   72.71s] prawnstar · Sync test: frames 4363 sent / 0 dropped / 0 skipped | packets 18921761 queued, 22790587016 bytes | tx 17415071 sent, 1 late, 1501743 drops, 41.3/syscall | rtcp 146 sent, 0 dropped [unexplained drops]
+[   72.71s] prawnstar · Sync test: 1501743 send errors (last: errno 61)
+[   73.72s] prawnstar · Sync test: frames 4424 sent / 0 dropped / 0 skipped | packets 19185530 queued, 23108285880 bytes | tx 17646571 sent, 1 late, 1534681 drops, 41.3/syscall | rtcp 148 sent, 0 dropped [unexplained drops]
+[   73.72s] prawnstar · Sync test: 1534681 send errors (last: errno 61)
+[   74.72s] prawnstar · Sync test: frames 4484 sent / 0 dropped / 0 skipped | packets 19446476 queued, 23422585888 bytes | tx 17874293 sent, 1 late, 1567161 drops, 41.2/syscall | rtcp 150 sent, 0 dropped [unexplained drops]
+[   74.72s] prawnstar · Sync test: 1567161 send errors (last: errno 61)
+[   75.74s] prawnstar · Sync test: frames 4545 sent / 0 dropped / 0 skipped | packets 19710363 queued, 23740430920 bytes | tx 18105856 sent, 1 late, 1600227 drops, 41.2/syscall | rtcp 152 sent, 0 dropped [unexplained drops]
+[   75.74s] prawnstar · Sync test: 1600227 send errors (last: errno 61)
+[   76.74s] prawnstar · Sync test: frames 4605 sent / 0 dropped / 0 skipped | packets 19971034 queued, 24054397232 bytes | tx 18333578 sent, 1 late, 1632707 drops, 41.2/syscall | rtcp 154 sent, 0 dropped [unexplained drops]
+[   76.74s] prawnstar · Sync test: 1632707 send errors (last: errno 61)
+[   77.75s] prawnstar · Sync test: frames 4666 sent / 0 dropped / 0 skipped | packets 20235112 queued, 24372469656 bytes | tx 18565061 sent, 1 late, 1665773 drops, 41.2/syscall | rtcp 156 sent, 0 dropped [unexplained drops]
+[   77.75s] prawnstar · Sync test: 1665773 send errors (last: errno 61)
+[   78.76s] prawnstar · Sync test: frames 4726 sent / 0 dropped / 0 skipped | packets 20495719 queued, 24686361992 bytes | tx 18792847 sent, 1 late, 1698253 drops, 41.1/syscall | rtcp 158 sent, 0 dropped [unexplained drops]
+[   78.76s] prawnstar · Sync test: 1698253 send errors (last: errno 61)
+[   79.77s] prawnstar · Sync test: frames 4787 sent / 0 dropped / 0 skipped | packets 20760814 queued, 25005659272 bytes | tx 19024283 sent, 1 late, 1731191 drops, 41.1/syscall | rtcp 160 sent, 0 dropped [unexplained drops]
+[   79.77s] prawnstar · Sync test: 1731191 send errors (last: errno 61)

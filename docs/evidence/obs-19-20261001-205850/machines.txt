@@ -1,0 +1,22 @@
+## prawnstar
+20:59  up 1 day, 15:02, 2 users, load averages: 5.69 6.72 5.93
+ %CPU COMM
+117.4 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
+ 78.5 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 11.7 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds_stores
+  8.0 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude
+  7.5 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mds
+  4.9 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/mdworker_shared
+  3.5 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)
+
+## the-brain
+ 20:59:15 up 6 days,  1:57,  3 users,  load average: 0.17, 1.31, 1.84
+%CPU COMMAND
+ 8.6 sshd-session
+ 7.6 gnome-shell
+ 5.0 firefox
+ 2.2 lunalux-bench
+ 1.6 Isolated Web Co
+
+## lab-brat
+20:59  up 6 days,  2:01, 1 user, load averages: 1.29 1.34 1.34

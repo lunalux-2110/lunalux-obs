@@ -330,6 +330,19 @@ struct lunalux_output {
 	 * more than the loop's margin is a gap; this says how late it gets. */
 	uint64_t audio_last_block_ns;
 	uint64_t audio_longest_wait_ns;
+	/* OBS-19: how old OBS's sound and picture are on their way out, on
+	 * OBS's own clock (each block's and frame's libobs timestamp against
+	 * `os_gettime_ns`), summed for the transmission's means. The sound:
+	 * a block's newest sample's age when libobs hands the block over,
+	 * then how long that sample waits in the drift loop's queue and the
+	 * engine's ring — every sample leaves at that same age. The picture:
+	 * its age when libobs hands a frame over; the sender's own queue wait
+	 * and lead come from its stats. */
+	int64_t av_sound_in_ns;
+	int64_t av_sound_wait_ns;
+	uint64_t av_sound_blocks;
+	uint64_t av_picture_in_ns;
+	uint64_t av_picture_frames;
 	/* LUNALUX_OBS_AUDIO_TRACE: one log line per step of the loop, for
 	 * looking at how it behaves on a real machine. Off unless asked for. */
 	bool drift_trace;
@@ -1553,6 +1566,25 @@ static void log_session_summary(struct lunalux_output *ctx)
 			line = end ? end + 1 : NULL;
 		}
 	}
+	/* OBS-19: what lip-sync the wire carries, by OBS's own timestamps. */
+	if (ctx->av_sound_blocks && ctx->av_picture_frames) {
+		const double sound_in = (double)ctx->av_sound_in_ns / (double)ctx->av_sound_blocks / 1e6;
+		const double sound_wait =
+			(double)ctx->av_sound_wait_ns / (double)ctx->av_sound_blocks / 1e6;
+		const double picture_in =
+			(double)ctx->av_picture_in_ns / (double)ctx->av_picture_frames / 1e6;
+		const double picture_wait =
+			(double)(stats.queue_wait_mean_ns + stats.lead_mean_ns) / 1e6;
+		const double skew = (sound_in + sound_wait) - (picture_in + picture_wait);
+		blog(LOG_INFO,
+		     "[lunalux] Lip-sync: OBS's sound reached this output %.1f ms after OBS made it "
+		     "and waited %.1f ms more to leave; its picture %.1f ms, then %.1f ms in the "
+		     "sender. The sound left %+.1f ms against its picture (positive: late) "
+		     "[sound_in_ms=%.2f sound_wait_ms=%.2f picture_in_ms=%.2f picture_wait_ms=%.2f "
+		     "skew_ms=%+.2f]",
+		     sound_in, sound_wait, picture_in, picture_wait, skew, sound_in, sound_wait,
+		     picture_in, picture_wait, skew);
+	}
 	if (stats.audio_frames_pushed || stats.audio_frames_dropped) {
 		/* A word rather than "-inf dBFS" for the one case this number
 		 * exists to catch. */
@@ -1865,6 +1897,9 @@ static bool output_start(void *data)
 		ctx->drift_frames_since_report = 0;
 		ctx->audio_last_block_ns = 0;
 		ctx->audio_longest_wait_ns = 0;
+		ctx->av_sound_in_ns = 0;
+		ctx->av_sound_wait_ns = 0;
+		ctx->av_sound_blocks = 0;
 		const char *trace = getenv("LUNALUX_OBS_AUDIO_TRACE");
 		ctx->drift_trace = trace && *trace && strcmp(trace, "0") != 0;
 		ctx->drift_traced_steps = 0;
@@ -1941,6 +1976,8 @@ static bool output_start(void *data)
 	ctx->frames_in = 0;
 	ctx->frames_no_buffer = 0;
 	ctx->frames_unpackable = 0;
+	ctx->av_picture_in_ns = 0;
+	ctx->av_picture_frames = 0;
 	ctx->pixel_ns = 0;
 	ctx->pixel_frames = 0;
 	/* LAT-02: this transmission's budget is measured from its own start. */
@@ -2302,6 +2339,10 @@ static void output_raw_video(void *data, struct video_data *frame)
 	}
 
 	ctx->frames_in++;
+	if (frame->timestamp && seen_ns > frame->timestamp) {
+		ctx->av_picture_in_ns += seen_ns - frame->timestamp;
+		ctx->av_picture_frames++;
+	}
 
 	if (ctx->planar_from != VIDEO_FORMAT_NONE) {
 		send_planar(ctx, frame);
@@ -2502,6 +2543,18 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		rc = lunalux_sender_audio_push(ctx->sender, wire, (uint32_t)count);
 		if (rc == LL_OK)
 			lunalux_drift_release(&ctx->drift, count);
+	}
+	/* OBS-19: this block's age as libobs hands it over, and how long its
+	 * last sample now waits before it leaves — everything queued ahead of
+	 * it, here and in the engine's ring. */
+	if (frames->timestamp && now_ns > frames->timestamp && ctx->info.audio_sample_rate) {
+		const uint64_t rate = ctx->info.audio_sample_rate;
+		const uint64_t waiting = (uint64_t)stats.audio_buffer_frames +
+					 (rc == LL_OK ? count : 0) + ctx->drift.queue_frames;
+		const int64_t block_ns = (int64_t)((uint64_t)frames->frames * 1000000000ULL / rate);
+		ctx->av_sound_in_ns += (int64_t)(now_ns - frames->timestamp) - block_ns;
+		ctx->av_sound_wait_ns += (int64_t)(waiting * 1000000000ULL / rate);
+		ctx->av_sound_blocks++;
 	}
 	const bool first_refusal = rc == LL_AGAIN && ctx->audio_blocks_refused++ == 0;
 
