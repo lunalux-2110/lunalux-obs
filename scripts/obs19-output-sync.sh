@@ -260,32 +260,11 @@ config = json.load(open(sys.argv[1]))
 config.update(server_enabled=True, auth_required=False, server_port=4455)
 json.dump(config, open(sys.argv[1], "w"), indent=2)
 PY
-# OBS-20: OBS's Low-latency audio buffering mode, in both of the files OBS
-# keeps settings in (owner_config_save has them; restored on exit).
+# OBS-20: OBS's Low-latency audio buffering mode, put back on exit with the
+# owner's configuration.
 if [ -n "$LOW_LATENCY_AUDIO" ]; then
-    for ini in "$OBS_DIR/user.ini" "$OBS_DIR/global.ini"; do
-        python3 - "$ini" <<'PY'
-import os, sys
-path = sys.argv[1]
-lines = open(path).read().splitlines() if os.path.exists(path) else []
-out, in_audio, done = [], False, False
-for line in lines:
-    if line.startswith("["):
-        if in_audio and not done:
-            out.append("LowLatencyAudioBuffering=true")
-            done = True
-        in_audio = line.strip() == "[Audio]"
-    if in_audio and line.startswith("LowLatencyAudioBuffering="):
-        line, done = "LowLatencyAudioBuffering=true", True
-    out.append(line)
-if in_audio and not done:
-    out.append("LowLatencyAudioBuffering=true")
-    done = True
-if not done:
-    out += ["", "[Audio]", "LowLatencyAudioBuffering=true"]
-open(path, "w").write("\n".join(out) + "\n")
-PY
-    done
+    . "$REPO/scripts/lib/obs-low-latency-audio.sh"
+    obs_low_latency_audio_on "$OBS_DIR"
 fi
 if [ -d "$INSTALLED" ]; then mv "$INSTALLED" "$PLUGIN_BACKUP"; fi
 PLUGIN_SWAPPED=1
