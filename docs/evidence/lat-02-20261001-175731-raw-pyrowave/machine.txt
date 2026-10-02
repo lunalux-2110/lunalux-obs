@@ -1,0 +1,9 @@
+17:57  up 1 day, 12:01, 2 users, load averages: 4.52 5.63 6.26
+ %CPU COMM
+ 99.6 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
+ 66.7 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+  3.4 /usr/libexec/avconferenced
+  2.9 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  1.7 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
+  1.5 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
+  1.5 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking

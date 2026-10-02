@@ -95,6 +95,23 @@ boundary is a repo boundary (ADR 0003).
   (`--codec-dir`, default `../lunalux-codec-pyrowave/build`) and LAT-01's
   pattern and wall (`LUNALUX_LAT_ENGINE`). Everything shares one GPU on one
   Mac, so read its latency with the sender's skipped-slot count beside it.
+- `scripts/lat02-budget.sh` is OBS's latency, machine to machine (LAT-02):
+  the latency pattern on the-brain (`--ptp`: without it the-brain's pattern
+  skipped slots), OBS here, a `latency-pair` wall on lab-brat in a held ssh
+  session, three snapshot looks read by the engine's `lat01-read-wall.py`,
+  and OBS's own budget beside them. It takes the machine's gate lock and
+  waits for no cargo/rustc, because a build beside OBS wrecks the numbers.
+  `--env NAME=VALUE` is how one cut is switched off for comparison
+  (`LUNALUX_OBS_FRAME_QUEUE`, `LUNALUX_OBS_SOURCE_BUFFERED`,
+  `LUNALUX_OBS_SOURCE_PULL_ON_TICK`). `obs10-latency-look.sh --wall-on
+  lab-brat [--pattern-on the-brain]` is the same for a person's eyes.
+- **The latency budget is in Details, a report and the log** (LAT-02,
+  `latency-trace.c`): the source reads LAT-01's strip off every frame it
+  hands OBS, the output off every canvas frame, and each stage — first
+  packet → in OBS → canvas → output → sender's queue → slot — is one line,
+  in frames, every one starting `Latency`. It only measures when the
+  pattern fills the canvas at its own size. The source's first-packet stamp
+  is put on OBS's clock with `lunalux_engine_now_ns`.
 - `scripts/obs11-acceptance.sh` is the planar path (OBS-11): the raw
   output's frames reassembled off lo0 and hashed (`obs11_frame_hash.py`;
   `--main-plugin` compares against a build of main), PyroWave before
@@ -167,7 +184,18 @@ boundary is a repo boundary (ADR 0003).
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
 
-## Five things about the source that are not obvious
+## Six things about the source that are not obvious
+- **The picture is pulled before libobs looks for it, and shown
+  unbuffered** (LAT-02). libobs ticks an async source as `async_tick` (pick
+  the frame to draw) then the source's `video_tick`, so a frame pulled in
+  `video_tick` waits a whole render. The pull is a tick callback
+  (`pull_picture`, `obs_add_tick_callback`), which libobs runs before any
+  source's tick on the same graphics thread; destroy removes it first.
+  `obs_source_set_async_unbuffered` draws the newest frame rather than
+  libobs's timestamp schedule, which kept whatever wait the first frame had
+  and added more when frames came unevenly (1.8–3.7 frames measured). The
+  sound stays on the picture (OBS-09's flashes: +7.5 ms after, −3.4/+1.0
+  before). The two only pay off together.
 - **A source has a size before its stream arrives** (OBS-14). An async
   source with no frame is 0×0 to OBS and cannot be placed in a scene, so
   `get_width`/`get_height` report the open stream's raster, else the last
@@ -276,10 +304,12 @@ boundary is a repo boundary (ADR 0003).
   pausing — the 2026-09-26 soak found pauses up to 351 ms — and
   `margin_of` in `lunalux-output.c` derives everything else from it:
   `lunalux_drift_init`'s hand-off and queue (`audio-drift.h`'s doc comment
-  has the arithmetic), the engine's own audio ring size
-  (`LlSenderConfig::audio_ring_ms`, new in OBS-15), and the video frame
-  queue's depth (`LlSenderConfig::frame_queue_frames`) against OBS's video
-  thread stalling the same way. Past the margin, a stall still costs one
+  has the arithmetic) and the engine's own audio ring size
+  (`LlSenderConfig::audio_ring_ms`, new in OBS-15). **It does not size the
+  video** (LAT-02): the sender's frame queue is one frame at every margin
+  (`LIVE_FRAME_QUEUE`), because a queue between OBS's clock and the media
+  clock keeps whatever backlog a burst leaves — measured at 1.3–3.2 frames
+  of latency when OBS-15 sized it from the margin. Past the margin, a stall still costs one
   counted, honest hole — raising it changes how much is absorbed, not
   whether the honesty rule holds. Low reproduces this plugin's exact
   pre-OBS-15 numbers by construction, so an operator who never touches the

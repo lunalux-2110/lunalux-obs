@@ -63,15 +63,14 @@ unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_car
 	}
 	if (strcmp(running->interface, wanted->interface) != 0)
 		diff |= LL_FIELD_INTERFACE;
-	/* Sizes the video frame queue as well as the audio ring, so it
-	 * differs whether or not this transmission carries sound. */
-	if (strcmp(running->margin, wanted->margin) != 0)
-		diff |= LL_FIELD_MARGIN;
 	if (running->audio != wanted->audio)
 		diff |= LL_FIELD_AUDIO;
 	/* The shape of sound nobody is sending is not a difference: switching
-	 * audio on or off already says everything. */
+	 * audio on or off already says everything. The margin is the sound's
+	 * alone since LAT-02 (it sized the picture's queue too before). */
 	if (running->audio && wanted->audio) {
+		if (strcmp(running->margin, wanted->margin) != 0)
+			diff |= LL_FIELD_MARGIN;
 		if (strcmp(running->audio_destination, wanted->audio_destination) != 0)
 			diff |= LL_FIELD_AUDIO_DESTINATION;
 		if (running->mix != wanted->mix)

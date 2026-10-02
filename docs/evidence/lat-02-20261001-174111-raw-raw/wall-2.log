@@ -1,0 +1,13 @@
+lunalux-multiview: Multiview 1 (opened from the command line; nothing is saved)
+lunalux-multiview: settings at http://127.0.0.1:7840/
+viewer-dev: rendering on Apple M1 (IntegratedGpu, metal backend, driver unreported)
+lunalux-multiview: the-brain · Latency — live 239.21.102.1:5004 1920x1080
+lunalux-multiview: OBS — live 239.21.102.3:5004 1920x1080
+lunalux-multiview: BPF receive path: /dev/bpf1 on en0 (Ethernet frames, 16384 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence)
+lunalux-view: a patch kept 0 tile(s) as they were, started 2 and took off 0
+viewer-dev: wrote /Users/engineer/lat02-20261001-174111/wall-2.png
+viewer-dev: GPU ms/frame: tiles 0.33 · window 0.70 = 1.03, 6 % of the GPU at 59.5 passes/s (656 of 659 passes timed)
+lunalux-multiview: [the-brain · Latency] 705 frames ok, 0 damaged, 2 dropped (1 consumer, 0 no buffer); 3047224 packets placed, 0 lost in 0 events; rx 3050422 packets, 0 drops, 0 kernel-tap drops
+lunalux-multiview: [the-brain · Latency] shown 575 / repeated 124 / skipped 127; upload 0.00 ms copy + 0.06 ms submit (worst 0.02 / 0.16) over 575 frames
+lunalux-multiview: [OBS] 283 frames ok, 0 damaged, 0 dropped (0 consumer, 0 no buffer); 1222560 packets placed, 0 lost in 0 events; rx 1222560 packets, 0 drops, 0 kernel-tap drops
+lunalux-multiview: [OBS] shown 281 / repeated 418 / skipped 1; upload 0.00 ms copy + 0.06 ms submit (worst 0.03 / 0.33) over 281 frames

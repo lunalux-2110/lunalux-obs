@@ -1,0 +1,9 @@
+17:41  up 1 day, 11:44, 2 users, load averages: 6.19 4.66 4.60
+ %CPU COMM
+ 79.1 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 69.0 /Users/engineer/.rustup/toolchains/1.97.1-aarch64-apple-darwin/bin/rustc
+ 65.7 /Users/engineer/.rustup/toolchains/1.97.1-aarch64-apple-darwin/bin/rustc
+ 63.9 /Users/engineer/.rustup/toolchains/1.97.1-aarch64-apple-darwin/bin/rustc
+ 53.3 /Users/engineer/.rustup/toolchains/1.97.1-aarch64-apple-darwin/bin/rustc
+ 37.5 /Users/engineer/.rustup/toolchains/1.97.1-aarch64-apple-darwin/bin/rustc
+ 30.9 /Users/engineer/.rustup/toolchains/1.97.1-aarch64-apple-darwin/bin/rustc

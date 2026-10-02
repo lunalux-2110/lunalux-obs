@@ -2,6 +2,7 @@
 # OBS-10: the owner's look at PyroWave's delay through OBS.
 #
 #   scripts/obs10-latency-look.sh [--codec raw|pyrowave] [--codec-dir DIR]
+#                                 [--wall-on HOST [--pattern-on HOST]]
 #
 # LAT-01's instrument with OBS in the middle:
 #
@@ -20,6 +21,17 @@
 # "slots skipped" in the OBS log (written into the evidence) says whether
 # the machine ran out.
 #
+# **Machine to machine (LAT-02): `--wall-on HOST`** puts the wall on another
+# Mac (lab-brat) over ssh, which is the only reading LAT-02 accepts: one M2
+# doing pattern, OBS and wall skews the number. Everything then goes over
+# the media network (en5 here, 239.21.102.x) instead of lo0. The wall
+# opens on HOST's screen: read it there, close it there, and answer the
+# prompts here. `--pattern-on HOST` sends the pattern from a third machine
+# (the-brain, as at the 2026-09-26 bench) instead of from this Mac, which
+# otherwise carries the pattern beside OBS. Each host's installed tools are
+# used; nothing is installed. For the same run with nobody at the bench,
+# and OBS's own budget beside it, see scripts/lat02-budget.sh.
+#
 # Your OBS configuration is held and put back exactly. The reading and the
 # logs go to docs/evidence/obs-10-look-<stamp>/.
 set -u
@@ -30,10 +42,14 @@ ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 LAT_ENGINE="${LUNALUX_LAT_ENGINE:-$ENGINE}"
 CODEC_DIR="${LUNALUX_CODEC_DIR:-$REPO/../lunalux-codec-pyrowave/build}"
 CODEC=pyrowave
+WALL_HOST=""
+PATTERN_HOST=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --codec) CODEC="$2"; shift 2 ;;
         --codec-dir) CODEC_DIR="$2"; shift 2 ;;
+        --wall-on) WALL_HOST="$2"; shift 2 ;;
+        --pattern-on) PATTERN_HOST="$2"; shift 2 ;;
         *) echo "obs10: unknown argument $1" >&2; exit 2 ;;
     esac
 done
@@ -61,7 +77,29 @@ OUT="$REPO/docs/evidence/obs-10-look-$STAMP"
 mkdir -p "$OUT"
 BASE=$((45000 + (RANDOM % 500) * 8))
 PATTERN_DEST="239.21.10.78:$((BASE + 4))"
+IFACE=lo0
+OUTPUT_DEST="127.0.0.1:$BASE"
 export LUNALUX_CONFIG=/tmp/lunalux-obs10-look-deliberately-absent.toml
+
+# LAT-02: the wall (and perhaps the pattern) on other machines.
+[ -n "$PATTERN_HOST" ] && [ -z "$WALL_HOST" ] &&
+    { echo "obs10: --pattern-on needs --wall-on" >&2; exit 2; }
+if [ -n "$WALL_HOST" ]; then
+    . "$REPO/scripts/lib/lat02-remote.sh"
+    IFACE="${LUNALUX_MEDIA_IFACE:-en5}"
+    PATTERN_DEST=239.21.102.1:5004
+    OUTPUT_DEST=239.21.102.3:5004
+    W_DIR=$(lat02_remote_dir "$WALL_HOST" "obs10-look-$STAMP")
+    W_BIN=$(lat02_remote_bin "$WALL_HOST")
+    W_IFACE=$(lat02_remote_iface "$WALL_HOST")
+    [ -n "$W_IFACE" ] || { echo "obs10: $WALL_HOST has no 10.0.0.x interface" >&2; exit 2; }
+    if [ -n "$PATTERN_HOST" ]; then
+        P_DIR=$(lat02_remote_dir "$PATTERN_HOST" "obs10-look-$STAMP")
+        P_BIN=$(lat02_remote_bin "$PATTERN_HOST")
+        P_IFACE=$(lat02_remote_iface "$PATTERN_HOST")
+        [ -n "$P_IFACE" ] || { echo "obs10: $PATTERN_HOST has no 10.0.0.x interface" >&2; exit 2; }
+    fi
+fi
 
 OBS_PID=""
 PATTERN_PID=""
@@ -73,6 +111,10 @@ cleanup() {
         kill -9 "$OBS_PID" 2>/dev/null
     fi
     [ -n "$PATTERN_PID" ] && kill "$PATTERN_PID" 2>/dev/null
+    if [ -n "$PATTERN_HOST" ]; then
+        "${LAT02_SSH[@]}" "$PATTERN_HOST" "pkill -f '$P_DIR/pattern.sdp'; rm -rf ~/$P_DIR" 2>/dev/null
+    fi
+    [ -n "$WALL_HOST" ] && "${LAT02_SSH[@]}" "$WALL_HOST" "rm -rf ~/$W_DIR" 2>/dev/null
     owner_config_restore
     rm -f "$PROGRAM_SDP" "$SCENE_FILE" "$SCENE_FILE.bak"
     rm -rf "$PROFILE_DIR"
@@ -83,12 +125,29 @@ trap cleanup EXIT INT TERM HUP QUIT
 echo "=== building ==="
 (cd "$LAT_ENGINE" && cargo build --release -q -p lunalux-pattern -p lunalux-multiview) || exit 1
 
-echo "=== the pattern, to $PATTERN_DEST on lo0 ==="
-"$LAT_ENGINE/target/release/lunalux-pattern" latency --size 1920x1080 --rate 60 \
-    --dest "$PATTERN_DEST" --iface lo0 --multicast-loop --overlay off \
-    --sdp-out "$OUT/pattern.sdp" > "$OUT/pattern.log" 2>&1 &
-PATTERN_PID=$!
-for _ in $(seq 1 60); do [ -s "$OUT/pattern.sdp" ] && break; sleep 0.25; done
+if [ -n "$PATTERN_HOST" ]; then
+    echo "=== the pattern, on $PATTERN_HOST to $PATTERN_DEST ==="
+    "${LAT02_SSH[@]}" "$PATTERN_HOST" "mkdir -p ~/$P_DIR"
+    "${LAT02_SSH[@]}" "$PATTERN_HOST" "~/$P_BIN/lunalux-pattern latency --size 1920x1080 --rate 60 \
+        --dest $PATTERN_DEST --iface $P_IFACE --overlay off --no-nmos --ptp --ptp-wait 2 \
+        --sdp-out ~/$P_DIR/pattern.sdp" > "$OUT/pattern.log" 2>&1 &
+    PATTERN_PID=$!
+    for _ in $(seq 1 40); do
+        "${LAT02_SSH[@]}" "$PATTERN_HOST" "test -s ~/$P_DIR/pattern.sdp" && break
+        sleep 0.5
+    done
+    scp -q "$PATTERN_HOST:$P_DIR/pattern.sdp" "$OUT/pattern.sdp"
+else
+    LOOP=""
+    [ "$IFACE" = lo0 ] && LOOP=--multicast-loop
+    echo "=== the pattern, to $PATTERN_DEST on $IFACE ==="
+    "$LAT_ENGINE/target/release/lunalux-pattern" latency --size 1920x1080 --rate 60 \
+        --dest "$PATTERN_DEST" --iface "$IFACE" $LOOP --overlay off --no-nmos \
+        --sdp-out "$OUT/pattern.sdp" > "$OUT/pattern.log" 2>&1 &
+    PATTERN_PID=$!
+    for _ in $(seq 1 60); do [ -s "$OUT/pattern.sdp" ] && break; sleep 0.25; done
+fi
+[ -s "$OUT/pattern.sdp" ] || { echo "obs10: the pattern did not start; see $OUT/pattern.log" >&2; exit 1; }
 
 echo "=== OBS: the pattern on the canvas, the output as $CODEC ==="
 owner_config_save || exit 1
@@ -103,12 +162,12 @@ printf '[General]\nName=%s\n\n[Video]\nBaseCX=1920\nBaseCY=1080\nOutputCX=1920\n
     "$NAME" > "$PROFILE_DIR/basic.ini"
 python3 "$REPO/scripts/make_scene.py" --out "$SCENE_FILE" --collection "$NAME" \
     --size 1920x1080 --scene-name Program --sdp-file "$OUT/pattern.sdp" \
-    --interface lo0 --source-name Latency > /dev/null || exit 1
-python3 - "$OUTPUT_CONFIG" "127.0.0.1:$BASE" "$CODEC" <<'PY'
+    --interface "$IFACE" --source-name Latency > /dev/null || exit 1
+python3 - "$OUTPUT_CONFIG" "$OUTPUT_DEST" "$CODEC" "$IFACE" <<'PY'
 import json, os, sys
-path, destination, codec = sys.argv[1:4]
+path, destination, codec, iface = sys.argv[1:5]
 settings = json.load(open(path)) if os.path.exists(path) else {}
-settings.update({"destination": destination, "interface": "lo0", "send": True,
+settings.update({"destination": destination, "interface": iface, "send": True,
                  "audio": False, "codec": codec, "bpp": 4.0,
                  "label": "LunaLux OBS-10 look"})
 json.dump(settings, open(path, "w"), indent=4)
@@ -126,10 +185,22 @@ echo
 echo "=== the wall: the pattern on the left, through OBS ($CODEC) on the right ==="
 echo "  Read the left counter minus the right one, and the ruler steps between"
 echo "  the two bars. Watch that it stays the same. Close the window when done."
-"$LAT_ENGINE/target/release/lunalux-multiview" --layout latency-pair \
-    --tile "raw=$OUT/pattern.sdp" --tile "coded=$OUT/obs-output.sdp" \
-    --codec-dir "$CODEC_DIR" --no-nmos --iface lo0 \
-    --snapshot "$OUT/wall.png" --snapshot-after 10 > "$OUT/wall.log" 2>&1
+if [ -n "$WALL_HOST" ]; then
+    echo "  The wall is on $WALL_HOST's screen: read it and close it there."
+    "${LAT02_SSH[@]}" "$WALL_HOST" "mkdir -p ~/$W_DIR" &&
+        scp -q "$OUT/pattern.sdp" "$OUT/obs-output.sdp" "$WALL_HOST:$W_DIR/" || exit 1
+    # Held: lab-brat refuses multicast to a process whose session is gone.
+    "${LAT02_SSH[@]}" "$WALL_HOST" "~/$W_BIN/lunalux-multiview --layout latency-pair \
+        --tile raw=\$HOME/$W_DIR/pattern.sdp --tile coded=\$HOME/$W_DIR/obs-output.sdp \
+        --no-nmos --no-resend-nmos --iface $W_IFACE \
+        --snapshot \$HOME/$W_DIR/wall.png --snapshot-after 10" > "$OUT/wall.log" 2>&1
+    scp -q "$WALL_HOST:$W_DIR/wall.png" "$OUT/wall.png" 2>/dev/null
+else
+    "$LAT_ENGINE/target/release/lunalux-multiview" --layout latency-pair \
+        --tile "raw=$OUT/pattern.sdp" --tile "coded=$OUT/obs-output.sdp" \
+        --codec-dir "$CODEC_DIR" --no-nmos --iface lo0 \
+        --snapshot "$OUT/wall.png" --snapshot-after 10 > "$OUT/wall.log" 2>&1
+fi
 
 kill "$OBS_PID" 2>/dev/null
 for _ in $(seq 1 30); do kill -0 "$OBS_PID" 2>/dev/null || break; sleep 0.5; done
@@ -148,10 +219,12 @@ read -r STEADY
 printf "Anything else you saw (enter to skip): "
 read -r NOTES
 
+WHERE="on loopback"
+[ -n "$WALL_HOST" ] && WHERE="over $IFACE, wall on $WALL_HOST, pattern on ${PATTERN_HOST:-this Mac}"
 cat > "$OUT/README.md" <<EOF
 # OBS-10 — the pattern through OBS as $CODEC ($STAMP)
 
-Machine: $(hostname -s). 1920x1080@60 on loopback. Left: \`pattern latency\`.
+Machine: $(hostname -s). 1920x1080@60 $WHERE. Left: \`pattern latency\`.
 Right: the same pattern on OBS's canvas, sent by the OBS output as $CODEC.
 
 | | |

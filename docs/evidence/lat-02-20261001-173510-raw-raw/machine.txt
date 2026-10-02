@@ -1,0 +1,9 @@
+17:35  up 1 day, 11:38, 2 users, load averages: 4.41 6.28 5.11
+ %CPU COMM
+ 82.4 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 16.5 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
+  6.1 /usr/libexec/avconferenced
+  5.3 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  2.8 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
+  2.5 /usr/bin/ssh-agent
+  2.2 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude
