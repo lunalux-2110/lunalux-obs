@@ -126,6 +126,17 @@ boundary is a repo boundary (ADR 0003).
   in frames, every one starting `Latency`. It only measures when the
   pattern fills the canvas at its own size. The source's first-packet stamp
   is put on OBS's clock with `lunalux_engine_now_ns`.
+- **OBS writes its stages to a run log** (TOOL-08, `runlog.c`): while the
+  machine's logging switch (`bench.logging`) is on — a thread asks
+  `lunalux_log_wanted` every 2 s; `LUNALUX_OBS_LOG=1|0` overrides — the
+  engine's run log is open at `<results>/logs/obs/obs-<stamp>.jsonl`, and
+  each source and the output write one `stages` record a second
+  (`ll_source_stages`, `ll_output_stages` in `latency-trace.c`) in the
+  engine's one vocabulary: `receive` (+ `decode_wait`, `decode`) for a
+  source; `canvas`, `output`, `handover`, `queue`, `slot` (+ `encode`) for
+  the output. Only `canvas` needs the strip. Bench's Timing page draws them
+  beside the wall's. `scripts/tool08-run-log.sh` is the loopback check
+  (scratch settings, gate lock, plugin and OBS config put back).
 - `scripts/obs11-acceptance.sh` is the planar path (OBS-11): the raw
   output's frames reassembled off lo0 and hashed (`obs11_frame_hash.py`;
   `--main-plugin` compares against a build of main), PyroWave before

@@ -1,0 +1,27 @@
+pattern: sending 1920x1080@60 to 239.21.10.79:48412 as 'prawnstar · Latency'
+[    1.01s] prawnstar · Latency: frames 61 sent / 0 dropped / 0 skipped | packets 263574 queued, 318397392 bytes | tx 259246 sent, 0 late, 0 drops, 53.8/syscall | rtcp 2 sent, 0 dropped
+[    2.01s] prawnstar · Latency: frames 121 sent / 0 dropped / 0 skipped | packets 522972 queued, 631750176 bytes | tx 518447 sent, 0 late, 0 drops, 54.8/syscall | rtcp 3 sent, 0 dropped
+[    3.03s] prawnstar · Latency: frames 182 sent / 0 dropped / 0 skipped | packets 786539 queued, 950139112 bytes | tx 782059 sent, 11 late, 0 drops, 56.0/syscall | rtcp 4 sent, 0 dropped
+[    4.03s] prawnstar · Latency: frames 242 sent / 0 dropped / 0 skipped | packets 1045993 queued, 1263559544 bytes | tx 1041260 sent, 12 late, 0 drops, 56.5/syscall | rtcp 5 sent, 0 dropped
+[    5.04s] prawnstar · Latency: frames 303 sent / 0 dropped / 0 skipped | packets 1309241 queued, 1581563128 bytes | tx 1304625 sent, 2759 late, 0 drops, 57.2/syscall | rtcp 6 sent, 0 dropped
+[    6.05s] prawnstar · Latency: frames 363 sent / 0 dropped / 0 skipped | packets 1568161 queued, 1894338488 bytes | tx 1559911 sent, 139269 late, 0 drops, 58.0/syscall | rtcp 7 sent, 0 dropped
+[    7.05s] prawnstar · Latency: frames 420 sent / 0 dropped / 3 skipped | packets 1814401 queued, 2191796408 bytes | tx 1806152 sent, 368531 late, 0 drops, 58.7/syscall | rtcp 8 sent, 0 dropped
+[    8.07s] prawnstar · Latency: frames 474 sent / 0 dropped / 10 skipped | packets 2047713 queued, 2473637304 bytes | tx 2039465 sent, 585762 late, 0 drops, 59.2/syscall | rtcp 9 sent, 0 dropped
+[    9.07s] prawnstar · Latency: frames 525 sent / 0 dropped / 19 skipped | packets 2268024 queued, 2739772992 bytes | tx 2259777 sent, 793611 late, 0 drops, 59.6/syscall | rtcp 10 sent, 0 dropped
+[   10.08s] prawnstar · Latency: frames 571 sent / 0 dropped / 34 skipped | packets 2466780 queued, 2979870240 bytes | tx 2458534 sent, 983411 late, 0 drops, 59.9/syscall | rtcp 11 sent, 0 dropped
+[   11.09s] prawnstar · Latency: frames 617 sent / 0 dropped / 49 skipped | packets 2665498 queued, 3219921584 bytes | tx 2657253 sent, 1170788 late, 0 drops, 60.2/syscall | rtcp 12 sent, 0 dropped
+[   12.11s] prawnstar · Latency: frames 661 sent / 0 dropped / 66 skipped | packets 2855553 queued, 3449508024 bytes | tx 2847309 sent, 1352497 late, 0 drops, 60.4/syscall | rtcp 13 sent, 0 dropped
+[   13.12s] prawnstar · Latency: frames 696 sent / 0 dropped / 91 skipped | packets 3006753 queued, 3632157624 bytes | tx 2998510 sent, 1499513 late, 0 drops, 60.6/syscall | rtcp 14 sent, 0 dropped
+[   14.12s] prawnstar · Latency: frames 730 sent / 0 dropped / 117 skipped | packets 3153633 queued, 3809588664 bytes | tx 3145391 sent, 1641844 late, 0 drops, 60.7/syscall | rtcp 15 sent, 0 dropped
+[   15.15s] prawnstar · Latency: frames 762 sent / 0 dropped / 147 skipped | packets 3291875 queued, 3976585000 bytes | tx 3283634 sent, 1777943 late, 0 drops, 60.9/syscall | rtcp 16 sent, 0 dropped
+[   16.17s] prawnstar · Latency: frames 795 sent / 0 dropped / 175 skipped | packets 3434432 queued, 4148793856 bytes | tx 3426192 sent, 1918420 late, 0 drops, 61.0/syscall | rtcp 17 sent, 0 dropped
+[   17.19s] prawnstar · Latency: frames 827 sent / 0 dropped / 205 skipped | packets 3572641 queued, 4315750328 bytes | tx 3564402 sent, 2054470 late, 0 drops, 61.1/syscall | rtcp 18 sent, 0 dropped
+[   18.21s] prawnstar · Latency: frames 860 sent / 0 dropped / 233 skipped | packets 3715245 queued, 4488015960 bytes | tx 3707007 sent, 2194187 late, 0 drops, 61.2/syscall | rtcp 19 sent, 0 dropped
+[   19.24s] prawnstar · Latency: frames 892 sent / 0 dropped / 262 skipped | packets 3853470 queued, 4654991760 bytes | tx 3845233 sent, 2329842 late, 0 drops, 61.3/syscall | rtcp 20 sent, 0 dropped
+[   20.26s] prawnstar · Latency: frames 923 sent / 0 dropped / 293 skipped | packets 3987360 queued, 4816730880 bytes | tx 3979124 sent, 2462113 late, 0 drops, 61.4/syscall | rtcp 21 sent, 0 dropped
+[   21.26s] prawnstar · Latency: frames 952 sent / 0 dropped / 324 skipped | packets 4112641 queued, 4968070328 bytes | tx 4104406 sent, 2586855 late, 0 drops, 61.4/syscall | rtcp 22 sent, 0 dropped
+[   22.28s] prawnstar · Latency: frames 981 sent / 0 dropped / 356 skipped | packets 4237920 queued, 5119407360 bytes | tx 4229686 sent, 2710461 late, 0 drops, 61.5/syscall | rtcp 23 sent, 0 dropped
+[   23.30s] prawnstar · Latency: frames 1008 sent / 0 dropped / 390 skipped | packets 4354592 queued, 5260347136 bytes | tx 4346359 sent, 2827124 late, 0 drops, 61.6/syscall | rtcp 24 sent, 0 dropped
+[   24.33s] prawnstar · Latency: frames 1036 sent / 0 dropped / 424 skipped | packets 4475552 queued, 5406466816 bytes | tx 4467320 sent, 2946629 late, 0 drops, 61.6/syscall | rtcp 25 sent, 0 dropped
+[   25.34s] prawnstar · Latency: frames 1079 sent / 0 dropped / 442 skipped | packets 4661284 queued, 5630831072 bytes | tx 4653053 sent, 3122380 late, 0 drops, 61.7/syscall | rtcp 26 sent, 0 dropped
+[   26.36s] prawnstar · Latency: frames 1140 sent / 0 dropped / 442 skipped | packets 4925152 queued, 5949583616 bytes | tx 4920192 sent, 3302353 late, 0 drops, 61.8/syscall | rtcp 27 sent, 0 dropped

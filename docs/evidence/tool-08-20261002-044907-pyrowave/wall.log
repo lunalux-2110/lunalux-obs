@@ -1,0 +1,16 @@
+lunalux-multiview: Multiview 1 (opened from the command line; nothing is saved)
+multiview: logging this run to /Users/engineer/Desktop/Project 2110/worktrees/TOOL-08-obs/build/tool08-20261002-044907/results/logs/multiview/multiview-tool08-20261002-044907.jsonl
+lunalux-multiview: settings at http://127.0.0.1:7840/
+lunalux-multiview: headless — no window; the wall is its outputs, and its page shows a snapshot
+viewer-dev: rendering headless on Apple M2 (IntegratedGpu, metal backend, driver unreported)
+viewer-dev: codec loaded: PyroWave (Metal) (pyrowave) 0.4.0 — video/pyrowave [/Users/engineer/Library/Application Support/LunaLux/codecs/lunalux-codec-pyrowave.dylib]
+lunalux-multiview: prawnstar · Latency — live 239.21.10.79:48412 1920x1080
+lunalux-multiview: OBS — live 127.0.0.1:48408 1920x1080 compressed (pyrowave)
+lunalux-multiview: BPF receive path: /dev/bpf2 on lo0 (Null frames, 16384 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence)
+lunalux-view: a patch kept 0 tile(s) as they were, started 2 and took off 0
+viewer-dev: GPU ms/frame: tiles 5.06 = 5.06, 27 % of the GPU at 52.8 passes/s (783 of 1015 passes timed)
+lunalux-multiview: [prawnstar · Latency] 717 frames ok, 0 damaged, 102 dropped (101 consumer, 0 no buffer); 3097606 packets placed, 0 lost in 0 events; rx 3098072 packets, 0 drops, 0 kernel-tap drops
+lunalux-multiview: [prawnstar · Latency] shown 579 / repeated 362 / skipped 36; upload 0.01 ms copy + 1.27 ms submit (worst 4.00 / 111.34) over 579 frames
+lunalux-multiview: [OBS] 689 frames ok, 155 damaged, 0 dropped (0 consumer, 0 no buffer); 229521 packets placed, 3077 lost in 0 events; rx 229638 packets, 0 drops, 0 kernel-tap drops
+lunalux-multiview: [OBS] decode 7.23 ms mean, 559.43 worst; waited 1.69 ms mean, 543.61 worst; 0 frames dropped, decoder behind
+lunalux-multiview: [OBS] shown 648 / repeated 291 / skipped 40; upload 0.00 ms copy + 0.61 ms submit (worst 0.00 / 11.01) over 648 frames

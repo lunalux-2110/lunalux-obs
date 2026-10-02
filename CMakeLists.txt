@@ -115,6 +115,7 @@ add_library(lunalux-obs MODULE
     src/panel.c
     src/latency-trace.c
     src/lipsync.c
+    src/runlog.c
     src/frame-hold.c)
 
 target_include_directories(lunalux-obs PRIVATE

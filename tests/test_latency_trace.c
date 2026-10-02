@@ -197,12 +197,110 @@ static void test_the_budget_text(void)
 		CHECK(strncmp(line, "Latency", 7) == 0);
 }
 
+/* TOOL-08: a record is the last second's means, never the run's. */
+static void test_a_record_is_the_seconds_mean(void)
+{
+	struct ll_stages out = {0};
+	struct ll_meter then = {0};
+	ll_stages_add(&out, "receive", &then, (struct ll_meter){60, 60 * 16000000ull});
+	CHECK(out.n == 1 && strcmp(out.names[0], "receive") == 0 && out.ms[0] == 16.0);
+	/* No frame since: left out. */
+	ll_stages_add(&out, "receive", &then, (struct ll_meter){60, 60 * 16000000ull});
+	CHECK(out.n == 1);
+	/* The next second, slower: 20 ms, not the run's 18. */
+	out.n = 0;
+	ll_stages_add(&out, "receive", &then,
+		      (struct ll_meter){120, 60 * 16000000ull + 60 * 20000000ull});
+	CHECK(out.n == 1 && out.ms[0] == 20.0);
+	/* A total that went backwards is a new run, measured from there. */
+	out.n = 0;
+	ll_stages_add(&out, "receive", &then, (struct ll_meter){10, 10 * 1000000ull});
+	CHECK(out.n == 0 && then.frames == 10);
+	ll_stages_add(&out, "receive", &then, (struct ll_meter){20, 20 * 1000000ull});
+	CHECK(out.n == 1 && out.ms[0] == 1.0);
+}
+
+/* A source: receive, measured by the source on every frame; a compressed
+ * one adds the engine's decode figures, windowed from its running means. */
+static void test_a_sources_record(void)
+{
+	struct ll_source_window w = {0};
+	struct ll_stages out;
+	struct ll_source_meters raw = {.receive = {60, 60 * 30000000ull}};
+	ll_source_stages(&w, &raw, &out);
+	CHECK(out.n == 1 && strcmp(out.names[0], "receive") == 0 && out.ms[0] == 30.0);
+
+	memset(&w, 0, sizeof(w));
+	struct ll_source_meters coded = {.receive = {60, 60 * 40000000ull},
+					 .compressed = true,
+					 .frames_delivered = 60,
+					 .decode_wait_mean_ns = 1000000,
+					 .decode_mean_ns = 4000000};
+	ll_source_stages(&w, &coded, &out);
+	CHECK(out.n == 3);
+	CHECK(strcmp(out.names[1], "decode_wait") == 0 && out.ms[1] == 1.0);
+	CHECK(strcmp(out.names[2], "decode") == 0 && out.ms[2] == 4.0);
+	/* The next second the run's decode mean is 5 ms: this second's was 6. */
+	coded.receive = (struct ll_meter){120, 120 * 40000000ull};
+	coded.frames_delivered = 120;
+	coded.decode_mean_ns = 5000000;
+	ll_source_stages(&w, &coded, &out);
+	CHECK(out.n == 3 && out.ms[0] == 40.0 && out.ms[2] == 6.0);
+}
+
+/* The output: stages 2–4 from the trace — output and handover on every
+ * canvas frame, strip or not, canvas only where the strip matched — then
+ * 5, 6 and encode from the sender's means. */
+static void test_the_outputs_record(void)
+{
+	ll_trace_reset();
+	const uint64_t t = 5000000000ull;
+	/* Two canvas frames without the strip: given to the output 25 ms
+	 * after the render, in the sender's queue 1 ms on. */
+	for (uint64_t n = 0; n < 2; n++) {
+		const uint64_t canvas = t + n * PERIOD_NS;
+		ll_trace_output_frame(false, 0, canvas, canvas + 25000000, canvas + 26000000);
+	}
+	struct ll_output_meters m;
+	ll_trace_output_meters(&m);
+	CHECK(m.canvas.frames == 0 && m.output.frames == 2 && m.handover.frames == 2);
+
+	struct ll_output_window w = {0};
+	struct ll_stages out;
+	ll_output_stages(&w, &m, NULL, &out);
+	CHECK(out.n == 2);
+	CHECK(strcmp(out.names[0], "output") == 0 && out.ms[0] == 25.0);
+	CHECK(strcmp(out.names[1], "handover") == 0 && out.ms[1] == 1.0);
+
+	/* The pattern arrives: a matched frame times the canvas too. */
+	ll_trace_source_frame(7, t, t + PERIOD_NS);
+	ll_trace_output_frame(true, 7, t + 3 * PERIOD_NS, t + 3 * PERIOD_NS + 25000000,
+			      t + 3 * PERIOD_NS + 26000000);
+	ll_trace_output_meters(&m);
+	const struct ll_trace_send send = {.running = true,
+					   .compressed = true,
+					   .frames_taken = 120,
+					   .queue_wait_mean_ns = 500000,
+					   .lead_mean_ns = 15000000,
+					   .encode_mean_ns = 4000000};
+	ll_output_stages(&w, &m, &send, &out);
+	CHECK(out.n == 6);
+	const char *order[] = {"canvas", "output", "handover", "queue", "slot", "encode"};
+	for (size_t i = 0; i < 6 && i < out.n; i++)
+		CHECK(strcmp(out.names[i], order[i]) == 0);
+	CHECK(out.ms[0] > 33.3 && out.ms[0] < 33.4);
+	CHECK(out.ms[3] == 0.5 && out.ms[4] == 15.0 && out.ms[5] == 4.0);
+}
+
 int main(void)
 {
 	test_strip_reads_every_layout();
 	test_a_torn_strip_is_not_read();
 	test_the_stages_of_a_frame();
 	test_the_budget_text();
+	test_a_record_is_the_seconds_mean();
+	test_a_sources_record();
+	test_the_outputs_record();
 	if (failures) {
 		fprintf(stderr, "%d failure(s)\n", failures);
 		return 1;

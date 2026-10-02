@@ -133,11 +133,16 @@ static struct noted ring[RING];
 static struct ll_budget budget;
 static bool have_last;
 static uint32_t last_counter;
+/* TOOL-08: canvas → output and output → sender on every canvas frame,
+ * strip or not, for the run log's record. */
+static struct ll_meter every_output, every_handover;
 
 void ll_trace_reset(void)
 {
 	pthread_mutex_lock(&lock);
 	memset(&budget, 0, sizeof(budget));
+	memset(&every_output, 0, sizeof(every_output));
+	memset(&every_handover, 0, sizeof(every_handover));
 	have_last = false;
 	last_counter = 0;
 	/* The ring is kept: the source has been noting frames all along, and
@@ -171,6 +176,14 @@ void ll_trace_output_frame(bool found, uint32_t counter, uint64_t canvas_ns, uin
 			   uint64_t queued_ns)
 {
 	pthread_mutex_lock(&lock);
+	if (seen_ns >= canvas_ns && canvas_ns) {
+		every_output.frames++;
+		every_output.total_ns += seen_ns - canvas_ns;
+	}
+	if (queued_ns >= seen_ns) {
+		every_handover.frames++;
+		every_handover.total_ns += queued_ns - seen_ns;
+	}
 	if (!found) {
 		budget.no_strip++;
 		pthread_mutex_unlock(&lock);
@@ -315,4 +328,65 @@ void ll_budget_text(const struct ll_budget *b, const struct ll_trace_send *send,
 		 (double)period_ns / 1e6, receive, engine_in, canvas, output, sender, queue, total,
 		 b->canvas_frames, b->canvas_repeats, b->canvas_skips, b->unmatched, b->no_strip,
 		 moved);
+}
+
+struct ll_meter ll_meter_of_mean(uint64_t frames, uint64_t mean_ns)
+{
+	const struct ll_meter meter = {.frames = frames, .total_ns = frames * mean_ns};
+	return meter;
+}
+
+void ll_stages_add(struct ll_stages *out, const char *name, struct ll_meter *then,
+		   struct ll_meter now)
+{
+	const bool went_on = now.frames > then->frames && now.total_ns >= then->total_ns;
+	const struct ll_meter was = *then;
+	*then = now;
+	if (!went_on || out->n >= LL_STAGES_MAX)
+		return;
+	out->names[out->n] = name;
+	out->ms[out->n] = (double)(now.total_ns - was.total_ns) / (double)(now.frames - was.frames) /
+			  1e6;
+	out->n++;
+}
+
+void ll_source_stages(struct ll_source_window *window, const struct ll_source_meters *now,
+		      struct ll_stages *out)
+{
+	out->n = 0;
+	ll_stages_add(out, "receive", &window->receive, now->receive);
+	if (!now->compressed)
+		return;
+	ll_stages_add(out, "decode_wait", &window->decode_wait,
+		      ll_meter_of_mean(now->frames_delivered, now->decode_wait_mean_ns));
+	ll_stages_add(out, "decode", &window->decode,
+		      ll_meter_of_mean(now->frames_delivered, now->decode_mean_ns));
+}
+
+void ll_trace_output_meters(struct ll_output_meters *out)
+{
+	pthread_mutex_lock(&lock);
+	out->canvas.frames = budget.to_canvas.frames;
+	out->canvas.total_ns = budget.to_canvas.total_ns;
+	out->output = every_output;
+	out->handover = every_handover;
+	pthread_mutex_unlock(&lock);
+}
+
+void ll_output_stages(struct ll_output_window *window, const struct ll_output_meters *trace,
+		      const struct ll_trace_send *send, struct ll_stages *out)
+{
+	out->n = 0;
+	ll_stages_add(out, "canvas", &window->canvas, trace->canvas);
+	ll_stages_add(out, "output", &window->output, trace->output);
+	ll_stages_add(out, "handover", &window->handover, trace->handover);
+	if (!send || !send->running)
+		return;
+	ll_stages_add(out, "queue", &window->queue,
+		      ll_meter_of_mean(send->frames_taken, send->queue_wait_mean_ns));
+	ll_stages_add(out, "slot", &window->slot,
+		      ll_meter_of_mean(send->frames_taken, send->lead_mean_ns));
+	if (send->compressed)
+		ll_stages_add(out, "encode", &window->encode,
+			      ll_meter_of_mean(send->frames_taken, send->encode_mean_ns));
 }
