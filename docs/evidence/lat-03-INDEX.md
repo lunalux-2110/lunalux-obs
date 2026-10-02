@@ -44,10 +44,13 @@ Every PyroWave run: 0 or 1 slots deferred (MV-25).
 |---|---|---|---|---|
 | `054252` | **main** (plugin `29b5f09`, engine `bb03f15`) | −14.8 / −12.5 ms, waits 2.8 frames | −14.3 / +0.1, waits 5.0 | −8.9 / +0.7, waits 9.4 |
 | `054024` | branch, engine `1b03b3f` | −10.9 / −9.1, waits 2.8 | +72.8 / +79.0, waits 1.1 (OBS's picture 685 ms old) | −3.9 / −0.1, waits 8.5 |
-| `060218` | branch, engine `75a571a` | **−6.3 / −3.0, waits 1.5** | **−13.2 / −5.8, waits 3.5** | **+8.2 / +1.6, waits 7.4** |
+| `060218` | branch, engine `75a571a` (sound half a burst ahead) | −6.3 / −3.0, waits 1.5 | −13.2 / −5.8, waits 3.5 | +8.2 / +1.6, waits 7.4 |
+| `062714` | **branch, final engine `cda9c2d`** | **+13.2 / +14.5, waits 1.8** | **−2.2 / −0.5, waits 4.4** | **+4.3 / +6.0, waits 7.9** |
 
-Medians by RTP timestamp / by arrival; positive is sound late. Every run of
-the morning, main's included, had most of its packets late and pairs out
+Medians by RTP timestamp / by arrival; positive is sound late. **`062714`
+is the clean one**: prawnstar had quietened, every pair of 30 at each
+margin within a frame both ways, 0–4 packets late. Every earlier run of the
+morning, main's included, had most of its packets late and pairs out
 past a frame (yesterday's quiet `obs-19-20261001-220129`: 1,600–3,900 late
 of 9.3 M): read the medians and the waits, not the ranges. The main run's
 folder is copied here from a throwaway checkout of main.
