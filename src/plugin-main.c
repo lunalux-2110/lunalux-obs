@@ -23,6 +23,7 @@
 #include "lunalux-source.h"
 #include "plugin-version.h"
 #include "panel.h"
+#include "runlog.h"
 #include "source-state.h"
 
 OBS_DECLARE_MODULE()
@@ -158,6 +159,8 @@ bool obs_module_load(void)
 	 * finished — see lunalux-output.c.
 	 */
 	lunalux_output_load();
+	/* TOOL-08: a run log while the machine's logging switch is on. */
+	ll_runlog_start();
 	blog(LOG_INFO,
 	     "[lunalux] loaded version %s, built for OBS %s, engine %s "
 	     "(ST 2110-20 source and output, arm64 macOS)",
@@ -194,6 +197,9 @@ void obs_module_unload(void)
 	 */
 	lunalux_node_detach(node);
 	node = NULL;
+	/* After everything that could still write to it, so the run log ends
+	 * with the run. */
+	ll_runlog_stop();
 	lunalux_engine_free(engine);
 	engine = NULL;
 	lunalux_log_capture_stop();

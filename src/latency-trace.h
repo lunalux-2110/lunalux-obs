@@ -166,3 +166,102 @@ void ll_trace_budget(struct ll_budget *out);
  */
 void ll_budget_text(const struct ll_budget *budget, const struct ll_trace_send *send,
 		    uint64_t period_ns, char *out, size_t len);
+
+/*
+ * TOOL-08: the same stages, once a second, into the run log.
+ *
+ * Bench's Timing page draws a `stages` record a second from every
+ * producer — the wall's tiles and, through `lunalux_log_stages`, this
+ * plugin's sources and output — on one time axis. A record says what the
+ * last second cost, not the run so far, so each stage is kept as a running
+ * total (`struct ll_meter`) and a record is the difference of two.
+ *
+ * The names are the engine's one vocabulary (`lunalux_log::stages`):
+ *
+ *   source:  receive (first packet → in OBS, LAT-02's stage 1), and for a
+ *            compressed stream its parts decode_wait and decode
+ *   output:  canvas, output, handover, queue, slot (stages 2–6), and for a
+ *            compressed one encode, a part of slot
+ *
+ * Only `canvas` needs the latency pattern's strip: it is the one stage
+ * that has to know which source frame a canvas frame is. Every other stage
+ * is timed on every frame, so the record says where OBS's time goes with
+ * any picture on the canvas.
+ */
+
+/* A stage's running total: frames through it and their nanoseconds. */
+struct ll_meter {
+	uint64_t frames;
+	uint64_t total_ns;
+};
+
+/*
+ * The running total behind a running mean the engine reports: `frames`
+ * frames of `mean_ns` each. Exact to a nanosecond a frame, which is far
+ * below what a millisecond record shows.
+ */
+struct ll_meter ll_meter_of_mean(uint64_t frames, uint64_t mean_ns);
+
+/* The most stages one record holds. */
+#define LL_STAGES_MAX 8
+
+/* One `stages` record, as `lunalux_log_stages` takes it. */
+struct ll_stages {
+	size_t n;
+	const char *names[LL_STAGES_MAX];
+	double ms[LL_STAGES_MAX];
+};
+
+/*
+ * Adds stage `name` to `out` with its mean since `*then`, in milliseconds
+ * a frame, and moves `*then` on to `now`. A stage no frame went through
+ * since is left out. A total that went backwards is a new run (a sender
+ * restarted, a receiver reopened): it is left out and measured from there.
+ */
+void ll_stages_add(struct ll_stages *out, const char *name, struct ll_meter *then,
+		   struct ll_meter now);
+
+/* What a source's record is made from. */
+struct ll_source_meters {
+	/* First packet → in OBS, on OBS's clock: measured by the source. */
+	struct ll_meter receive;
+	/* The receiver's own figures (`LlReceiverStats`). */
+	bool compressed;
+	uint64_t frames_delivered;
+	uint64_t decode_wait_mean_ns;
+	uint64_t decode_mean_ns;
+};
+
+/* The source's totals at its last record. */
+struct ll_source_window {
+	struct ll_meter receive, decode_wait, decode;
+};
+
+/* The source's record for the second since the last one. The engine's
+ * decode figures are means over the frames it delivered. */
+void ll_source_stages(struct ll_source_window *window, const struct ll_source_meters *now,
+		      struct ll_stages *out);
+
+/* The output's running totals of stages 2–4, from this file's trace. */
+struct ll_output_meters {
+	/* In OBS → on the canvas: canvas frames whose strip was read and
+	 * matched, first appearance only (as the budget counts them). */
+	struct ll_meter canvas;
+	/* Canvas → the output is given it, and → the sender's queue: every
+	 * canvas frame the output was given, strip or not. */
+	struct ll_meter output;
+	struct ll_meter handover;
+};
+
+void ll_trace_output_meters(struct ll_output_meters *out);
+
+/* The output's totals at its last record. */
+struct ll_output_window {
+	struct ll_meter canvas, output, handover, queue, slot, encode;
+};
+
+/* The output's record for the second since the last one: stages 2–4 from
+ * the trace, 5 and 6 (and encode) from the sender's own means over the
+ * frames it took. */
+void ll_output_stages(struct ll_output_window *window, const struct ll_output_meters *trace,
+		      const struct ll_trace_send *send, struct ll_stages *out);

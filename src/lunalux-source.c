@@ -280,6 +280,10 @@ struct lunalux_source {
 	bool audio_thread_started;
 	volatile bool audio_thread_stop;
 	uint64_t trace_due_ns;
+	/* TOOL-08: first packet → in OBS on every frame, and the totals at
+	 * the last `stages` record. Graphics thread only. */
+	struct ll_meter run_receive;
+	struct ll_source_window run_window;
 	/* LAT-02: the picture is pulled by `pull_picture`, a tick callback,
 	 * ahead of libobs's `async_tick`; false is the comparison run's
 	 * pull in `video_tick`. */
@@ -1285,6 +1289,30 @@ static void *audio_thread(void *data)
 }
 
 /*
+ * TOOL-08: this source's `stages` record for the run log — what the last
+ * second cost, on the graphics thread once a second. With no log open the
+ * engine's call is one load; the window moves on regardless, so the first
+ * record after logging is switched on is a second, not the run.
+ */
+static void log_stages(struct lunalux_source *ctx, const LlReceiverStats *stats)
+{
+	const struct ll_source_meters now = {
+		.receive = ctx->run_receive,
+		.compressed = stats->compressed != 0,
+		.frames_delivered = stats->frames_completed + stats->frames_damaged,
+		.decode_wait_mean_ns = stats->decode_wait_mean_ns,
+		.decode_mean_ns = stats->decode_mean_ns,
+	};
+	struct ll_stages record;
+	ll_source_stages(&ctx->run_window, &now, &record);
+	if (!record.n)
+		return;
+	const double frame_ms =
+		ctx->info.fps_num ? 1000.0 * ctx->info.fps_den / ctx->info.fps_num : 0.0;
+	lunalux_log_stages(name_of(ctx), frame_ms, record.names, record.ms, record.n);
+}
+
+/*
  * LAT-02: the frame just handed to OBS, noted by its latency-pattern
  * counter (`latency-trace.h`) with when its first packet arrived — on OBS's
  * clock, through the engine-clock offset this keeps — and when OBS was
@@ -1317,6 +1345,7 @@ static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
 				.pack_mean_ns = stats.pack_mean_ns,
 			};
 			ll_trace_source_receive(&receive);
+			log_stages(ctx, &stats);
 		}
 	}
 	/* OBS-19: when this picture is shown, against its first packet. */
@@ -1324,6 +1353,8 @@ static void trace_frame(struct lunalux_source *ctx, int64_t arrival_ns)
 	if (ctx->have_engine_offset) {
 		const int64_t lag = (int64_t)pushed_ns - (arrival_ns + ctx->engine_offset_ns);
 		if (lag >= 0 && lag < SHOW_LAG_MAX_NS) {
+			ctx->run_receive.frames++;
+			ctx->run_receive.total_ns += (uint64_t)lag;
 			if (ctx->show_lag_frames == 0)
 				ctx->show_lag_ns = lag;
 			else

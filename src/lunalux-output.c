@@ -356,6 +356,10 @@ struct lunalux_output {
 	uint64_t hold_dropped;
 	uint64_t hold_frames_sum;
 	uint64_t lipsync_sender_due_ns;
+	/* TOOL-08: when the next `stages` record is due, and the totals at the
+	 * last one. Under `frame_lock`, on libobs's video thread. */
+	uint64_t stages_due_ns;
+	struct ll_output_window run_window;
 	/* LUNALUX_OBS_AUDIO_TRACE: one log line per step of the loop, for
 	 * looking at how it behaves on a real machine. Off unless asked for. */
 	bool drift_trace;
@@ -1524,8 +1528,7 @@ static double megabits_per_second(const struct lunalux_output *ctx, const LlSend
  * LAT-02: the latency budget — this machine's stages, from the trace and
  * the sender's own figures — as `ll_budget_text` writes it.
  */
-static void latency_text(const struct lunalux_output *ctx, const LlSenderStats *stats, char *out,
-			 size_t len)
+static struct ll_trace_send send_of(const LlSenderStats *stats)
 {
 	const struct ll_trace_send send = {
 		.running = true,
@@ -1539,11 +1542,46 @@ static void latency_text(const struct lunalux_output *ctx, const LlSenderStats *
 		.slots_skipped = stats->slots_skipped,
 		.frames_sent = stats->frames_sent,
 	};
+	return send;
+}
+
+static void latency_text(const struct lunalux_output *ctx, const LlSenderStats *stats, char *out,
+			 size_t len)
+{
+	const struct ll_trace_send send = send_of(stats);
 	const uint64_t period_ns =
 		ctx->info.fps_num ? 1000000000ULL * ctx->info.fps_den / ctx->info.fps_num : 0;
 	struct ll_budget budget;
 	ll_trace_budget(&budget);
 	ll_budget_text(&budget, &send, period_ns, out, len);
+}
+
+/*
+ * TOOL-08: the output's `stages` record for the run log — stages 2–6 for
+ * the second since the last one. Once a second, under `frame_lock` with a
+ * sender. With no log open the engine's call is one load; the window moves
+ * on regardless, so the first record after logging is switched on is a
+ * second, not the run.
+ */
+static void log_stages(struct lunalux_output *ctx, uint64_t now_ns)
+{
+	if (now_ns < ctx->stages_due_ns)
+		return;
+	ctx->stages_due_ns = now_ns + 1000000000ULL;
+	LlSenderStats stats = {0};
+	if (lunalux_sender_stats(ctx->sender, &stats) != LL_OK)
+		return;
+	const struct ll_trace_send send = send_of(&stats);
+	struct ll_output_meters trace;
+	ll_trace_output_meters(&trace);
+	struct ll_stages record;
+	ll_output_stages(&ctx->run_window, &trace, &send, &record);
+	if (!record.n)
+		return;
+	const double frame_ms =
+		ctx->info.fps_num ? 1000.0 * ctx->info.fps_den / ctx->info.fps_num : 0.0;
+	lunalux_log_stages(ctx->label ? ctx->label : "LunaLux Output", frame_ms, record.names,
+			   record.ms, record.n);
 }
 
 static void log_session_summary(struct lunalux_output *ctx)
@@ -2027,8 +2065,11 @@ static bool output_start(void *data)
 	ctx->lipsync_sender_due_ns = 0;
 	ctx->pixel_ns = 0;
 	ctx->pixel_frames = 0;
-	/* LAT-02: this transmission's budget is measured from its own start. */
+	/* LAT-02: this transmission's budget is measured from its own start.
+	 * TOOL-08: and so is its first `stages` record. */
 	ll_trace_reset();
+	memset(&ctx->run_window, 0, sizeof(ctx->run_window));
+	ctx->stages_due_ns = 0;
 	ctx->pixel_ns_checked = 0;
 	ctx->pixel_frames_checked = 0;
 	ctx->last_pixel_ms = 0.0;
@@ -2477,6 +2518,7 @@ static void output_raw_video(void *data, struct video_data *frame)
 	}
 
 	ctx->frames_in++;
+	log_stages(ctx, seen_ns);
 	if (frame->timestamp && seen_ns > frame->timestamp) {
 		ctx->av_picture_in_ns += seen_ns - frame->timestamp;
 		ctx->av_picture_frames++;
