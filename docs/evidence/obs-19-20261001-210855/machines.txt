@@ -1,0 +1,22 @@
+## prawnstar
+21:11  up 1 day, 15:14, 2 users, load averages: 7.07 5.79 5.33
+ %CPU COMM
+ 78.5 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 52.2 /System/Library/PrivateFrameworks/IntelligencePlatformCompute.framework/Versions/A/XPCServices/IntelligencePlatformComputeService.xpc/Contents/MacOS/IntelligencePlatformComputeService
+  7.7 /System/Library/PrivateFrameworks/BiomeStreams.framework/Support/BiomeAgent
+  5.5 /usr/libexec/dasd
+  3.8 /System/Library/Frameworks/Contacts.framework/Support/contactsd
+  3.6 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking
+  3.6 /System/Library/Frameworks/Contacts.framework/Support/contactsd
+
+## the-brain
+ 21:11:10 up 6 days,  2:09,  6 users,  load average: 2.39, 1.31, 1.31
+%CPU COMMAND
+99.8 lunalux-multivi
+55.9 perf
+11.1 sshd-session
+ 7.6 gnome-shell
+ 5.0 firefox
+
+## lab-brat
+21:11  up 6 days,  2:13, 1 user, load averages: 1.27 1.23 1.27

@@ -1,0 +1,32 @@
+pattern 0.0.1
+ptp: host clock locked to 7C-2E-0D-FF-FE-1B-A4-74 domain 127, offset within 1.4 us
+pattern: sending 1920x1080@60 to 239.21.103.1:5004 as 'the-brain · Sync test'
+pattern: + sync blips, 3 x 1000 Hz then 2000 Hz every 60 frames (1.000 s), 60 ms each of L24 48000 Hz 2ch to 239.21.103.1:5006
+[    1.01s] the-brain · Sync test: frames 61 sent / 0 dropped / 0 skipped | packets 264775 queued, 318912560 bytes | tx 260408 sent, 0 late, 0 drops, 43.8/syscall | rtcp 3 sent, 0 dropped
+[    2.01s] the-brain · Sync test: frames 121 sent / 0 dropped / 0 skipped | packets 525221 queued, 632610408 bytes | tx 520610 sent, 0 late, 0 drops, 42.1/syscall | rtcp 5 sent, 0 dropped
+[    3.03s] the-brain · Sync test: frames 182 sent / 0 dropped / 0 skipped | packets 789515 queued, 950942840 bytes | tx 784968 sent, 0 late, 0 drops, 41.4/syscall | rtcp 8 sent, 0 dropped
+[    4.05s] the-brain · Sync test: frames 243 sent / 0 dropped / 0 skipped | packets 1054313 queued, 1269883184 bytes | tx 1049598 sent, 0 late, 0 drops, 40.6/syscall | rtcp 10 sent, 0 dropped
+[    5.06s] the-brain · Sync test: frames 304 sent / 0 dropped / 0 skipped | packets 1318715 queued, 1588345160 bytes | tx 1314226 sent, 0 late, 0 drops, 40.2/syscall | rtcp 12 sent, 0 dropped
+[    6.08s] the-brain · Sync test: frames 365 sent / 0 dropped / 0 skipped | packets 1583165 queued, 1906866040 bytes | tx 1578584 sent, 0 late, 0 drops, 39.9/syscall | rtcp 14 sent, 0 dropped
+[    7.08s] the-brain · Sync test: frames 425 sent / 0 dropped / 0 skipped | packets 1843330 queued, 2220225360 bytes | tx 1838785 sent, 0 late, 0 drops, 39.7/syscall | rtcp 16 sent, 0 dropped
+[    8.10s] the-brain · Sync test: frames 486 sent / 0 dropped / 0 skipped | packets 2107915 queued, 2538908400 bytes | tx 2103414 sent, 0 late, 0 drops, 39.5/syscall | rtcp 18 sent, 0 dropped
+[    9.11s] the-brain · Sync test: frames 547 sent / 0 dropped / 0 skipped | packets 2372541 queued, 2857640968 bytes | tx 2368042 sent, 0 late, 0 drops, 39.4/syscall | rtcp 20 sent, 0 dropped
+[   10.11s] the-brain · Sync test: frames 607 sent / 0 dropped / 0 skipped | packets 2632859 queued, 3171185112 bytes | tx 2628244 sent, 0 late, 0 drops, 39.3/syscall | rtcp 22 sent, 0 dropped
+[   11.13s] the-brain · Sync test: frames 668 sent / 0 dropped / 0 skipped | packets 2896910 queued, 3489224920 bytes | tx 2892601 sent, 0 late, 0 drops, 39.2/syscall | rtcp 24 sent, 0 dropped
+[   12.13s] the-brain · Sync test: frames 728 sent / 0 dropped / 0 skipped | packets 3157220 queued, 3802759400 bytes | tx 3152803 sent, 0 late, 0 drops, 39.2/syscall | rtcp 26 sent, 0 dropped
+[   13.13s] the-brain · Sync test: frames 788 sent / 0 dropped / 0 skipped | packets 3417655 queued, 4116443960 bytes | tx 3413004 sent, 0 late, 0 drops, 39.1/syscall | rtcp 28 sent, 0 dropped
+[   14.15s] the-brain · Sync test: frames 849 sent / 0 dropped / 0 skipped | packets 3682124 queued, 4434986872 bytes | tx 3677633 sent, 0 late, 0 drops, 39.1/syscall | rtcp 30 sent, 0 dropped
+[   15.15s] the-brain · Sync test: frames 909 sent / 0 dropped / 0 skipped | packets 3942234 queued, 4748280672 bytes | tx 3937834 sent, 0 late, 0 drops, 39.0/syscall | rtcp 32 sent, 0 dropped
+[   16.16s] the-brain · Sync test: frames 970 sent / 0 dropped / 0 skipped | packets 4206998 queued, 5067179024 bytes | tx 4202463 sent, 0 late, 0 drops, 39.0/syscall | rtcp 34 sent, 0 dropped
+[   17.18s] the-brain · Sync test: frames 1031 sent / 0 dropped / 0 skipped | packets 4471314 queued, 5385538032 bytes | tx 4466820 sent, 0 late, 0 drops, 39.0/syscall | rtcp 36 sent, 0 dropped
+[   18.20s] the-brain · Sync test: frames 1092 sent / 0 dropped / 0 skipped | packets 4736102 queued, 5704466296 bytes | tx 4731449 sent, 0 late, 0 drops, 38.9/syscall | rtcp 38 sent, 0 dropped
+[   19.21s] the-brain · Sync test: frames 1153 sent / 0 dropped / 0 skipped | packets 5000194 queued, 6022555632 bytes | tx 4996077 sent, 0 late, 0 drops, 38.9/syscall | rtcp 40 sent, 0 dropped
+[   20.21s] the-brain · Sync test: frames 1213 sent / 0 dropped / 0 skipped | packets 5260467 queued, 6336045416 bytes | tx 5256279 sent, 0 late, 0 drops, 38.9/syscall | rtcp 42 sent, 0 dropped
+[   21.23s] the-brain · Sync test: frames 1274 sent / 0 dropped / 0 skipped | packets 5524930 queued, 6654581080 bytes | tx 5520636 sent, 0 late, 0 drops, 38.9/syscall | rtcp 44 sent, 0 dropped
+[   22.23s] the-brain · Sync test: frames 1334 sent / 0 dropped / 0 skipped | packets 5785330 queued, 6968223360 bytes | tx 5780838 sent, 0 late, 0 drops, 38.9/syscall | rtcp 46 sent, 0 dropped
+[   23.25s] the-brain · Sync test: frames 1395 sent / 0 dropped / 0 skipped | packets 6049959 queued, 7286959552 bytes | tx 6045466 sent, 0 late, 0 drops, 38.8/syscall | rtcp 48 sent, 0 dropped
+[   24.25s] the-brain · Sync test: frames 1455 sent / 0 dropped / 0 skipped | packets 6310095 queued, 7600284760 bytes | tx 6305668 sent, 0 late, 0 drops, 38.8/syscall | rtcp 50 sent, 0 dropped
+[   25.26s] the-brain · Sync test: frames 1516 sent / 0 dropped / 0 skipped | packets 6574399 queued, 7918629272 bytes | tx 6570296 sent, 0 late, 0 drops, 38.8/syscall | rtcp 52 sent, 0 dropped
+[   26.26s] the-brain · Sync test: frames 1576 sent / 0 dropped / 0 skipped | packets 6834786 queued, 8232255848 bytes | tx 6830498 sent, 0 late, 0 drops, 38.8/syscall | rtcp 54 sent, 0 dropped
+[   27.26s] the-brain · Sync test: frames 1636 sent / 0 dropped / 0 skipped | packets 7094912 queued, 8545568056 bytes | tx 7090699 sent, 0 late, 0 drops, 38.8/syscall | rtcp 56 sent, 0 dropped
+[   28.28s] the-brain · Sync test: frames 1697 sent / 0 dropped / 0 skipped | packets 7359400 queued, 8864134840 bytes | tx 7355057 sent, 0 late, 0 drops, 38.9/syscall | rtcp 58 sent, 0 dropped

@@ -120,6 +120,8 @@
 #include "report.h"
 #include "panel.h"
 #include "latency-trace.h"
+#include "lipsync.h"
+#include "frame-hold.h"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -330,6 +332,30 @@ struct lunalux_output {
 	 * more than the loop's margin is a gap; this says how late it gets. */
 	uint64_t audio_last_block_ns;
 	uint64_t audio_longest_wait_ns;
+	/* OBS-19: how old OBS's sound and picture are on their way out, on
+	 * OBS's own clock (each block's and frame's libobs timestamp against
+	 * `os_gettime_ns`), summed for the transmission's means. The sound:
+	 * a block's newest sample's age when libobs hands the block over,
+	 * then how long that sample waits in the drift loop's queue and the
+	 * engine's ring — every sample leaves at that same age. The picture:
+	 * its age when libobs hands a frame over; the sender's own queue wait
+	 * and lead come from its stats. */
+	int64_t av_sound_in_ns;
+	int64_t av_sound_wait_ns;
+	uint64_t av_sound_blocks;
+	uint64_t av_picture_in_ns;
+	uint64_t av_picture_frames;
+	/* OBS-19: the picture waits for its sound. `lipsync` says how many
+	 * frames, `held` holds them, both under `frame_lock`. Off for a
+	 * comparison run (LIPSYNC_HOLD_ENV=0), and whenever the transmission
+	 * carries one essence only. */
+	struct ll_lipsync lipsync;
+	struct ll_frame_hold held;
+	bool hold_on;
+	uint64_t hold_changes;
+	uint64_t hold_dropped;
+	uint64_t hold_frames_sum;
+	uint64_t lipsync_sender_due_ns;
 	/* LUNALUX_OBS_AUDIO_TRACE: one log line per step of the loop, for
 	 * looking at how it behaves on a real machine. Off unless asked for. */
 	bool drift_trace;
@@ -1015,6 +1041,19 @@ static uint32_t frame_queue_frames(void)
 	return LIVE_FRAME_QUEUE;
 }
 
+/*
+ * OBS-19: the picture waits for its sound (`lipsync.h`).
+ * `LUNALUX_OBS_LIPSYNC_HOLD=0` sends it as soon as it comes, for a
+ * comparison run.
+ */
+#define LIPSYNC_HOLD_ENV "LUNALUX_OBS_LIPSYNC_HOLD"
+
+static bool lipsync_hold_wanted(void)
+{
+	const char *forced = getenv(LIPSYNC_HOLD_ENV);
+	return !(forced && strcmp(forced, "0") == 0);
+}
+
 static struct ll_audio_margin margin_of(const char *setting)
 {
 	double target_ms = LUNALUX_DRIFT_TARGET_MS;
@@ -1553,6 +1592,35 @@ static void log_session_summary(struct lunalux_output *ctx)
 			line = end ? end + 1 : NULL;
 		}
 	}
+	/* OBS-19: what lip-sync the wire carries, by OBS's own timestamps. */
+	if (ctx->av_sound_blocks && ctx->av_picture_frames) {
+		const double sound_in = (double)ctx->av_sound_in_ns / (double)ctx->av_sound_blocks / 1e6;
+		const double sound_wait =
+			(double)ctx->av_sound_wait_ns / (double)ctx->av_sound_blocks / 1e6;
+		const double picture_in =
+			(double)ctx->av_picture_in_ns / (double)ctx->av_picture_frames / 1e6;
+		const double picture_wait =
+			(double)(stats.queue_wait_mean_ns + stats.lead_mean_ns) / 1e6;
+		const double skew = (sound_in + sound_wait) - (picture_in + picture_wait);
+		/* The picture's own wait for its sound, on average over the frames
+		 * that went through the line. */
+		const double period_ms =
+			ctx->info.fps_num ? 1000.0 * ctx->info.fps_den / ctx->info.fps_num : 0.0;
+		const double held =
+			ctx->frames_in ? (double)ctx->hold_frames_sum / (double)ctx->frames_in : 0.0;
+		const double left = skew - held * period_ms;
+		blog(LOG_INFO,
+		     "[lunalux] Lip-sync: OBS's sound reached this output %.1f ms after OBS made it "
+		     "and waited %.1f ms more to leave; its picture %.1f ms, then %.1f ms in the "
+		     "sender%s. The picture waited %.1f frames for its sound (changed %" PRIu64
+		     " times, %" PRIu64 " frames dropped doing it), so the sound left %+.1f ms "
+		     "against its picture (positive: late) [sound_in_ms=%.2f sound_wait_ms=%.2f "
+		     "picture_in_ms=%.2f picture_wait_ms=%.2f hold_frames=%.2f skew_ms=%+.2f]",
+		     sound_in, sound_wait, picture_in, picture_wait,
+		     ctx->hold_on ? "" : " (the wait is off)", held, ctx->hold_changes,
+		     ctx->hold_dropped, left, sound_in, sound_wait, picture_in, picture_wait, held,
+		     left);
+	}
 	if (stats.audio_frames_pushed || stats.audio_frames_dropped) {
 		/* A word rather than "-inf dBFS" for the one case this number
 		 * exists to catch. */
@@ -1865,6 +1933,9 @@ static bool output_start(void *data)
 		ctx->drift_frames_since_report = 0;
 		ctx->audio_last_block_ns = 0;
 		ctx->audio_longest_wait_ns = 0;
+		ctx->av_sound_in_ns = 0;
+		ctx->av_sound_wait_ns = 0;
+		ctx->av_sound_blocks = 0;
 		const char *trace = getenv("LUNALUX_OBS_AUDIO_TRACE");
 		ctx->drift_trace = trace && *trace && strcmp(trace, "0") != 0;
 		ctx->drift_traced_steps = 0;
@@ -1941,6 +2012,19 @@ static bool output_start(void *data)
 	ctx->frames_in = 0;
 	ctx->frames_no_buffer = 0;
 	ctx->frames_unpackable = 0;
+	ctx->av_picture_in_ns = 0;
+	ctx->av_picture_frames = 0;
+	/* OBS-19: the hold starts from nothing every transmission, and only
+	 * when both essences are carried. */
+	ll_lipsync_init(&ctx->lipsync, ctx->info.fps_num ? 1000000000ULL * ctx->info.fps_den /
+								  ctx->info.fps_num
+							: 0);
+	ll_frame_hold_clear(&ctx->held);
+	ctx->hold_on = lipsync_hold_wanted() && ctx->video_on && ctx->audio_channels;
+	ctx->hold_changes = 0;
+	ctx->hold_dropped = 0;
+	ctx->hold_frames_sum = 0;
+	ctx->lipsync_sender_due_ns = 0;
 	ctx->pixel_ns = 0;
 	ctx->pixel_frames = 0;
 	/* LAT-02: this transmission's budget is measured from its own start. */
@@ -2136,6 +2220,8 @@ static void output_stop(void *data, uint64_t ts)
 	pthread_mutex_lock(&ctx->frame_lock);
 	LlSender *sender = ctx->sender;
 	ctx->sender = NULL;
+	/* OBS-19: frames still waiting for their sound go with the sender. */
+	ll_frame_hold_free(&ctx->held);
 	/* Taken under the same lock as the sender: `raw_audio` reads it, and
 	 * it is freed only after the sender is gone. */
 	float *fan = ctx->fan_buffer;
@@ -2288,32 +2374,23 @@ static void trace_canvas(const struct lunalux_output *ctx, const struct video_da
 	ll_trace_output_frame(found, counter, frame->timestamp, seen_ns, queued_ns);
 }
 
-static void output_raw_video(void *data, struct video_data *frame)
+/*
+ * One frame to the sender: packed into pgroups, or written into the
+ * codec's planes. Under `frame_lock`, with a sender. `seen_ns` is when
+ * libobs handed it over, for LAT-02's budget: a frame the picture held
+ * for its sound counts the hold in "output → sender".
+ */
+static void send_frame(struct lunalux_output *ctx, struct video_data *frame, uint64_t seen_ns)
 {
-	struct lunalux_output *ctx = data;
-	const uint64_t seen_ns = os_gettime_ns();
-
-	pthread_mutex_lock(&ctx->frame_lock);
-	/* OBS-17: the sound alone takes no frames — its capture asks for audio
-	 * only, and a sender opened audio-only has nowhere to put one. */
-	if (!ctx->sender || !ctx->video_on) {
-		pthread_mutex_unlock(&ctx->frame_lock);
-		return;
-	}
-
-	ctx->frames_in++;
-
 	if (ctx->planar_from != VIDEO_FORMAT_NONE) {
 		send_planar(ctx, frame);
 		trace_canvas(ctx, frame, seen_ns);
-		pthread_mutex_unlock(&ctx->frame_lock);
 		return;
 	}
 
 	LlSenderFrame out;
 	if (lunalux_sender_acquire(ctx->sender, &out) != LL_OK) {
 		ctx->frames_no_buffer++;
-		pthread_mutex_unlock(&ctx->frame_lock);
 		return;
 	}
 
@@ -2330,9 +2407,7 @@ static void output_raw_video(void *data, struct video_data *frame)
 		 * skipped slot because it looks like a working stream.
 		 */
 		lunalux_sender_frame_release(&out);
-		const bool first = ctx->frames_unpackable++ == 0;
-		pthread_mutex_unlock(&ctx->frame_lock);
-		if (first)
+		if (ctx->frames_unpackable++ == 0)
 			blog(LOG_WARNING,
 			     "[lunalux] a frame from OBS could not be packed (%ux%u, strides "
 			     "%u/%u/%u) — stop and start the output",
@@ -2344,7 +2419,103 @@ static void output_raw_video(void *data, struct video_data *frame)
 	ctx->pixel_frames++;
 	lunalux_sender_submit(ctx->sender, &out);
 	trace_canvas(ctx, frame, seen_ns);
+}
+
+/*
+ * OBS-19: the frame through the line it waits in for its sound, or
+ * straight on when there is no wait. Under `frame_lock`. A wait that grew
+ * holds this frame back (a slot the sender skips); one that shrank sends
+ * only the newest frame due and drops the rest, counted.
+ */
+static void send_held(struct lunalux_output *ctx, struct video_data *frame, uint64_t seen_ns)
+{
+	const uint32_t hold = ctx->lipsync.hold;
+	if (!hold && !ll_frame_hold_count(&ctx->held)) {
+		send_frame(ctx, frame, seen_ns);
+		return;
+	}
+	const uint32_t rows[LL_FRAME_HOLD_PLANES] = {ctx->info.height, ctx->info.height,
+						     ctx->info.height};
+	const uint8_t *const planes[LL_FRAME_HOLD_PLANES] = {frame->data[0], frame->data[1],
+							     frame->data[2]};
+	if (!ll_frame_hold_push(&ctx->held, planes, frame->linesize, rows, frame->timestamp,
+				seen_ns)) {
+		/* No room or no memory: this frame goes now rather than not at
+		 * all, and the line drains. */
+		send_frame(ctx, frame, seen_ns);
+		return;
+	}
+	ctx->hold_frames_sum += hold;
+	while (ll_frame_hold_count(&ctx->held) > hold + 1) {
+		ll_frame_hold_pop(&ctx->held);
+		ctx->hold_dropped++;
+	}
+	if (ll_frame_hold_count(&ctx->held) > hold) {
+		const struct ll_held_frame *f = ll_frame_hold_front(&ctx->held);
+		struct video_data out = {0};
+		for (size_t i = 0; i < LL_FRAME_HOLD_PLANES; i++) {
+			out.data[i] = f->data[i];
+			out.linesize[i] = f->linesize[i];
+		}
+		out.timestamp = f->timestamp;
+		send_frame(ctx, &out, f->seen_ns);
+		ll_frame_hold_pop(&ctx->held);
+	}
+}
+
+static void output_raw_video(void *data, struct video_data *frame)
+{
+	struct lunalux_output *ctx = data;
+	const uint64_t seen_ns = os_gettime_ns();
+
+	pthread_mutex_lock(&ctx->frame_lock);
+	/* OBS-17: the sound alone takes no frames — its capture asks for audio
+	 * only, and a sender opened audio-only has nowhere to put one. */
+	if (!ctx->sender || !ctx->video_on) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+
+	ctx->frames_in++;
+	if (frame->timestamp && seen_ns > frame->timestamp) {
+		ctx->av_picture_in_ns += seen_ns - frame->timestamp;
+		ctx->av_picture_frames++;
+		ll_lipsync_picture(&ctx->lipsync, (int64_t)(seen_ns - frame->timestamp), seen_ns);
+	}
+
+	if (!ctx->hold_on) {
+		send_frame(ctx, frame, seen_ns);
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+
+	/* The sender's own wait, once a second: its means move slowly. */
+	if (seen_ns >= ctx->lipsync_sender_due_ns) {
+		ctx->lipsync_sender_due_ns = seen_ns + 1000000000ULL;
+		LlSenderStats stats = {0};
+		if (lunalux_sender_stats(ctx->sender, &stats) == LL_OK && stats.frames_taken)
+			ll_lipsync_sender(&ctx->lipsync,
+					  (int64_t)(stats.queue_wait_mean_ns + stats.lead_mean_ns));
+	}
+	const bool changed = ll_lipsync_judge(&ctx->lipsync, seen_ns);
+	if (changed)
+		ctx->hold_changes++;
+	const uint32_t hold = ctx->lipsync.hold;
+	const double gap_ms = ll_lipsync_gap_ns(&ctx->lipsync) / 1e6;
+	const double sound_ms = ctx->lipsync.sound_ns / 1e6;
+	const double picture_ms = (ctx->lipsync.picture_in_ns + ctx->lipsync.sender_wait_ns) / 1e6;
+	const double period_ms = (double)ctx->lipsync.period_ns / 1e6;
+
+	send_held(ctx, frame, seen_ns);
 	pthread_mutex_unlock(&ctx->frame_lock);
+
+	if (changed)
+		blog(LOG_INFO,
+		     "[lunalux] lip-sync: the picture now waits %u frame%s (%.1f ms) for its sound. "
+		     "OBS's sound leaves %.1f ms after OBS made it, its picture %.1f ms without "
+		     "the wait [hold_frames=%u gap_ms=%.2f sound_ms=%.2f picture_ms=%.2f]",
+		     hold, hold == 1 ? "" : "s", hold * period_ms, sound_ms, picture_ms, hold, gap_ms,
+		     sound_ms, picture_ms);
 }
 
 /*
@@ -2503,6 +2674,25 @@ static void output_raw_audio(void *data, struct audio_data *frames)
 		if (rc == LL_OK)
 			lunalux_drift_release(&ctx->drift, count);
 	}
+	/* OBS-19: this block's age as libobs hands it over, and how long its
+	 * last sample now waits before it leaves — everything queued ahead of
+	 * it, here and in the engine's ring, and the sender's lead. */
+	if (frames->timestamp && now_ns > frames->timestamp && ctx->info.audio_sample_rate) {
+		const uint64_t rate = ctx->info.audio_sample_rate;
+		const uint64_t waiting = (uint64_t)stats.audio_buffer_frames +
+					 (rc == LL_OK ? count : 0) + ctx->drift.queue_frames;
+		const int64_t block_ns = (int64_t)((uint64_t)frames->frames * 1000000000ULL / rate);
+		const int64_t in_ns = (int64_t)(now_ns - frames->timestamp) - block_ns;
+		/* The ring's level, and then how far ahead of its departure the
+		 * sender takes sound out of it (`audio_lead_mean_ns`): it builds
+		 * a frame's worth of audio with the frame, a period early. */
+		const int64_t wait_ns = (int64_t)(waiting * 1000000000ULL / rate) +
+					(int64_t)stats.audio_lead_mean_ns;
+		ctx->av_sound_in_ns += in_ns;
+		ctx->av_sound_wait_ns += wait_ns;
+		ctx->av_sound_blocks++;
+		ll_lipsync_sound(&ctx->lipsync, in_ns + wait_ns, now_ns);
+	}
 	const bool first_refusal = rc == LL_AGAIN && ctx->audio_blocks_refused++ == 0;
 
 	/* Once a second, whether the audio clock has something to say. */
@@ -2580,6 +2770,7 @@ static void output_destroy(void *data)
 	if (ctx->drift_on)
 		lunalux_drift_free(&ctx->drift);
 	ctx->drift_on = false;
+	ll_frame_hold_free(&ctx->held);
 	pthread_mutex_destroy(&ctx->frame_lock);
 	bfree(ctx->destination);
 	bfree(ctx->audio_destination);
@@ -3576,6 +3767,28 @@ static void details_text(char *out, size_t len)
 			 "\n\nReal-time reservation: NOT granted. A busy Mac can starve the "
 			 "sender's thread. See the OBS log at start for what to try.");
 
+	/* OBS-19: how long the picture waits for its sound, and why. */
+	char lipsync[320] = {0};
+	pthread_mutex_lock(&ctx->frame_lock);
+	if (ctx->sender && ctx->hold_on && ctx->lipsync.settled) {
+		const double period_ms = (double)ctx->lipsync.period_ns / 1e6;
+		snprintf(lipsync, sizeof(lipsync),
+			 "\n\nLip-sync: the picture waits %u frame%s (%.0f ms) for its sound.\n"
+			 "OBS's sound leaves %.0f ms after OBS made it.\n"
+			 "Its picture would leave after %.0f ms.",
+			 ctx->lipsync.hold, ctx->lipsync.hold == 1 ? "" : "s",
+			 ctx->lipsync.hold * period_ms, ctx->lipsync.sound_ns / 1e6,
+			 (ctx->lipsync.picture_in_ns + ctx->lipsync.sender_wait_ns) / 1e6);
+	} else if (ctx->sender && ctx->hold_on) {
+		snprintf(lipsync, sizeof(lipsync),
+			 "\n\nLip-sync: measuring how long the picture must wait for its sound.");
+	} else if (ctx->sender && ctx->video_on && ctx->audio_channels) {
+		snprintf(lipsync, sizeof(lipsync),
+			 "\n\nLip-sync: the picture does not wait for its sound (%s=0).",
+			 LIPSYNC_HOLD_ENV);
+	}
+	pthread_mutex_unlock(&ctx->frame_lock);
+
 	/* LAT-02: where a frame's time goes on this machine, when the latency
 	 * pattern is on the canvas. */
 	char latency[2048];
@@ -3585,10 +3798,10 @@ static void details_text(char *out, size_t len)
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s%s\n\n%s\n\n%s",
+		 "kernel %" PRIu64 ".%s%s%s%s\n\n%s\n\n%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
 		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, encode, sound,
-		 reservation, latency, nmos);
+		 lipsync, reservation, latency, nmos);
 }
 
 /* The whole panel as text: the four lines, then Details. What the test

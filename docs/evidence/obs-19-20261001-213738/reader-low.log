@@ -1,0 +1,51 @@
+probe live: joined "OBS" (session session-0)
+probe live: receive path: BPF tap (/dev/bpf*, Darwin link-layer capture)
+probe live: BPF receive path: /dev/bpf0 on en0 (Ethernet frames, 2560 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence)
+probe live: session thread: 100 µs reserved per 500 µs period (constraint 200 µs)
+probe live: also receiving L24 48000 Hz 2ch (session session-1)
+probe live: reading Sender Reports on video 239.21.103.3:5005, audio 239.21.103.3:5007
+probe live: reading a sync-test: each flash against its beep, by RTP timestamp and by arrival (positive: the sound is late)
+[    1.24s] sync: blip 1 — sound -69.5 ms against its flash by RTP timestamp, -67.1 ms by arrival
+[    2.18s] sync: blip 2 — sound +19.7 ms against its flash by RTP timestamp, +21.1 ms by arrival
+[    3.18s] sync: blip 3 (accent) — sound +19.8 ms against its flash by RTP timestamp, +21.3 ms by arrival
+[    4.18s] sync: blip 4 — sound +20.0 ms against its flash by RTP timestamp, +20.7 ms by arrival
+[    5.00s] OBS: frames 290 ok / 0 damaged / 0 at_teardown / 0 at_join / 1 dropped (consumer 0, no_buffer 0, partial_start 1, raster_mismatch 0) | packets 1254878 placed / 0 lost (2408 at_join, 1 events) | rx 1256685 pkts, 0 drops, 0 kernel-tap drops, 1256685 fallbacks | resyncs 0 | rate 59.9986 fps, drift -23.2 ppm, media +0.0 ppm (settling) | latency p50 17.4ms p99 18.2ms | session 0 stalls (worst 0.0ms), rx queue peak 618
+[    5.00s] audio: packets 4998 delivered / 0 lost (0 net, 9 at_join, 1 events) / 0 recovered / 0 reordered / 0 duplicate | 4.998 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 4998 pkts, 0 drops | latency p50 0.2ms p99 1.4ms | rtcp 10 reports (0 unreadable) | A/V skew +1.431 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 5180 samples, via RTCP sender reports)
+[    5.18s] sync: blip 5 — sound +20.3 ms against its flash by RTP timestamp, +21.3 ms by arrival
+[    6.18s] sync: blip 6 — sound +20.6 ms against its flash by RTP timestamp, +22.2 ms by arrival
+[    7.18s] sync: blip 7 (accent) — sound +20.9 ms against its flash by RTP timestamp, +21.9 ms by arrival
+[    8.18s] sync: blip 8 — sound +21.2 ms against its flash by RTP timestamp, +22.2 ms by arrival
+[    9.18s] sync: blip 9 — sound +21.4 ms against its flash by RTP timestamp, +22.5 ms by arrival
+[   10.00s] OBS: frames 588 ok / 0 damaged / 0 at_teardown / 0 at_join / 1 dropped (consumer 0, no_buffer 0, partial_start 1, raster_mismatch 0) | packets 2542432 placed / 0 lost (2408 at_join, 1 events) | rx 2544239 pkts, 0 drops, 0 kernel-tap drops, 2544239 fallbacks | resyncs 0 | rate 59.9987 fps, drift -22.1 ppm, media +0.0 ppm (settling) | latency p50 17.4ms p99 18.4ms | session 0 stalls (worst 0.0ms), rx queue peak 618
+[   10.00s] audio: packets 10000 delivered / 0 lost (0 net, 9 at_join, 1 events) / 0 recovered / 0 reordered / 0 duplicate | 10.000 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 10000 pkts, 0 drops | latency p50 0.2ms p99 1.4ms | rtcp 20 reports (0 unreadable) | A/V skew +1.455 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 10490 samples, via RTCP sender reports)
+[   10.18s] sync: blip 10 — sound +21.6 ms against its flash by RTP timestamp, +22.9 ms by arrival
+[   11.18s] sync: blip 11 (accent) — sound +21.7 ms against its flash by RTP timestamp, +23.3 ms by arrival
+[   12.18s] sync: blip 12 — sound +21.8 ms against its flash by RTP timestamp, +23.5 ms by arrival
+[   13.18s] sync: blip 13 — sound +21.8 ms against its flash by RTP timestamp, +23.4 ms by arrival
+[   14.18s] sync: blip 14 — sound +21.7 ms against its flash by RTP timestamp, +22.6 ms by arrival
+[   15.00s] OBS: frames 888 ok / 0 damaged / 0 at_teardown / 0 at_join / 1 dropped (consumer 0, no_buffer 0, partial_start 1, raster_mismatch 0) | packets 3838973 placed / 0 lost (2408 at_join, 1 events) | rx 3840780 pkts, 0 drops, 0 kernel-tap drops, 3840780 fallbacks | resyncs 0 | rate 59.9988 fps, drift -20.2 ppm, media +0.0 ppm (settling) | latency p50 17.4ms p99 18.4ms | session 0 stalls (worst 0.0ms), rx queue peak 618
+[   15.00s] audio: packets 15002 delivered / 0 lost (0 net, 9 at_join, 1 events) / 0 recovered / 0 reordered / 0 duplicate | 15.002 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 15002 pkts, 0 drops | latency p50 0.2ms p99 1.4ms | rtcp 30 reports (0 unreadable) | A/V skew +1.463 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 15802 samples, via RTCP sender reports)
+[   15.18s] sync: blip 15 (accent) — sound +21.6 ms against its flash by RTP timestamp, +23.5 ms by arrival
+[   16.18s] sync: blip 16 — sound +21.7 ms against its flash by RTP timestamp, +22.8 ms by arrival
+[   17.18s] sync: blip 17 — sound +21.7 ms against its flash by RTP timestamp, +23.0 ms by arrival
+[   18.18s] sync: blip 18 — sound +21.7 ms against its flash by RTP timestamp, +22.7 ms by arrival
+[   19.18s] sync: blip 19 (accent) — sound +21.7 ms against its flash by RTP timestamp, +23.1 ms by arrival
+[   20.00s] OBS: frames 1188 ok / 0 damaged / 0 at_teardown / 0 at_join / 1 dropped (consumer 0, no_buffer 0, partial_start 1, raster_mismatch 0) | packets 5135042 placed / 0 lost (2408 at_join, 1 events) | rx 5136849 pkts, 0 drops, 0 kernel-tap drops, 5136849 fallbacks | resyncs 0 | rate 59.9987 fps, drift -21.0 ppm, media +0.0 ppm (settling) | latency p50 17.4ms p99 18.4ms | session 0 stalls (worst 0.0ms), rx queue peak 618
+[   20.00s] audio: packets 20003 delivered / 0 lost (0 net, 9 at_join, 1 events) / 0 recovered / 0 reordered / 0 duplicate | 20.003 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 20003 pkts, 0 drops | latency p50 0.2ms p99 1.4ms | rtcp 40 reports (0 unreadable) | A/V skew +1.468 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 21113 samples, via RTCP sender reports)
+[   20.18s] sync: blip 20 — sound +21.8 ms against its flash by RTP timestamp, +23.3 ms by arrival
+[   21.18s] sync: blip 21 — sound +21.9 ms against its flash by RTP timestamp, +23.4 ms by arrival
+[   22.18s] sync: blip 22 — sound +21.9 ms against its flash by RTP timestamp, +22.5 ms by arrival
+[   23.18s] sync: blip 23 (accent) — sound +22.0 ms against its flash by RTP timestamp, +23.6 ms by arrival
+[   24.23s] sync: blip 24 — sound +64.7 ms against its flash by RTP timestamp, +65.8 ms by arrival
+[   25.01s] OBS: frames 1483 ok / 0 damaged / 0 at_teardown / 0 at_join / 1 dropped (consumer 0, no_buffer 0, partial_start 1, raster_mismatch 0) | packets 6409927 placed / 0 lost (2408 at_join, 1 events) | rx 6411734 pkts, 0 drops, 0 kernel-tap drops, 6411734 fallbacks | resyncs 0 | rate 59.9984 fps, drift -26.3 ppm, media +0.0 ppm (locked) | latency p50 17.4ms p99 18.4ms | session 0 stalls (worst 0.0ms), rx queue peak 732
+[   25.01s] audio: packets 25004 delivered / 0 lost (0 net, 9 at_join, 1 events) / 0 recovered / 0 reordered / 0 duplicate | 25.004 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 25004 pkts, 0 drops | latency p50 0.3ms p99 1.4ms | rtcp 50 reports (0 unreadable) | A/V skew +1.452 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 26418 samples, via RTCP sender reports)
+[   25.23s] sync: blip 25 — sound +65.4 ms against its flash by RTP timestamp, +65.7 ms by arrival
+[   26.22s] sync: blip 26 — sound +64.2 ms against its flash by RTP timestamp, +65.9 ms by arrival
+[   27.23s] sync: blip 27 (accent) — sound +64.7 ms against its flash by RTP timestamp, +66.0 ms by arrival
+[   28.23s] sync: blip 28 — sound +64.5 ms against its flash by RTP timestamp, +65.8 ms by arrival
+[   29.23s] sync: blip 29 — sound +70.6 ms against its flash by RTP timestamp, +68.3 ms by arrival
+[   30.00s] OBS: frames 1779 ok / 0 damaged / 1 at_teardown / 0 at_join / 1 dropped (consumer 0, no_buffer 0, partial_start 1, raster_mismatch 0) | packets 7687316 placed / 0 lost (2408 at_join, 1 events) | rx 7689123 pkts, 0 drops, 0 kernel-tap drops, 7689123 fallbacks | resyncs 0 | rate 59.9985 fps, drift -25.8 ppm, media +0.0 ppm (locked) | latency p50 17.4ms p99 18.4ms | session 0 stalls (worst 0.0ms), rx queue peak 732
+[   30.00s] audio: packets 30003 delivered / 0 lost (0 net, 9 at_join, 1 events) / 0 recovered / 0 reordered / 0 duplicate | 30.003 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 30003 pkts, 0 drops | latency p50 0.3ms p99 1.4ms | rtcp 60 reports (0 unreadable) | A/V skew +1.452 ms (in tolerance ±1.0 ms, +1.000 ms of it declared packetization, 31724 samples, via RTCP sender reports)
+sync: 29 pairs (0 after missed frames, left out); unpaired: 1 flashes, 0 beeps; frames not seen: 0
+sync: by RTP timestamp: sound +21.7 ms median (mean +27.3, -69.5 to +70.6, 29 pairs) — OUTSIDE one frame (16.7 ms)
+sync: by arrival: sound +23.0 ms median (mean +28.5, -67.1 to +68.3, 29 pairs) — OUTSIDE one frame (16.7 ms)

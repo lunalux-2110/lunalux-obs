@@ -105,6 +105,19 @@ boundary is a repo boundary (ADR 0003).
   (`LUNALUX_OBS_FRAME_QUEUE`, `LUNALUX_OBS_SOURCE_BUFFERED`,
   `LUNALUX_OBS_SOURCE_PULL_ON_TICK`). `obs10-latency-look.sh --wall-on
   lab-brat [--pattern-on the-brain]` is the same for a person's eyes.
+- `scripts/obs19-output-sync.sh` is lip-sync through the output, by
+  content, machine to machine (OBS-19): `pattern sync-test` on the-brain
+  into this Mac's source, the output with its sound at each margin, and
+  the engine's `probe live --sync-test` on lab-brat pairing every flash
+  with its beep, by RTP timestamp and by arrival. The reader is this
+  engine worktree's own release probe, copied to a scratch folder there.
+  `--pattern-on local` is OBS-09's loopback arrangement; `--env` as in
+  LAT-02's (`LUNALUX_OBS_LIPSYNC_HOLD=0` is the comparison run). It holds
+  the gate lock here and on the-brain. Each run's `obs-<margin>.log` has
+  the output's own `Lip-sync:` line: how old each essence is on OBS's clock
+  when libobs hands it over, how long each then waits, and the picture's
+  wait for its sound. `output-acceptance.sh`'s skew compares stamps with
+  stamps and cannot see any of this.
 - **The latency budget is in Details, a report and the log** (LAT-02,
   `latency-trace.c`): the source reads LAT-01's strip off every frame it
   hands OBS, the output off every canvas frame, and each stage — first
@@ -184,7 +197,7 @@ boundary is a repo boundary (ADR 0003).
 - **`make_scene.py` sources need `mixers` set to be heard.** A source saved
   with `mixers: 0` is on no audio track, and no output hears it.
 
-## Six things about the source that are not obvious
+## Seven things about the source that are not obvious
 - **The picture is pulled before libobs looks for it, and shown
   unbuffered** (LAT-02). libobs ticks an async source as `async_tick` (pick
   the frame to draw) then the source's `video_tick`, so a frame pulled in
@@ -206,9 +219,22 @@ boundary is a repo boundary (ADR 0003).
   snaps an async source's later audio blocks to contiguous unless one is
   70 ms off (`TS_SMOOTHING_THRESHOLD`), so lip-sync is set by the first
   block. The source waits (at most 2 s) for the engine's *measured* A/V
-  alignment before sending any, and stamps each block with the arrival
-  stamp of the video of the same instant — the stamp the video frame
-  already carries. A stream with no `m=audio` is a video-only source.
+  alignment before sending any. A stream with no `m=audio` is a
+  video-only source.
+- **The sound is stamped on OBS's clock, for when its picture is shown**
+  (OBS-19, `audio_stamp`): the engine's arrival stamp of the video of the
+  same instant, moved by the engine-to-OBS clock offset, plus the measured
+  lag from a frame's first packet to OBS getting it (`show_lag_ns`).
+  Stamped on the engine's clock, as before OBS-19, libobs could not use
+  the stamp: it placed the first block when it was handed over, with no
+  slack, and the sound slipped a whole 21.3 ms mix tick, for good, every
+  time the source was late for one — +21 and +43 ms within half a minute,
+  which OBS-09's seven-second recording never lasted long enough to see.
+  **And it is handed over from a thread of its own** (`audio_thread`,
+  every 2 ms, under `audio_lock`), never the render tick: libobs mixes a
+  source's sound in 21.3 ms ticks, and sound not in by its tick is mixed
+  without it and appended a whole tick late, for good. From the render
+  tick, every render stall on a busy Mac did that.
 - **A source is two NMOS receivers, and its sound is opened from both
   descriptions** (N-10). `Cam 1` (video) and `Cam 1/Audio` (audio/L24,
   audio/L16), named as a converter names its pair — description and label
@@ -228,7 +254,7 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Ten things about the output that are not obvious
+## Eleven things about the output that are not obvious
 - **The node is told what the wire carries, never what the settings say**
   (OBS-13). While sending, both NMOS senders are registered from the
   running sender's own descriptions and what it was started with
@@ -314,6 +340,23 @@ boundary is a repo boundary (ADR 0003).
   whether the honesty rule holds. Low reproduces this plugin's exact
   pre-OBS-15 numbers by construction, so an operator who never touches the
   setting sees no change; Normal is the default.
+- **The picture waits for its sound** (OBS-19, `lipsync.c`,
+  `frame-hold.c`). The engine stamps both essences as it sends them, so
+  they leave in step only if OBS's sound and picture of one instant are
+  equally old by then, and the sound never is: libobs hands it over a mix
+  block late plus whatever audio buffering it has grown (it grows a block
+  at a time when any source is late, and never shrinks), and then it waits
+  in the margin. The output measures both ages on OBS's clock (the libobs
+  timestamps of blocks and frames), and holds copies of OBS's frames, ahead
+  of the pack or the codec's fill, for the gap in whole frames. The hold
+  moves only after the gap has sat ¾ frame away for 2 s, and each move
+  costs one counted frame. So **the margin's latency is the picture's
+  too**, and LAT-02's budget shows the wait in "output → sender". The sound's
+  wait counts the engine's ring *and* `LlSenderStats::audio_lead_mean_ns`
+  (the sender takes a frame's worth of sound with the frame, ~20 ms early).
+  A reading more than two frames off is set aside unless it lasts 2 s, so a
+  stalled OBS's late frames do not move the wait.
+  `LUNALUX_OBS_LIPSYNC_HOLD=0` turns it off for a comparison.
 - **The FFI now says whether the sender's thread got a real-time
   reservation** (OBS-15, `LlSenderInfo::realtime`). The engine tracked
   this already (`Sender::thread_policy`) — OBS-15 only crosses it: the
