@@ -1,0 +1,54 @@
+probe live: codec loaded: PyroWave (Metal) (pyrowave) 0.4.0 — video/pyrowave [/Users/engineer/Library/Application Support/LunaLux/codecs/lunalux-codec-pyrowave.dylib]
+probe live: consumer: packed ST 2110-20 frames in host memory
+probe live: joined "OBS" (session session-0) — video/pyrowave, decoding with PyroWave (Metal)
+probe live: receive path: BPF tap (/dev/bpf*, Darwin link-layer capture)
+probe live: session thread: 100 µs reserved per 500 µs period (constraint 200 µs)
+probe live: rx thread: 103 µs reserved per 500 µs period (constraint 207 µs)
+probe live: decode thread: 8333 µs reserved per 16666 µs period (constraint 16666 µs)
+probe live: also receiving L24 48000 Hz 2ch (session session-1)
+probe live: reading Sender Reports on video 239.21.103.3:5005, audio 239.21.103.3:5007
+probe live: reading a sync-test off the decoded picture: each flash against its beep, by RTP timestamp and by arrival (positive: the sound is late)
+[    1.00s] sync: blip 1 — sound -1.8 ms against its flash by RTP timestamp, -0.4 ms by arrival
+[    2.00s] sync: blip 2 (accent) — sound -3.0 ms against its flash by RTP timestamp, -1.6 ms by arrival
+[    3.00s] sync: blip 3 — sound -3.1 ms against its flash by RTP timestamp, -1.7 ms by arrival
+[    4.00s] sync: blip 4 — sound -2.4 ms against its flash by RTP timestamp, -1.0 ms by arrival
+[    5.00s] sync: blip 5 — sound -2.2 ms against its flash by RTP timestamp, -0.8 ms by arrival
+[    5.00s] OBS (video/pyrowave): frames 275 delivered / 0 damaged (0 at_teardown) / 0 decode-refused / 1 dropped (consumer 0, no_buffer 0, decoder_behind 0, partial_start 1) | packets 49611 placed / 0 lost (0 at_join) | units 45761 decoded / 0 lost (0 at_join, 0 at_teardown) / 0 refused | 70.2 Mbps coded | decode mean 6.51ms worst 10.38ms, waited mean 0.01ms worst 0.02ms | pack mean 3.07ms worst 3.35ms | rx 49702 pkts, 0 drops, 0 kernel-tap drops | parse-errors rtp 0 payload 0
+[    5.00s] audio: packets 5001 delivered / 0 lost (0 net, 0 at_join, 0 events) / 0 recovered / 0 reordered / 0 duplicate | 5.001 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 5001 pkts, 0 drops | latency p50 0.2ms p99 1.3ms | rtcp 5 reports (0 unreadable) | A/V skew unavailable: mediaclk alignment is -3999944022 s apart — an unresolved RTP wrap, not a skew
+[    6.00s] sync: blip 6 (accent) — sound -2.9 ms against its flash by RTP timestamp, -1.5 ms by arrival
+[    7.00s] sync: blip 7 — sound -2.3 ms against its flash by RTP timestamp, -0.9 ms by arrival
+[    8.00s] sync: blip 8 — sound -1.8 ms against its flash by RTP timestamp, -0.4 ms by arrival
+[    9.00s] sync: blip 9 — sound -2.2 ms against its flash by RTP timestamp, -0.7 ms by arrival
+[   10.00s] sync: blip 10 (accent) — sound -1.9 ms against its flash by RTP timestamp, -0.5 ms by arrival
+[   10.00s] OBS (video/pyrowave): frames 553 delivered / 0 damaged (0 at_teardown) / 0 decode-refused / 1 dropped (consumer 0, no_buffer 0, decoder_behind 0, partial_start 1) | packets 99961 placed / 0 lost (0 at_join) | units 92075 decoded / 0 lost (0 at_join, 0 at_teardown) / 0 refused | 70.8 Mbps coded | decode mean 6.49ms worst 10.38ms, waited mean 0.01ms worst 0.02ms | pack mean 3.07ms worst 3.35ms | rx 100052 pkts, 0 drops, 0 kernel-tap drops | parse-errors rtp 0 payload 0
+[   10.00s] audio: packets 10004 delivered / 0 lost (0 net, 0 at_join, 0 events) / 0 recovered / 0 reordered / 0 duplicate | 10.004 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 10004 pkts, 0 drops | latency p50 0.2ms p99 1.3ms | rtcp 10 reports (0 unreadable) | A/V skew unavailable: mediaclk alignment is -3999944022 s apart — an unresolved RTP wrap, not a skew
+[   11.00s] sync: blip 11 — sound -1.8 ms against its flash by RTP timestamp, -0.4 ms by arrival
+[   12.00s] sync: blip 12 — sound -2.4 ms against its flash by RTP timestamp, -1.0 ms by arrival
+[   13.00s] sync: blip 13 — sound -2.6 ms against its flash by RTP timestamp, -1.2 ms by arrival
+[   14.00s] sync: blip 14 (accent) — sound -3.8 ms against its flash by RTP timestamp, -2.4 ms by arrival
+[   15.00s] sync: blip 15 — sound -3.4 ms against its flash by RTP timestamp, -2.0 ms by arrival
+[   15.00s] OBS (video/pyrowave): frames 836 delivered / 0 damaged (0 at_teardown) / 0 decode-refused / 1 dropped (consumer 0, no_buffer 0, decoder_behind 0, partial_start 1) | packets 151139 placed / 0 lost (0 at_join) | units 139293 decoded / 0 lost (0 at_join, 0 at_teardown) / 0 refused | 71.3 Mbps coded | decode mean 6.49ms worst 10.38ms, waited mean 0.01ms worst 0.02ms | pack mean 3.07ms worst 3.35ms | rx 151230 pkts, 0 drops, 0 kernel-tap drops | parse-errors rtp 0 payload 0
+[   15.00s] audio: packets 15005 delivered / 0 lost (0 net, 0 at_join, 0 events) / 0 recovered / 0 reordered / 0 duplicate | 15.005 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 15005 pkts, 0 drops | latency p50 0.2ms p99 1.3ms | rtcp 15 reports (0 unreadable) | A/V skew unavailable: mediaclk alignment is -3999944022 s apart — an unresolved RTP wrap, not a skew
+[   16.00s] sync: blip 16 — sound -3.5 ms against its flash by RTP timestamp, -2.1 ms by arrival
+[   17.00s] sync: blip 17 — sound -3.5 ms against its flash by RTP timestamp, -2.1 ms by arrival
+[   18.00s] sync: blip 18 (accent) — sound -3.7 ms against its flash by RTP timestamp, -2.3 ms by arrival
+[   19.00s] sync: blip 19 — sound -2.6 ms against its flash by RTP timestamp, -1.2 ms by arrival
+[   20.00s] sync: blip 20 — sound -2.8 ms against its flash by RTP timestamp, -1.4 ms by arrival
+[   20.00s] OBS (video/pyrowave): frames 1122 delivered / 0 damaged (0 at_teardown) / 0 decode-refused / 1 dropped (consumer 0, no_buffer 0, decoder_behind 0, partial_start 1) | packets 202685 placed / 0 lost (0 at_join) | units 186901 decoded / 0 lost (0 at_join, 0 at_teardown) / 0 refused | 71.7 Mbps coded | decode mean 6.49ms worst 10.38ms, waited mean 0.01ms worst 0.02ms | pack mean 3.07ms worst 3.35ms | rx 202776 pkts, 0 drops, 0 kernel-tap drops | parse-errors rtp 0 payload 0
+[   20.00s] audio: packets 20007 delivered / 0 lost (0 net, 0 at_join, 0 events) / 0 recovered / 0 reordered / 0 duplicate | 20.007 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 20007 pkts, 0 drops | latency p50 0.2ms p99 1.3ms | rtcp 20 reports (0 unreadable) | A/V skew unavailable: mediaclk alignment is -3999944022 s apart — an unresolved RTP wrap, not a skew
+[   21.00s] sync: blip 21 — sound -4.0 ms against its flash by RTP timestamp, -2.6 ms by arrival
+[   22.00s] sync: blip 22 (accent) — sound -3.9 ms against its flash by RTP timestamp, -2.5 ms by arrival
+[   23.00s] sync: blip 23 — sound -3.3 ms against its flash by RTP timestamp, -1.9 ms by arrival
+[   24.00s] sync: blip 24 — sound -3.7 ms against its flash by RTP timestamp, -2.3 ms by arrival
+[   25.00s] sync: blip 25 — sound -2.4 ms against its flash by RTP timestamp, -1.0 ms by arrival
+[   25.01s] OBS (video/pyrowave): frames 1415 delivered / 0 damaged (0 at_teardown) / 0 decode-refused / 1 dropped (consumer 0, no_buffer 0, decoder_behind 0, partial_start 1) | packets 255375 placed / 0 lost (0 at_join) | units 235853 decoded / 0 lost (0 at_join, 0 at_teardown) / 0 refused | 72.4 Mbps coded | decode mean 6.49ms worst 10.38ms, waited mean 0.01ms worst 0.02ms | pack mean 3.07ms worst 3.35ms | rx 255466 pkts, 0 drops, 0 kernel-tap drops | parse-errors rtp 0 payload 0
+[   25.01s] audio: packets 25008 delivered / 0 lost (0 net, 0 at_join, 0 events) / 0 recovered / 0 reordered / 0 duplicate | 25.008 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 25008 pkts, 0 drops | latency p50 0.2ms p99 1.3ms | rtcp 25 reports (0 unreadable) | A/V skew unavailable: mediaclk alignment is -3999944022 s apart — an unresolved RTP wrap, not a skew
+[   26.00s] sync: blip 26 (accent) — sound -2.7 ms against its flash by RTP timestamp, -1.3 ms by arrival
+[   27.00s] sync: blip 27 — sound -2.6 ms against its flash by RTP timestamp, -1.2 ms by arrival
+[   28.00s] sync: blip 28 — sound -2.3 ms against its flash by RTP timestamp, -0.9 ms by arrival
+[   29.04s] sync: blip 29 — sound -35.4 ms against its flash by RTP timestamp, -34.0 ms by arrival
+[   30.00s] OBS (video/pyrowave): frames 1704 delivered / 0 damaged (1 at_teardown) / 0 decode-refused / 1 dropped (consumer 0, no_buffer 0, decoder_behind 0, partial_start 1) | packets 307024 placed / 0 lost (0 at_join) | units 283758 decoded / 0 lost (0 at_join, 0 at_teardown) / 0 refused | 72.5 Mbps coded | decode mean 6.49ms worst 10.38ms, waited mean 0.01ms worst 0.02ms | pack mean 3.07ms worst 3.35ms | rx 307115 pkts, 0 drops, 0 kernel-tap drops | parse-errors rtp 0 payload 0
+[   30.00s] audio: packets 30002 delivered / 0 lost (0 net, 0 at_join, 0 events) / 0 recovered / 0 reordered / 0 duplicate | 30.002 s delivered | payload-errors 0 | parse-errors 0 | no_buffer 0 | consumer 0 | resyncs 0 | rx 30002 pkts, 0 drops | latency p50 0.2ms p99 1.3ms | rtcp 30 reports (0 unreadable) | A/V skew unavailable: mediaclk alignment is -3999944022 s apart — an unresolved RTP wrap, not a skew
+sync: 29 pairs (0 after missed frames, left out); unpaired: 0 flashes, 1 beeps; frames not seen: 0
+sync: by RTP timestamp: sound -2.7 ms median (mean -3.9, -35.4 to -1.8, 29 pairs) — OUTSIDE one frame (16.7 ms)
+sync: by arrival: sound -1.3 ms median (mean -2.5, -34.0 to -0.4, 29 pairs) — OUTSIDE one frame (16.7 ms)

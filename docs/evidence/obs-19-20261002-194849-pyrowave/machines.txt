@@ -1,0 +1,22 @@
+## prawnstar
+19:49  up 2 days, 13:52, 2 users, load averages: 6.32 5.42 5.13
+ %CPU COMM
+ 82.7 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+ 21.1 /usr/libexec/avconferenced
+ 19.0 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
+ 17.1 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  3.9 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
+  2.2 /System/Library/PrivateFrameworks/UserActivity.framework/Agents/useractivityd
+  2.2 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking
+
+## the-brain
+ 19:49:17 up 7 days, 47 min,  3 users,  load average: 0.22, 1.70, 1.69
+%CPU COMMAND
+ 100 ps
+ 8.6 sshd-session
+ 6.8 gnome-shell
+ 5.0 firefox
+ 2.6 lunalux-bench
+
+## lab-brat
+19:49  up 7 days, 51 mins, 1 user, load averages: 1.21 1.27 1.39

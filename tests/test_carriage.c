@@ -163,6 +163,19 @@ static void meaningless_differences(void)
 	silent_settings.audio = true;
 	CHECK(ll_carriage_diff(&silent, &silent_settings) == LL_FIELD_AUDIO);
 
+	/* OBS-20: the take restarts a picture, and is nothing without one. */
+	struct ll_carriage live = uncompressed();
+	snprintf(live.take, sizeof(live.take), "live");
+	struct ll_carriage smooth = live;
+	snprintf(smooth.take, sizeof(smooth.take), "queued");
+	CHECK(ll_carriage_diff(&live, &smooth) == LL_FIELD_TAKE);
+	CHECK(ll_carriage_needs_restart(LL_FIELD_TAKE));
+	char named[128];
+	ll_pending_line(&live, &smooth, named, sizeof(named));
+	CHECK(strstr(named, "the smoothest take") != NULL);
+	live.video = smooth.video = false;
+	CHECK(ll_carriage_diff(&live, &smooth) == 0);
+
 	/* LAT-02: the margin is the sound's alone — a restart when sound is
 	 * carried, nothing when it is not (it sized the picture's queue too,
 	 * until the picture's queue became one frame at every margin). */

@@ -35,6 +35,21 @@
 # global.ini, user.ini, the plugin's settings) is put back on exit.
 set -u
 
+# OBS-20: `--margin low|normal|high` (default low, the output's default
+# since OBS-20) and `--low-latency-audio` (OBS's Settings → Advanced →
+# Low-latency audio buffering mode, for the run; put back with the rest of
+# the owner's configuration).
+MARGIN=low
+LOW_LATENCY_AUDIO=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --margin) MARGIN="$2"; shift 2 ;;
+        --low-latency-audio) LOW_LATENCY_AUDIO=1; shift ;;
+        *) echo "obs15: unknown argument $1" >&2; exit 2 ;;
+    esac
+done
+case "$MARGIN" in low|normal|high) ;; *) echo "obs15: --margin low|normal|high" >&2; exit 2 ;; esac
+
 cd "$(dirname "$0")/.."
 REPO="$PWD"
 
@@ -114,7 +129,7 @@ capture() {
 }
 
 write_settings() {
-    python3 - "$OUTPUT_CONFIG" "$DESTINATION" <<'PY'
+    OBS15_MARGIN="$MARGIN" python3 - "$OUTPUT_CONFIG" "$DESTINATION" <<'PY'
 import json, os, sys
 path, destination = sys.argv[1:3]
 settings = {}
@@ -132,7 +147,7 @@ settings.update({
     "audio_destination": "",
     "audio_channels": 2,
     "audio_shape": "sdi-embed",
-    "audio_margin": "normal",
+    "audio_margin": os.environ["OBS15_MARGIN"],
 })
 json.dump(settings, open(path, "w"), indent=4)
 PY
@@ -156,6 +171,10 @@ echo "evidence: $OUT"
 
 # ----------------------------------------------------------------- setup
 owner_config_save || exit 1
+if [ -n "$LOW_LATENCY_AUDIO" ]; then
+    . "$REPO/scripts/lib/obs-low-latency-audio.sh"
+    obs_low_latency_audio_on "$OBS_DIR"
+fi
 mkdir -p "$PLUGIN_CONFIG_DIR"
 python3 - "$WS_CONFIG" <<'PY'
 import json, sys
@@ -186,7 +205,7 @@ python3 scripts/make_scene.py --out "$SCENE_FILE" --collection "$NAME" \
 write_settings
 
 # ----------------------------------------------------------------- the run
-note "1. Normal margin, a 300 ms stall of OBS's own audio thread at ${STALL_AT}s, ${RUN_SECONDS}s at 1080p60 SDI embed"
+note "1. $MARGIN margin${LOW_LATENCY_AUDIO:+ (Low-latency audio buffering mode on)}, a 300 ms stall of OBS's own audio thread at ${STALL_AT}s, ${RUN_SECONDS}s at 1080p60 SDI embed"
 rm -f "$PROGRAM_SDP"
 log="$WORK/obs.log"
 LUNALUX_OBS_AUDIO_TEST_STALL_MS=$STALL_MS /Applications/OBS.app/Contents/MacOS/OBS \
@@ -235,10 +254,10 @@ if [ "$continuity_status" = 0 ]; then
     pass "captured: the tone on wire 1-2 is unbroken across the stall"
 else
     echo "    INFO  captured: the tone breaks in the capture — see the gaps/lost counters below"
-    echo "          before calling this a failure: at Normal (~60 ms banked) a 300 ms stall is"
-    echo "          longer than the margin, and past the margin a stall costs one counted, honest"
-    echo "          hole by design (audio-drift.h) — tests/test_audio_drift.c's own model of this"
-    echo "          exact case (Normal margin, 300 ms producer stall) measures 2 such gaps, 0 lost."
+    echo "          before calling this a failure: at $MARGIN a 300 ms stall is longer than the"
+    echo "          margin (~20 ms banked at Low, ~60 at Normal, ~150 at High), and past the margin"
+    echo "          a stall costs one counted, honest hole by design (audio-drift.h) —"
+    echo "          tests/test_audio_drift.c models Normal against a 300 ms stall: 2 gaps, 0 lost."
 fi
 
 summary="$(grep '\[lunalux\] audio ended' "$log" | tail -1)"

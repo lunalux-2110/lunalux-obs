@@ -57,6 +57,9 @@ struct ll_carriage {
 	char shape[32];
 	/* OBS-15: "low", "normal" or "high" — see Output.Audio.Margin. */
 	char margin[8];
+	/* OBS-20: "live" (Lowest latency) or "queued" (Smoothest) — the
+	 * picture's take. Means nothing when `video` is false. */
+	char take[8];
 };
 
 /* The settings, one bit each. The name on the network and Send are not
@@ -73,6 +76,7 @@ enum ll_field {
 	LL_FIELD_MARGIN = 1u << 8,
 	LL_FIELD_VIDEO = 1u << 9,
 	LL_FIELD_LARGE_PACKETS = 1u << 10,
+	LL_FIELD_TAKE = 1u << 11,
 };
 
 enum ll_effect {

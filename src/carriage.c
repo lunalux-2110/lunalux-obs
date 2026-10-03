@@ -24,6 +24,7 @@ static const struct {
 	{LL_FIELD_LARGE_PACKETS, LL_EFFECT_RESTARTS, "Large packets"},
 	{LL_FIELD_INTERFACE, LL_EFFECT_NEXT_START, "Network interface"},
 	{LL_FIELD_PICTURE, LL_EFFECT_RESTARTS, "Picture"},
+	{LL_FIELD_TAKE, LL_EFFECT_RESTARTS, "Take"},
 	{LL_FIELD_BPP, LL_EFFECT_NEXT_START, "Bits per pixel"},
 	{LL_FIELD_AUDIO, LL_EFFECT_RESTARTS, "Audio"},
 	{LL_FIELD_AUDIO_DESTINATION, LL_EFFECT_NEXT_START, "Audio destination"},
@@ -60,6 +61,9 @@ unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_car
 		/* A new stream: the packet size is in its description. */
 		if (running->large_packets != wanted->large_packets)
 			diff |= LL_FIELD_LARGE_PACKETS;
+		/* OBS-20: the take is the sender's, decided when it opens. */
+		if (strcmp(running->take, wanted->take) != 0)
+			diff |= LL_FIELD_TAKE;
 	}
 	if (strcmp(running->interface, wanted->interface) != 0)
 		diff |= LL_FIELD_INTERFACE;
@@ -154,6 +158,10 @@ static void describe(enum ll_field field, const struct ll_carriage *wanted, char
 		return;
 	case LL_FIELD_VIDEO:
 		snprintf(out, len, "video %s", wanted->video ? "on" : "off");
+		return;
+	case LL_FIELD_TAKE:
+		snprintf(out, len, "the %s take",
+			 strcmp(wanted->take, "queued") == 0 ? "smoothest" : "lowest-latency");
 		return;
 	case LL_FIELD_AUDIO:
 		snprintf(out, len, "audio %s", wanted->audio ? "on" : "off");
