@@ -1,0 +1,27 @@
+info: [lunalux] loaded version v0.3.1-57-g9b48287, built for OBS 32.2.2, engine v0.3.1-391-g64510ae (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] run log: writing this OBS's stages to /Users/engineer/Library/Application Support/LunaLux/results/logs/obs/obs-2026-10-02T23-57-31Z.jsonl
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+info: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+warning: [lunalux] TEST: OBS's own audio thread will be stalled for 300 ms, 25 s into this transmission (LUNALUX_OBS_AUDIO_TEST_STALL_MS). Unset it for real use.
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 127.0.0.1:5224 on lo0, uncompressed (ST 2110-20)
+info: [lunalux] packets: standard (1208 bytes of payload)
+info: [lunalux] sending L24 48000 Hz, 16 channels to 127.0.0.1:5226
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] take: lowest latency (live).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] lip-sync: the picture now waits 1 frame (16.7 ms) for its sound. OBS's sound leaves 51.0 ms after OBS made it, its picture 33.2 ms without the wait [hold_frames=1 gap_ms=17.75 sound_ms=50.96 picture_ms=33.21]
+warning: [lunalux] TEST: stalling OBS's own audio thread for 300 ms now (LUNALUX_OBS_AUDIO_TEST_STALL_MS).
+info: [lunalux] transmission ended: frames from OBS 2440, submitted 2439, sent 2423 | dropped no-buffer 0, queue-full 0, slots skipped 1 | packets 6012609, late 0 (worst 0 ns), blocked 0
+info: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.376 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.376 surface=0]
+info: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+info: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+info: [lunalux] Lip-sync: OBS's sound reached this output 4.8 ms after OBS made it and waited 47.1 ms more to leave; its picture 23.3 ms, then 9.6 ms in the sender. The picture waited 0.9 frames for its sound (changed 1 times, 0 frames dropped doing it), so the sound left +4.0 ms against its picture (positive: late) [sound_in_ms=4.77 sound_wait_ms=47.09 picture_in_ms=23.32 picture_wait_ms=9.61 hold_frames=0.89 skew_ms=+4.02]
+info: [lunalux] audio ended: sample frames from OBS 1927422, dropped 0, silence 13257, clipped samples 0 | buffer peak 2449 frames (51.0 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock over the run: OBS's sound runs +34.34 ppm against the media clock (measured over 18 s); the resampler corrects +1.15 ppm; low-water 20.5 ms, lowest 0.0 ms; OBS's longest wait between blocks 316.7 ms; gaps 14 (13185 frames), lost 0; events set aside 0 (0 frames) [drift_ppm=+34.339 correction_ppm=+1.154 seconds=18 level_ms=20.5 lowest_ms=0.0 obs_wait_ms=316.7 gaps=14 gap_frames=13185 lost=0 events=0 loop_ppm=+8.44 test_ppm=+0.0]
+info: [lunalux] audio clock: that is under a minute of measurement, so it is good to tens of ppm at best; the figures firm up over minutes.
+info: [lunalux] unloaded

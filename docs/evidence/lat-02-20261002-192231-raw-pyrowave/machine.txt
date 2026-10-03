@@ -1,0 +1,9 @@
+19:22  up 2 days, 13:26, 2 users, load averages: 3.48 4.14 4.62
+ %CPU COMM
+ 80.9 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+  6.8 /usr/libexec/avconferenced
+  6.2 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
+  3.1 /Users/engineer/.vscode/extensions/anthropic.claude-code-2.1.284-darwin-arm64/resources/native-binary/claude
+  2.3 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
+  2.2 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
+  2.0 /usr/sbin/bluetoothd

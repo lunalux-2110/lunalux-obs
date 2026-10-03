@@ -1,0 +1,264 @@
+19:46:56.055: [macOS] Permission for audio device access denied.
+19:46:56.073: [macOS] Permission for video device access denied.
+19:46:56.082: [macOS] Permission for input monitoring granted.
+19:46:56.094: [macOS] Permission for screen capture denied.
+19:46:56.094: Command Line Arguments: --collection LunaLuxObs19 --profile LunaLuxObs19 --scene Program --disable-updater --disable-shutdown-check
+19:46:56.094: CPU Name: Apple M2
+19:46:56.094: Physical Cores: 8, Logical Cores: 8
+19:46:56.094: Physical Memory: 24576MB Total
+19:46:56.094: Model Identifier: Mac14,2
+19:46:56.094: OS Name: macOS
+19:46:56.094: OS Version: Version 26.6 (Build 25G72)
+19:46:56.094: Rosetta translation used: false
+19:46:56.094: Kernel Version: 25.6.0
+19:46:56.115: hotkeys-cocoa: Using keyboard layout 'com.apple.keylayout.US'
+19:46:56.115: Current Date/Time: 2026-10-02, 19:46:56
+19:46:56.115: Browser Hardware Acceleration: true
+19:46:56.115: Qt Version: 6.11.1 (runtime), 6.11.1 (compiled)
+19:46:56.115: Portable mode: false
+19:46:56.223: OBS 32.2.2 (mac)
+19:46:56.223: ---------------------------------
+19:46:56.225: ---------------------------------
+19:46:56.225: audio settings reset:
+19:46:56.225: 	samples per sec: 48000
+19:46:56.225: 	speakers:        2
+19:46:56.225: 	max buffering:   960 milliseconds
+19:46:56.225: 	buffering type:  dynamically increasing
+19:46:56.226: ---------------------------------
+19:46:56.226: Initializing OpenGL...
+19:46:56.264: Loading up OpenGL on adapter Apple Apple M2
+19:46:56.264: OpenGL loaded successfully, version 4.1 Metal - 90.5, shading language 4.10
+19:46:56.442: ---------------------------------
+19:46:56.442: video settings reset:
+19:46:56.442: 	base resolution:   1920x1080
+19:46:56.442: 	output resolution: 1920x1080
+19:46:56.442: 	downscale filter:  Bicubic
+19:46:56.442: 	fps:               60/1
+19:46:56.442: 	format:            NV12
+19:46:56.442: 	YUV mode:          Rec. 709/Partial
+19:46:56.442: NV12 texture support enabled
+19:46:56.442: P010 texture support not available
+19:46:56.444: Audio monitoring device:
+19:46:56.444: 	name: Default
+19:46:56.444: 	id: default
+19:46:56.446: ---------------------------------
+19:46:56.449: No AJA devices found, skipping loading AJA UI plugin
+19:46:56.449: Failed to initialize module 'aja-output-ui'
+19:46:56.452: No AJA devices found, skipping loading AJA plugin
+19:46:56.452: Failed to initialize module 'aja'
+19:46:56.454: Failed to load 'en-US' text for module: 'decklink-captions'
+19:46:56.455: Failed to load 'en-US' text for module: 'decklink-output-ui'
+19:46:56.457: A DeckLink iterator could not be created.  The DeckLink drivers may not be installed
+19:46:56.457: Failed to initialize module 'decklink'
+19:46:56.581: [obs-browser]: Version 2.26.9
+19:46:56.581: [obs-browser]: CEF Version 127.0.6533.120 (runtime), 127.0.0-6533-fix-stutter.3039+g2b7d20b+chromium-127.0.6533.120 (compiled)
+19:46:56.594: [obs-websocket] [obs_module_load] you can haz websockets (Version: 5.7.4 | RPC Version: 1)
+19:46:56.594: [obs-websocket] [obs_module_load] Qt version (compile-time): 6.11.1 | Qt version (run-time): 6.11.1
+19:46:56.594: [obs-websocket] [obs_module_load] Linked ASIO Version: 103200
+19:46:56.596: [obs-websocket] [obs_module_load] Module loaded.
+19:46:56.603: os_dlopen(/Applications/VLC.app/Contents/MacOS/lib/libvlccore.dylib->/Applications/VLC.app/Contents/MacOS/lib/libvlccore.dylib): dlopen(/Applications/VLC.app/Contents/MacOS/lib/libvlccore.dylib, 0x0106): tried: '/Applications/VLC.app/Contents/MacOS/lib/libvlccore.dylib' (no such file), '/System/Volumes/Preboot/Cryptexes/OS/Applications/VLC.app/Contents/MacOS/lib/libvlccore.dylib' (no such file), '/Applications/VLC.app/Contents/MacOS/lib/libvlccore.dylib' (no such file)
+19:46:56.603: 
+19:46:56.603: [vlc-video]: Couldn't find VLC installation, VLC video source disabled
+19:46:56.613: [lunalux] loaded version v0.3.1-57-g9b48287, built for OBS 32.2.2, engine v0.3.1-391-g64510ae (ST 2110-20 source and output, arm64 macOS)
+19:46:56.613: ---------------------------------
+19:46:56.613:   Loaded Modules:
+19:46:56.613:     lunalux-obs
+19:46:56.613:     vlc-video
+19:46:56.613:     text-freetype2
+19:46:56.613:     rtmp-services
+19:46:56.613:     obs-x264
+19:46:56.613:     obs-websocket
+19:46:56.613:     obs-webrtc
+19:46:56.613:     obs-vst
+19:46:56.613:     obs-transitions
+19:46:56.613:     obs-outputs
+19:46:56.613:     obs-filters
+19:46:56.613:     obs-ffmpeg
+19:46:56.613:     obs-browser
+19:46:56.613:     mac-virtualcam
+19:46:56.613:     mac-videotoolbox
+19:46:56.613:     mac-syphon
+19:46:56.613:     mac-capture
+19:46:56.613:     mac-avcapture
+19:46:56.613:     mac-avcapture-legacy
+19:46:56.613:     image-source
+19:46:56.613:     frontend-tools
+19:46:56.613:     decklink-output-ui
+19:46:56.613:     decklink-captions
+19:46:56.613:     coreaudio-encoder
+19:46:56.613: ---------------------------------
+19:46:56.613: [obs-websocket] [obs_module_post_load] WebSocket server is enabled, starting...
+19:46:56.613: [obs-websocket] [WebSocketServer::Start] Not locked to IPv4 bindings
+19:46:56.613: [obs-websocket] [WebSocketServer::ServerRunner] IO thread started.
+19:46:56.613: [obs-websocket] [WebSocketServer::Start] Server started successfully on port 4455. Possible connect address: 192.168.1.209
+19:46:56.613: [VideoToolbox encoder]: Added VideoToolbox encoders
+19:46:56.614: ---------------------------------
+19:46:56.614: Available Encoders:
+19:46:56.614:   Video Encoders:
+19:46:56.614: 	- ffmpeg_aom_av1 (AOM AV1)
+19:46:56.614: 	- obs_x264 (x264)
+19:46:56.614: 	- com.apple.videotoolbox.videoencoder.prores-422 (Apple VT ProRes Software Encoder)
+19:46:56.614: 	- com.apple.videotoolbox.videoencoder.appleproreshw.422 (Apple VT ProRes Hardware Encoder)
+19:46:56.614: 	- com.apple.videotoolbox.videoencoder.ave.avc (Apple VT H264 Hardware Encoder)
+19:46:56.614: 	- com.apple.videotoolbox.videoencoder.h264 (Apple VT H264 Software Encoder)
+19:46:56.614: 	- com.apple.videotoolbox.videoencoder.ave.hevc (Apple VT HEVC Hardware Encoder)
+19:46:56.614: 	- com.apple.videotoolbox.videoencoder.hevc.vcp (Apple VT HEVC Software Encoder)
+19:46:56.614:   Audio Encoders:
+19:46:56.614: 	- CoreAudio_AAC (CoreAudio AAC)
+19:46:56.614: 	- ffmpeg_aac (FFmpeg AAC)
+19:46:56.614: 	- ffmpeg_opus (FFmpeg Opus)
+19:46:56.614: 	- ffmpeg_pcm_s16le (FFmpeg PCM (16-bit))
+19:46:56.614: 	- ffmpeg_pcm_s24le (FFmpeg PCM (24-bit))
+19:46:56.614: 	- ffmpeg_pcm_f32le (FFmpeg PCM (32-bit float))
+19:46:56.614: 	- ffmpeg_alac (FFmpeg ALAC (24-bit))
+19:46:56.614: 	- ffmpeg_flac (FFmpeg FLAC (16-bit))
+19:46:56.614: ==== Startup complete ===============================================
+19:46:56.652: All scene data cleared
+19:46:56.652: ------------------------------------------------
+19:46:56.662: [lunalux] 'Sync test': receiving 1920x1080 @ 60/1 BT.709 on en5 — ST 2110-20, uncompressed — receive path: BPF tap (/dev/bpf*, Darwin link-layer capture) (BPF receive path: /dev/bpf0 on en5 (Ethernet frames, 2560 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence))
+19:46:56.665: [lunalux] 'Sync test': audio 2 ch L24 at 48000 Hz, 48 sample frames a packet; aligning with the picture
+19:46:56.667: Switched to scene 'Program'
+19:46:56.667: ------------------------------------------------
+19:46:56.667: Loaded scenes:
+19:46:56.667: - scene 'Program':
+19:46:56.667:     - source: 'Sync test' (lunalux_2110_source)
+19:46:56.667: ------------------------------------------------
+19:46:56.749: [lunalux] NMOS: registered with this machine's node.
+19:46:56.749: It is advertised as LunaLux (10.0.0.100).
+19:46:56.749: [lunalux] the output was left on; starting it
+19:46:56.756: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+19:46:56.760: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.103.3:5004 on en5, uncompressed (ST 2110-20)
+19:46:56.760: [lunalux] packets: standard (1208 bytes of payload)
+19:46:56.760: [lunalux] sending L24 48000 Hz, 2 channels to 239.21.103.3:5006
+19:46:56.760: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+19:46:56.760: [lunalux] sound: through libobs's raw output (LUNALUX_OBS_AUDIO_FROM_RAW=1).
+19:46:56.760: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+19:46:56.760: [lunalux] take: lowest latency (live).
+19:46:56.760: [lunalux] the stream description this output is sending:
+19:46:56.760: v=0
+19:46:56.760: o=- 2134829540 1 IN IP4 10.0.0.100
+19:46:56.760: s=OBS
+19:46:56.760: t=0 0
+19:46:56.760: m=video 5004 RTP/AVP 96
+19:46:56.760: c=IN IP4 239.21.103.3/64
+19:46:56.760: a=source-filter: incl IN IP4 239.21.103.3 10.0.0.100
+19:46:56.760: a=rtcp:5005
+19:46:56.760: a=rtpmap:96 raw/90000
+19:46:56.760: a=fmtp:96 sampling=YCbCr-4:2:2;width=1920;height=1080;exactframerate=60;depth=10;colorimetry=BT709;PM=2110GPM;SSN=ST2110-20:2017;TP=2110TPW
+19:46:56.760: a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+19:46:56.760: a=mediaclk:direct=0
+19:46:56.760: a=sendonly
+19:46:56.760: m=audio 5006 RTP/AVP 97
+19:46:56.760: c=IN IP4 239.21.103.3/64
+19:46:56.760: a=source-filter: incl IN IP4 239.21.103.3 10.0.0.100
+19:46:56.760: a=rtcp:5007
+19:46:56.760: a=rtpmap:97 L24/48000/2
+19:46:56.760: a=ptime:1
+19:46:56.760: a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+19:46:56.760: a=mediaclk:direct=0
+19:46:56.760: a=sendonly
+19:46:56.760: 
+19:46:56.761: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+19:46:56.761: [lunalux] NMOS: registered with this machine's node.
+19:46:56.761: It is advertised as LunaLux (10.0.0.100).
+19:46:57.017: [mac-virtualcam] macOS Camera Extension user approval required.
+19:46:57.219: [lunalux] 'Sync test': audio starts, aligned to the picture by measurement; stamped on OBS's clock for when its picture is shown
+19:46:57.220: [lunalux] 'Sync test': the picture is shown 24.7 ms after its first packet arrives, and the sound is stamped for then
+19:47:01.122: [lunalux] lip-sync: the picture now waits 2 frames (33.3 ms) for its sound. OBS's sound leaves 70.7 ms after OBS made it, its picture 41.7 ms without the wait [hold_frames=2 gap_ms=28.95 sound_ms=70.67 picture_ms=41.72]
+19:47:32.844: ==== Shutting down ==================================================
+19:47:32.850: [lunalux] 'Sync test': audio session ended: 1710288 frames to OBS (26688 dropped while aligning) | packets 36181, lost 0 in 1 gaps, 0 late, 0 dropped by a slow tick | 432 frames of silence filled in, 1 restarts | skew 1.033 ms over 38353 measurements
+19:47:32.870: [lunalux] 'Sync test': session ended: shown 2168, skipped by newest-wins 1 | complete 2171, damaged 0, dropped-consumer 0, dropped-no-buffer 0 | packets placed 9378720, lost 0 in 1 gaps
+19:47:32.882: All scene data cleared
+19:47:32.882: ------------------------------------------------
+19:47:32.890: Tried to call obs_frontend_remove_event_callback with no callbacks!
+19:47:32.945: Tried to call obs_frontend_remove_event_callback with no callbacks!
+19:47:32.945: Tried to call obs_frontend_remove_event_callback with no callbacks!
+19:47:33.016: Output 'LunaLux 2110 Output': stopping
+19:47:33.016: Output 'LunaLux 2110 Output': Total frames output: 2031 (2168 attempted)
+19:47:33.016: Output 'LunaLux 2110 Output': Total drawn frames: 2169 (2170 attempted)
+19:47:33.016: Output 'LunaLux 2110 Output': Number of lagged frames due to rendering lag/stalls: 1 (0.0%)
+19:47:33.016: Output 'LunaLux 2110 Output': Number of dropped frames due to insufficient bandwidth/connection stalls: 137 (6.3%)
+19:47:33.016: [lunalux] transmission ended: frames from OBS 2168, submitted 2166, sent 2013 | dropped no-buffer 0, queue-full 137, slots skipped 138 | packets 8732161, late 0 (worst 0 ns), blocked 0
+19:47:33.016: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.928 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.928 surface=0]
+19:47:33.017: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+19:47:33.017: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+19:47:33.017: [lunalux] Lip-sync: OBS's sound reached this output 24.1 ms after OBS made it and waited 45.4 ms more to leave; its picture 27.2 ms, then 14.5 ms in the sender. The picture waited 1.8 frames for its sound (changed 1 times, 0 frames dropped doing it), so the sound left -1.5 ms against its picture (positive: late) [sound_in_ms=24.14 sound_wait_ms=45.43 picture_in_ms=27.18 picture_wait_ms=14.50 hold_frames=1.76 skew_ms=-1.47]
+19:47:33.017: [lunalux] audio ended: sample frames from OBS 1721769, dropped 0, silence 2871, clipped samples 0 | buffer peak 2352 frames (49.0 ms) | programme peak -6.0 dBFS
+19:47:33.017: [lunalux] audio clock over the run: OBS's sound runs -9.50 ppm against the media clock (measured over 13 s); the resampler corrects +6.39 ppm; low-water 20.8 ms, lowest 0.0 ms; OBS's longest wait between blocks 57.5 ms; gaps 3 (655 frames), lost 0; events set aside 0 (0 frames) [drift_ppm=-9.498 correction_ppm=+6.393 seconds=13 level_ms=20.8 lowest_ms=0.0 obs_wait_ms=57.5 gaps=3 gap_frames=655 lost=0 events=0 loop_ppm=+0.17 test_ppm=+0.0]
+19:47:33.017: [lunalux] audio clock: that is under a minute of measurement, so it is good to tens of ppm at best; the figures firm up over minutes.
+19:47:33.090: [lunalux] unloaded
+19:47:33.090: [obs-websocket] [obs_module_unload] Shutting down...
+19:47:33.091: [obs-websocket] [WebSocketServer::ServerRunner] IO thread exited.
+19:47:33.091: [obs-websocket] [WebSocketServer::Stop] Server stopped successfully
+19:47:33.091: Tried to call obs_frontend_remove_event_callback with no callbacks!
+19:47:33.091: [obs-websocket] [obs_module_unload] Finished shutting down.
+19:47:33.091: [Scripting] Total detached callbacks: 0
+19:47:33.091: Freeing OBS context data
+19:47:33.099: == Profiler Results =============================
+19:47:33.099: run_program_init: 837.974 ms
+19:47:33.099:  ┣OBSApp::AppInit: 15.799 ms
+19:47:33.099:  ┃ ┗OBSApp::InitLocale: 0.731 ms
+19:47:33.099:  ┗OBSApp::OBSInit: 667.125 ms
+19:47:33.099:    ┣obs_startup: 20.661 ms
+19:47:33.099:    ┗OBSBasic::OBSInit: 538.049 ms
+19:47:33.099:      ┣OBSBasic::InitBasicConfig: 1.245 ms
+19:47:33.099:      ┣OBSBasic::ResetAudio: 0.096 ms
+19:47:33.099:      ┣OBSBasic::ResetVideo: 219.376 ms
+19:47:33.099:      ┃ ┗obs_init_graphics: 217.33 ms
+19:47:33.099:      ┃   ┗shader compilation: 178.353 ms
+19:47:33.099:      ┣OBSBasic::InitOBSCallbacks: 0.002 ms
+19:47:33.099:      ┣OBSBasic::InitHotkeys: 0.013 ms
+19:47:33.099:      ┣obs_load_all_modules2: 167.219 ms
+19:47:33.099:      ┃ ┣obs_init_module(aja-output-ui): 0.855 ms
+19:47:33.099:      ┃ ┣obs_init_module(aja): 0.704 ms
+19:47:33.099:      ┃ ┣obs_init_module(coreaudio-encoder): 0.001 ms
+19:47:33.099:      ┃ ┣obs_init_module(decklink-captions): 0 ms
+19:47:33.099:      ┃ ┣obs_init_module(decklink-output-ui): 0 ms
+19:47:33.099:      ┃ ┣obs_init_module(decklink): 0.035 ms
+19:47:33.099:      ┃ ┣obs_init_module(frontend-tools): 1.916 ms
+19:47:33.099:      ┃ ┣obs_init_module(image-source): 0.005 ms
+19:47:33.099:      ┃ ┣obs_init_module(mac-avcapture-legacy): 88.536 ms
+19:47:33.099:      ┃ ┣obs_init_module(mac-avcapture): 0.001 ms
+19:47:33.099:      ┃ ┣obs_init_module(mac-capture): 0.006 ms
+19:47:33.099:      ┃ ┣obs_init_module(mac-syphon): 0.001 ms
+19:47:33.099:      ┃ ┣obs_init_module(mac-videotoolbox): 0.02 ms
+19:47:33.099:      ┃ ┣obs_init_module(mac-virtualcam): 0.001 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-browser): 20.74 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-ffmpeg): 0.086 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-filters): 0.022 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-outputs): 0.003 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-transitions): 0.005 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-vst): 0.001 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-webrtc): 0.002 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-websocket): 2.622 ms
+19:47:33.099:      ┃ ┣obs_init_module(obs-x264): 0.001 ms
+19:47:33.099:      ┃ ┣obs_init_module(rtmp-services): 0.322 ms
+19:47:33.099:      ┃ ┣obs_init_module(text-freetype2): 0.006 ms
+19:47:33.099:      ┃ ┣obs_init_module(vlc-video): 0.121 ms
+19:47:33.099:      ┃ ┗obs_init_module(lunalux-obs): 5.542 ms
+19:47:33.099:      ┣OBSBasic::InitService: 0.979 ms
+19:47:33.099:      ┣OBSBasic::ResetOutputs: 8.505 ms
+19:47:33.099:      ┣OBSBasic::CreateHotkeys: 0.02 ms
+19:47:33.099:      ┣OBSBasic::InitPrimitives: 0.043 ms
+19:47:33.099:      ┗OBSBasic::Load: 44.973 ms
+19:47:33.099: obs_hotkey_thread(25 ms): min=0 ms, median=0 ms, max=0.025 ms, 99th percentile=0.001 ms, 100% below 25 ms
+19:47:33.099: audio_thread(Audio): min=0.003 ms, median=0.283 ms, max=9.785 ms, 99th percentile=3.287 ms
+19:47:33.099: obs_graphics_thread(16.6667 ms): min=0.059 ms, median=6.905 ms, max=33.208 ms, 99th percentile=10.749 ms, 99.9086% below 16.667 ms
+19:47:33.099:  ┣tick_sources: min=0 ms, median=0.984 ms, max=2.126 ms, 99th percentile=1.573 ms
+19:47:33.099:  ┣output_frame: min=0.056 ms, median=3.012 ms, max=9.78 ms, 99th percentile=4.907 ms
+19:47:33.099:  ┃ ┣gs_context(video->graphics): min=0.056 ms, median=2.887 ms, max=9.4 ms, 99th percentile=4.759 ms
+19:47:33.099:  ┃ ┃ ┣render_video: min=0.008 ms, median=0.938 ms, max=3.851 ms, 99th percentile=1.813 ms
+19:47:33.099:  ┃ ┃ ┃ ┣render_main_texture: min=0.007 ms, median=0.648 ms, max=3.848 ms, 99th percentile=1.073 ms
+19:47:33.099:  ┃ ┃ ┃ ┣render_convert_texture: min=0.031 ms, median=0.042 ms, max=1.676 ms, 99th percentile=0.224 ms
+19:47:33.099:  ┃ ┃ ┃ ┗stage_output_texture: min=0.145 ms, median=0.2 ms, max=1.363 ms, 99th percentile=0.663 ms
+19:47:33.099:  ┃ ┃ ┣gs_flush: min=0.005 ms, median=0.011 ms, max=1.666 ms, 99th percentile=0.079 ms
+19:47:33.099:  ┃ ┃ ┗download_frame: min=0 ms, median=1.936 ms, max=6.761 ms, 99th percentile=3.135 ms
+19:47:33.099:  ┃ ┗output_video_data: min=0.09 ms, median=0.114 ms, max=0.739 ms, 99th percentile=0.305 ms
+19:47:33.099:  ┗render_displays: min=0 ms, median=2.885 ms, max=16.986 ms, 99th percentile=6.325 ms
+19:47:33.099: video_thread(video): min=3.994 ms, median=7.013 ms, max=57.595 ms, 99th percentile=11.769 ms
+19:47:33.099: =================================================
+19:47:33.099: == Profiler Time Between Calls ==================
+19:47:33.099: obs_hotkey_thread(25 ms): min=25.012 ms, median=27.129 ms, max=61.233 ms, 17.2131% within ±2% of 25 ms (0% lower, 82.7869% higher)
+19:47:33.099: obs_graphics_thread(16.6667 ms): min=10.777 ms, median=16.663 ms, max=33.215 ms, 51.9433% within ±2% of 16.667 ms (24.92% lower, 23.1367% higher)
+19:47:33.099: =================================================
+19:47:33.109: Number of memory leaks: 0

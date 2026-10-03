@@ -104,7 +104,8 @@ boundary is a repo boundary (ADR 0003).
   `--env NAME=VALUE` is how one cut is switched off for comparison
   (`LUNALUX_OBS_FRAME_QUEUE`, `LUNALUX_OBS_SOURCE_BUFFERED`,
   `LUNALUX_OBS_SOURCE_PULL_ON_TICK`, LAT-03's `LUNALUX_OBS_TAKE=queued`).
-  The quiet-Mac wait also waits out running test binaries (LAT-03). `obs10-latency-look.sh --wall-on
+  The quiet-machine wait is the engine's `scripts/lib-quiet-mac.sh` (OBS-20):
+  no build, no test binary, Spotlight settled, said every 30 s. `obs10-latency-look.sh --wall-on
   lab-brat [--pattern-on the-brain]` is the same for a person's eyes.
 - `scripts/obs19-output-sync.sh` is lip-sync through the output, by
   content, machine to machine (OBS-19): `pattern sync-test` on the-brain
@@ -113,7 +114,11 @@ boundary is a repo boundary (ADR 0003).
   with its beep, by RTP timestamp and by arrival. The reader is this
   engine worktree's own release probe, copied to a scratch folder there.
   `--pattern-on local` is OBS-09's loopback arrangement; `--env` as in
-  LAT-02's (`LUNALUX_OBS_LIPSYNC_HOLD=0` is the comparison run). It holds
+  LAT-02's (`LUNALUX_OBS_LIPSYNC_HOLD=0` is the comparison run,
+  `LUNALUX_OBS_AUDIO_FROM_RAW=1` the sound through libobs's raw output).
+  `--out pyrowave` reads the flash off the decoded picture (OBS-20);
+  `--low-latency-audio` turns on OBS's Low-latency audio buffering mode for
+  the run (`scripts/lib/obs-low-latency-audio.sh`). It holds
   the gate lock here and on the-brain. Each run's `obs-<margin>.log` has
   the output's own `Lip-sync:` line: how old each essence is on OBS's clock
   when libobs hands it over, how long each then waits, and the picture's
@@ -197,7 +202,9 @@ boundary is a repo boundary (ADR 0003).
   it reports the gaps count rather than requiring zero, because a 300 ms
   stall is longer than Normal's ~60 ms margin and a stall past the margin
   costs one honest, counted hole by design — `tests/test_audio_drift.c`
-  models this exact case and measures the same.
+  models this exact case and measures the same. `--margin` picks the margin
+  (Low by default since OBS-20): at Low the 300 ms stall costs ~275 ms of
+  silence in ~14 counted gaps, nothing lost.
 - **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
   or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
   output's picker lists what that directory can encode; a source advertises
@@ -348,15 +355,19 @@ boundary is a repo boundary (ADR 0003).
   (`LIVE_FRAME_QUEUE`), because a queue between OBS's clock and the media
   clock keeps whatever backlog a burst leaves — measured at 1.3–3.2 frames
   of latency when OBS-15 sized it from the margin. **And the sender takes
-  OBS's frames live** (LAT-03, `LlSenderConfig::take`): the newest one, as
-  late as it can still meet its slot, the grid placed after OBS's first
-  eight frames; `LUNALUX_OBS_TAKE=queued` is the comparison. It costs a
-  frame now and then — 1–2 % on prawnstar, a slot left empty when OBS hands
-  a frame over late — for 0.3–1 frame less latency. Past the margin, a stall still costs one
+  OBS's frames live** (LAT-03, `LlSenderConfig::take`) by default: the
+  newest one, as late as it can still meet its slot, the grid placed after
+  where most of OBS's first sixteen frames land, with 6 ms of room (OBS-20's
+  sweep). **The operator chooses** (OBS-20): Video → *Take* — *Lowest
+  latency* (live) or *Smoothest* (queued, every frame in order, about a frame
+  more delay). `LUNALUX_OBS_TAKE=queued` overrides it for a comparison.
+  On prawnstar a live take skipped ~1–2 slots per 1,000 frames, about what a
+  queued take skips to OBS's own stalls; Details says which take and how many
+  frames it passed over. Past the margin, a stall still costs one
   counted, honest hole — raising it changes how much is absorbed, not
-  whether the honesty rule holds. Low reproduces this plugin's exact
-  pre-OBS-15 numbers by construction, so an operator who never touches the
-  setting sees no change; Normal is the default.
+  whether the honesty rule holds. **Low is the default** (OBS-20, the
+  owner's ruling: the least delay); an output that saved Normal or High
+  keeps it. Normal and High are for machines that pause OBS's audio thread.
 - **The picture waits for its sound** (OBS-19, `lipsync.c`,
   `frame-hold.c`). The engine stamps both essences as it sends them, so
   they leave in step only if OBS's sound and picture of one instant are
@@ -372,6 +383,18 @@ boundary is a repo boundary (ADR 0003).
   wait counts the engine's ring *and* `LlSenderStats::audio_lead_mean_ns`
   (about a burst period, ~1 ms, since LAT-03; ~20 ms before, when the
   sender took a frame's worth of sound with the frame).
+  **The sound comes straight from OBS's mix** (OBS-20,
+  `audio_output_connect` in `output_start`), not through libobs's raw
+  output, whose `default_raw_audio_callback` hands on only what is *more*
+  than one block and so holds up to a block back: OBS's sound reaches the
+  output ~3 ms old instead of ~24. With a picture the output asks libobs for
+  video only; the sound alone still begins audio capture and ignores the raw
+  callback. `output_stop` disconnects first (libobs calls a mix's inputs
+  under the mix's lock). `LUNALUX_OBS_AUDIO_FROM_RAW=1` is the old door.
+  **Do not recommend OBS's Low-latency audio buffering mode** for this
+  output: it fixes ~21 ms of buffering at start, where libobs left to grow it
+  had added none, and it broke `obs15`'s tone twice (OBS-20). The output logs
+  which mode was in force at start.
   A reading more than two frames off is set aside unless it lasts 2 s, so a
   stalled OBS's late frames do not move the wait.
   `LUNALUX_OBS_LIPSYNC_HOLD=0` turns it off for a comparison.

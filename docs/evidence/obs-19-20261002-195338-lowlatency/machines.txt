@@ -1,0 +1,22 @@
+## prawnstar
+19:54  up 2 days, 13:57, 2 users, load averages: 4.73 5.12 5.07
+ %CPU COMM
+ 77.8 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
+  2.0 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking
+  1.6 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking
+  1.5 /usr/libexec/symptomsd
+  1.5 /Users/engineer/Applications/LunaLux/LunaLux Bench.app/Contents/MacOS/lunalux-bench-app
+  0.8 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
+  0.8 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
+
+## the-brain
+ 19:54:05 up 7 days, 52 min,  3 users,  load average: 0.16, 0.78, 1.29
+%CPU COMMAND
+ 100 ps
+ 8.0 sshd-session
+ 6.8 gnome-shell
+ 5.0 firefox
+ 2.6 lunalux-bench
+
+## lab-brat
+19:54  up 7 days, 55 mins, 1 user, load averages: 1.24 1.19 1.30

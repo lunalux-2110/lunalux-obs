@@ -1,0 +1,133 @@
+LunaLux report — LunaLux 2110 Output
+Saved 2026-10-02 18:56:47 EDT
+
+== Versions ==
+Plugin v0.3.1-54-g96a26c3-dirty
+Built with LunaLux v0.3.1-389-gd7a4080
+LunaLux on this machine v0.3.1-385-g93aef84 at localhost:7810
+This plugin was built with a newer LunaLux than the one running — update LunaLux on this machine.
+OBS: 32.2.2 (this plugin was built for OBS 32.2.2)
+Machine: prawnstar.local, macOS 26.6
+
+== Panel ==
+Output status — Sending since 18:56:24.
+Output format — 1920×1080 @ 60 · pyrowave at 4.0 bpp (ST 2110-22) · no audio
+Output interface — en5 · "LunaLux LAT-02" on NMOS
+Pending — nothing.
+Versions — Plugin v0.3.1-54-g96a26c3-dirty · built with LunaLux v0.3.1-389-gd7a4080 · LunaLux here v0.3.1-385-g93aef84
+This plugin was built with a newer LunaLux than the one running — update LunaLux on this machine.
+
+Sending 1920x1080 @ 60/1 BT.709 to 239.21.102.3:5004 on en5.
+Picture: pyrowave at 4.0 bpp (ST 2110-22, compressed).
+A converter cannot receive this; a LunaLux viewer or source can.
+Packets: standard, 1208 bytes of payload.
+Clock: this machine's PTP clock.
+Audio: off — this output is sending pictures only.
+
+Frames sent 1303, dropped for want of a buffer 0.
+Packets 436045, late 66 (worst 4313415 ns), refused by the kernel 0.
+
+Take: lowest latency. Frames passed over for a newer one: 8.
+
+Encode: 3.22 ms a frame (worst 12.06), unpack 0.00 ms.
+Last second: 3.20 ms a frame (unpack 0.00), of 16.67 ms.
+Frames: 4:4:4 (I444 from OBS), written straight into the codec's surfaces: 0.64 ms a frame.
+On the wire: 148.7 Mbit/s. Frames the codec refused: 0.
+Frame slots skipped: 23 — a frame that took longer than its slot.
+
+Real-time reservation: granted (400 µs reserved per 500 µs period, constraint 800 µs).
+
+Latency budget, in frames of 16.67 ms (LAT-02):
+Latency 1 first packet → in OBS: 1.70 frames (1.13–1.90). Of it, the engine's reassembly: 1.00.
+Latency 2 in OBS → on the canvas: 0.00 frames (0.00–0.00).
+Latency 3 canvas → output: 1.69 frames (1.48–8.58).
+Latency 4 output → sender: 0.06 frames (0.03–0.35).
+Latency 5 sender's queue: 0.82 frames.
+Latency 6 taken → slot: 0.36 frames. Of it, encode 0.19 and unpack 0.00.
+Latency total on this machine: 4.62 frames, first packet in to first packet out.
+Latency frames: 1340 read on the canvas, 4 drawn twice, 4 never drawn, 1 unmatched, 0 without the strip. Slots deferred 0 of 1303 sent (MV-25). Live take: 8 frames passed over for a newer one (LAT-03).
+
+NMOS: registered with this machine's node.
+It is advertised as LunaLux (10.0.0.100).
+
+== Stream description ==
+v=0
+o=- 1280659009 0 IN IP4 10.0.0.100
+s=OBS
+t=0 0
+m=video 5004 RTP/AVP 97
+c=IN IP4 239.21.102.3/64
+a=source-filter: incl IN IP4 239.21.102.3 10.0.0.100
+a=rtpmap:97 pyrowave/90000
+a=fmtp:97 sampling=YCbCr-4:4:4;width=1920;height=1080;exactframerate=60;depth=10;colorimetry=BT709;SSN=ST2110-22:2019;TP=2110TPW
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+
+== Plugin log, last lines ==
+18:56:24.646: [lunalux] loaded version v0.3.1-54-g96a26c3-dirty, built for OBS 32.2.2, engine v0.3.1-389-gd7a4080 (ST 2110-20 source and output, arm64 macOS)
+18:56:24.704: [lunalux] 'Latency': receiving 1920x1080 @ 60/1 BT.709 on en5 — ST 2110-20, uncompressed — receive path: BPF tap (/dev/bpf*, Darwin link-layer capture) (BPF receive path: /dev/bpf0 on en5 (Ethernet frames, 2560 KiB kernel buffer, snaplen 1628, batched reads, 1 ms poll cadence))
+18:56:24.788: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (10.0.0.100).
+18:56:24.788: [lunalux] the output was left on; starting it
+18:56:24.788: [lunalux] TEST: a settings file at /Users/engineer/Desktop/Project 2110/worktrees/OBS-20-obs/build/lat02-20261002-184953/apply.json will be applied as a panel edit (LUNALUX_OBS_TEST_SETTINGS). Unset it for real use.
+18:56:24.797: [lunalux] real-time reservation: granted (400 µs reserved per 500 µs period, constraint 800 µs).
+18:56:24.800: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.102.3:5004 on en5, compressed (ST 2110-22)
+18:56:24.800: [lunalux] packets: standard (1208 bytes of payload)
+18:56:24.800: [lunalux] codec: pyrowave at 4.0 bpp; the encoder has 16.67 ms a frame; it is handed planar 4:4:4 from OBS's I444, in IOSurfaces
+18:56:24.800: [lunalux] take: lowest latency (live).
+18:56:24.800: [lunalux] the stream description this output is sending:
+v=0
+o=- 1280659009 0 IN IP4 10.0.0.100
+s=OBS
+t=0 0
+m=video 5004 RTP/AVP 97
+c=IN IP4 239.21.102.3/64
+a=source-filter: incl IN IP4 239.21.102.3 10.0.0.100
+a=rtpmap:97 pyrowave/90000
+a=fmtp:97 sampling=YCbCr-4:4:4;width=1920;height=1080;exactframerate=60;depth=10;colorimetry=BT709;SSN=ST2110-22:2019;TP=2110TPW
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+
+18:56:24.801: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+18:56:24.802: [lunalux] NMOS: registered with this machine's node.
+It is advertised as LunaLux (10.0.0.100).
+18:56:47.168: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+18:56:47.171: [lunalux] TEST: the panel says:
+Output status — Sending since 18:56:24.
+Output format — 1920×1080 @ 60 · pyrowave at 4.0 bpp (ST 2110-22) · no audio
+Output interface — en5 · "LunaLux LAT-02" on NMOS
+Pending — nothing.
+Versions — Plugin v0.3.1-54-g96a26c3-dirty · built with LunaLux v0.3.1-389-gd7a4080 · LunaLux here v0.3.1-385-g93aef84
+This plugin was built with a newer LunaLux than the one running — update LunaLux on this machine.
+
+Sending 1920x1080 @ 60/1 BT.709 to 239.21.102.3:5004 on en5.
+Picture: pyrowave at 4.0 bpp (ST 2110-22, compressed).
+A converter cannot receive this; a LunaLux viewer or source can.
+Packets: standard, 1208 bytes of payload.
+Clock: this machine's PTP clock.
+Audio: off — this output is sending pictures only.
+
+Frames sent 1303, dropped for want of a buffer 0.
+Packets 436045, late 66 (worst 4313415 ns), refused by the kernel 0.
+
+Take: lowest latency. Frames passed over for a newer one: 8.
+
+Encode: 3.22 ms a frame (worst 12.06), unpack 0.00 ms.
+Last second: 3.20 ms a frame (unpack 0.00), of 16.67 ms.
+Frames: 4:4:4 (I444 from OBS), written straight into the codec's surfaces: 0.64 ms a frame.
+On the wire: 148.7 Mbit/s. Frames the codec refused: 0.
+Frame slots skipped: 23 — a frame that took longer than its slot.
+
+Real-time reservation: granted (400 µs reserved per 500 µs period, constraint 800 µs).
+
+Latency budget, in frames of 16.67 ms (LAT-02):
+Latency 1 first packet → in OBS: 1.70 frames (1.13–1.90). Of it, the engine's reassembly: 1.00.
+Latency 2 in OBS → on the canvas: 0.00 frames (0.00–0.00).
+Latency 3 canvas → output: 1.69 frames (1.48–8.58).
+Latency 4 output → sender: 0.06 frames (0.03–0.35).
+Latency 5 sender's queue: 0.82 frames.
+Latency 6 taken → slot: 0.36 frames. Of it, encode 0.19 and unpack 0.00.
+Latency total on this machine: 4.62 frames, first packet in to first packet out.
+Latency frames: 1340 read on the canvas, 4 drawn twice, 4 never drawn, 1 unmatched, 0 without the strip. Slots deferred 0 of 1303 sent (MV-25). Live 
