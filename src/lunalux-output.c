@@ -467,7 +467,10 @@ struct lunalux_output {
 	struct audio_convert_info mix_conversion;
 	/* OBS-20: OBS's audio buffering when this transmission started —
 	 * fixed (Settings → Advanced → Low-latency audio buffering mode) or
-	 * free to grow at runtime — and its ceiling. */
+	 * free to grow at runtime — and its ceiling. Logged at start; not in
+	 * Details, because OBS-20 measured the mode costing more than it saves
+	 * here: it fixes ~21 ms of buffering from the start, where libobs grown
+	 * on demand had added none, and it broke obs15's tone twice. */
 	bool fixed_buffering;
 	uint32_t max_buffering_ms;
 	/* When the transmission started, for the bit rate in the panel. */
@@ -3992,8 +3995,7 @@ static void details_text(char *out, size_t len)
 	}
 	pthread_mutex_unlock(&ctx->frame_lock);
 
-	/* OBS-20: which take, and what the live one passed over; and OBS's
-	 * audio buffering, said only when it can grow under this output. */
+	/* OBS-20: which take, and what the live one passed over. */
 	char take[256] = {0};
 	if (ctx->video_on && ctx->take == LL_TAKE_LIVE)
 		snprintf(take, sizeof(take),
@@ -4001,10 +4003,6 @@ static void details_text(char *out, size_t len)
 			 stats.frames_superseded);
 	else if (ctx->video_on)
 		snprintf(take, sizeof(take), "\n\nTake: smoothest — every frame, in order.");
-	char buffering[192] = {0};
-	if (ctx->audio_channels && !ctx->fixed_buffering)
-		snprintf(buffering, sizeof(buffering),
-			 "\nOBS's Low-latency audio buffering mode is off (Settings → Advanced).");
 	/* LAT-02: where a frame's time goes on this machine, when the latency
 	 * pattern is on the canvas. */
 	char latency[2048];
@@ -4014,10 +4012,10 @@ static void details_text(char *out, size_t len)
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s%s%s%s%s\n\n%s\n\n%s",
+		 "kernel %" PRIu64 ".%s%s%s%s%s\n\n%s\n\n%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
 		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, take, encode, sound,
-		 lipsync, buffering, reservation, latency, nmos);
+		 lipsync, reservation, latency, nmos);
 }
 
 /* The whole panel as text: the four lines, then Details. What the test
