@@ -78,6 +78,13 @@ double ll_lipsync_gap_ns(const struct ll_lipsync *l)
 	return l->sound_ns - (l->picture_in_ns + l->sender_wait_ns);
 }
 
+double ll_lipsync_left_ns(const struct ll_lipsync *l)
+{
+	if (!l->have_sound || !l->have_picture)
+		return 0.0;
+	return ll_lipsync_gap_ns(l) - (double)l->hold * (double)l->period_ns;
+}
+
 static uint32_t frames_for(const struct ll_lipsync *l, double gap_ns)
 {
 	if (gap_ns <= 0.0 || !l->period_ns)

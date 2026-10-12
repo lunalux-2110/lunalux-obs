@@ -1,0 +1,93 @@
+info: [lunalux] loaded version v0.3.1-60-g641aa05, built for OBS 32.2.2, engine v0.3.1-423-g9e97b09 (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+warning: [lunalux] TEST: a settings file at /Users/engineer/Desktop/Project 2110/worktrees/OBS-21/build/obs21-20261012-184058/apply.json will be applied as a panel edit (LUNALUX_OBS_TEST_SETTINGS). Unset it for real use.
+info: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.99.21:42242 on en5, uncompressed (ST 2110-20)
+info: [lunalux] packets: standard (1208 bytes of payload)
+info: [lunalux] sending L24 48000 Hz, 16 channels to 239.21.99.21:42244
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] take: lowest latency (live).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] lip-sync: the picture now waits 2 frames (33.3 ms) for its sound. OBS's sound leaves 74.8 ms after OBS made it, its picture 37.2 ms without the wait [hold_frames=2 gap_ms=37.63 sound_ms=74.80 picture_ms=37.17]
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+info: [lunalux] TEST: the panel says:
+info: [lunalux] TEST: the panel is drawn as:
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {"video":false}
+info: [lunalux] restarting the transmission to send the new Video — the picture will break for a moment
+info: [lunalux] transmission ended: frames from OBS 512, submitted 510, sent 485 | dropped no-buffer 0, queue-full 9, slots skipped 11 | packets 2157698, late 0 (worst 0 ns), blocked 0
+info: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.812 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.812 surface=0]
+info: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+info: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+info: [lunalux] Lip-sync: OBS's sound reached this output 3.5 ms after OBS made it and waited 68.2 ms more to leave; its picture 28.4 ms, then 8.4 ms in the sender. The picture waited 1.0 frames for its sound (changed 1 times, 0 frames dropped doing it), so the sound left +18.4 ms against its picture (positive: late) [sound_in_ms=3.46 sound_wait_ms=68.24 picture_in_ms=28.43 picture_wait_ms=8.37 hold_frames=0.99 skew_ms=+18.44]
+info: [lunalux] audio ended: sample frames from OBS 397107, dropped 0, silence 2422, clipped samples 0 | buffer peak 3576 frames (74.5 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock: the transmission ended before a figure was in (it takes about 81 s) | gaps 0, lost 0
+info: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+info: [lunalux] sending the sound alone on en5: Send video is off
+info: [lunalux] sending L24 48000 Hz, 16 channels to 239.21.99.21:42244
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] TEST: the panel says:
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+info: [lunalux] TEST: the panel says:
+info: [lunalux] TEST: the panel is drawn as:
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {"video":true}
+info: [lunalux] restarting the transmission to send the new Video — the picture will break for a moment
+info: [lunalux] transmission ended: frames from OBS 0, submitted 0, sent 0 | dropped no-buffer 0, queue-full 0, slots skipped 0 | packets 62383, late 0 (worst 0 ns), blocked 0
+info: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.000 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.000 surface=0]
+info: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+info: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+info: [lunalux] audio ended: sample frames from OBS 374751, dropped 0, silence 624, clipped samples 0 | buffer peak 2216 frames (46.2 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock: the transmission ended before a figure was in (it takes about 81 s) | gaps 0, lost 0
+info: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.99.21:42242 on en5, uncompressed (ST 2110-20)
+info: [lunalux] packets: standard (1208 bytes of payload)
+info: [lunalux] sending L24 48000 Hz, 16 channels to 239.21.99.21:42244
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] take: lowest latency (live).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] TEST: the panel says:
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+info: [lunalux] TEST: the panel says:
+info: [lunalux] TEST: the panel is drawn as:
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {"video":false}
+info: [lunalux] restarting the transmission to send the new Video — the picture will break for a moment
+info: [lunalux] transmission ended: frames from OBS 472, submitted 472, sent 441 | dropped no-buffer 0, queue-full 14, slots skipped 18 | packets 1966418, late 0 (worst 0 ns), blocked 0
+info: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.889 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.889 surface=0]
+info: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+info: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+info: [lunalux] Lip-sync: OBS's sound reached this output 3.8 ms after OBS made it and waited 42.0 ms more to leave; its picture 32.1 ms, then 9.2 ms in the sender. The picture waited 0.0 frames for its sound (changed 0 times, 0 frames dropped doing it), so the sound left +4.5 ms against its picture (positive: late) [sound_in_ms=3.81 sound_wait_ms=41.95 picture_in_ms=32.12 picture_wait_ms=9.15 hold_frames=0.00 skew_ms=+4.49]
+info: [lunalux] audio ended: sample frames from OBS 367022, dropped 0, silence 2032, clipped samples 0 | buffer peak 2214 frames (46.1 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock: the transmission ended before a figure was in (it takes about 81 s) | gaps 5, lost 0
+info: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+info: [lunalux] sending the sound alone on en5: Send video is off
+info: [lunalux] sending L24 48000 Hz, 16 channels to 239.21.99.21:42244
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] TEST: the panel says:
+warning: [lunalux] TEST: applying settings as the panel would (LUNALUX_OBS_TEST_SETTINGS): {}
+info: [lunalux] TEST: the panel says:
+info: [lunalux] TEST: the panel is drawn as:
+info: [lunalux] transmission ended: frames from OBS 0, submitted 0, sent 0 | dropped no-buffer 0, queue-full 0, slots skipped 0 | packets 64384, late 0 (worst 0 ns), blocked 0
+info: [lunalux] frames from OBS: 4:2:2 pixel groups, 0.000 ms a frame to write [pixels=pgroups from=I210 pixel_ms=0.000 surface=0]
+info: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+info: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+info: [lunalux] audio ended: sample frames from OBS 386147, dropped 0, silence 734, clipped samples 0 | buffer peak 2223 frames (46.3 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock: the transmission ended before a figure was in (it takes about 81 s) | gaps 2, lost 0
+info: [lunalux] unloaded

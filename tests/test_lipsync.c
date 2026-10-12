@@ -160,9 +160,36 @@ static void test_the_margins(void)
 		run(&l, &now, 5.0, 25.0 + wait[i], PICTURE_MS, SENDER_MS);
 		CHECK(l.hold == expect[i]);
 		/* What is left is within half a frame. */
-		const double left = ll_lipsync_gap_ns(&l) - (double)l.hold * PERIOD_NS;
+		const double left = ll_lipsync_left_ns(&l);
 		CHECK(left <= PERIOD_NS / 2.0 && left >= -(double)PERIOD_NS / 2.0);
 	}
+}
+
+static void test_low_waits_0_or_1_frame_and_both_are_right(void)
+{
+	/* OBS-21: the two Low readings the owner was given, from their logs.
+	 * OBS-20's run: the sound 49.6 ms old as it left, the picture 27.1
+	 * in and 15.8 in the sender — 6.7 ms apart, held 0 frames (its wire
+	 * read +7.2 ms). Bench day 3.5: 47.1 against 23.6 + 8.7 — 14.8 ms
+	 * apart, held 1, the log's skew -1.7 ms. */
+	const double sound[2] = {49.55, 47.09};
+	const double picture[2] = {27.13, 23.63};
+	const double sender[2] = {15.78, 8.67};
+	const uint32_t expect[2] = {0, 1};
+	const double expect_left_ms[2] = {6.64, -1.88};
+	for (int i = 0; i < 2; i++) {
+		struct ll_lipsync l;
+		ll_lipsync_init(&l, PERIOD_NS);
+		uint64_t now = 1000 * SECOND;
+		run(&l, &now, 5.0, sound[i], picture[i], sender[i]);
+		CHECK(l.hold == expect[i]);
+		const double left_ms = ll_lipsync_left_ns(&l) / 1e6;
+		CHECK(left_ms > expect_left_ms[i] - 0.1 && left_ms < expect_left_ms[i] + 0.1);
+	}
+	/* Nothing measured, nothing left. */
+	struct ll_lipsync none;
+	ll_lipsync_init(&none, PERIOD_NS);
+	CHECK(ll_lipsync_left_ns(&none) == 0.0);
 }
 
 static void test_the_hold_is_capped(void)
@@ -245,6 +272,7 @@ int main(void)
 	test_a_stall_s_late_frames_do_not_move_it();
 	test_a_lasting_shift_is_taken_up();
 	test_the_margins();
+	test_low_waits_0_or_1_frame_and_both_are_right();
 	test_the_hold_is_capped();
 	test_the_line_holds_frames_in_order();
 	test_a_two_plane_frame_and_a_full_line();

@@ -107,5 +107,13 @@ void ll_lipsync_sender(struct ll_lipsync *l, int64_t wait_ns);
  * would without a hold, in nanoseconds; 0 until both are measured. */
 double ll_lipsync_gap_ns(const struct ll_lipsync *l);
 
+/* How much later the sound leaves than its picture *with* the hold: what
+ * whole frames could not take up, in nanoseconds (positive: the sound is
+ * late). OBS-21: a gap near half a frame is held 0 frames on one start and
+ * 1 on the next, and this is what says both are right. It starts within
+ * half a frame, and stays within LL_LIPSYNC_HYSTERESIS of one as the gap
+ * drifts. 0 until both are measured. */
+double ll_lipsync_left_ns(const struct ll_lipsync *l);
+
 /* The frames the picture should wait now. True if that changed. */
 bool ll_lipsync_judge(struct ll_lipsync *l, uint64_t now_ns);
