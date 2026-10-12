@@ -3974,17 +3974,28 @@ static void details_text(char *out, size_t len)
 			 "sender's thread. See the OBS log at start for what to try.");
 
 	/* OBS-19: how long the picture waits for its sound, and why. */
-	char lipsync[320] = {0};
+	char lipsync[384] = {0};
 	pthread_mutex_lock(&ctx->frame_lock);
 	if (ctx->sender && ctx->hold_on && ctx->lipsync.settled) {
 		const double period_ms = (double)ctx->lipsync.period_ns / 1e6;
+		/* OBS-21: what the whole frames left over. At Low the gap sits
+		 * near half a frame, so one start waits 0 frames and the next 1;
+		 * this line is what shows the sound still near its picture. */
+		const double left_ms = ll_lipsync_left_ns(&ctx->lipsync) / 1e6;
+		char left[64];
+		if (fabs(left_ms) < 0.5)
+			snprintf(left, sizeof(left), "with its picture");
+		else
+			snprintf(left, sizeof(left), "%.0f ms %s", fabs(left_ms),
+				 left_ms > 0.0 ? "late" : "early");
 		snprintf(lipsync, sizeof(lipsync),
 			 "\n\nLip-sync: the picture waits %u frame%s (%.0f ms) for its sound.\n"
 			 "OBS's sound leaves %.0f ms after OBS made it.\n"
-			 "Its picture would leave after %.0f ms.",
+			 "Its picture would leave after %.0f ms.\n"
+			 "The wait is whole frames, so the sound leaves %s.",
 			 ctx->lipsync.hold, ctx->lipsync.hold == 1 ? "" : "s",
 			 ctx->lipsync.hold * period_ms, ctx->lipsync.sound_ns / 1e6,
-			 (ctx->lipsync.picture_in_ns + ctx->lipsync.sender_wait_ns) / 1e6);
+			 (ctx->lipsync.picture_in_ns + ctx->lipsync.sender_wait_ns) / 1e6, left);
 	} else if (ctx->sender && ctx->hold_on) {
 		snprintf(lipsync, sizeof(lipsync),
 			 "\n\nLip-sync: measuring how long the picture must wait for its sound.");
