@@ -1,0 +1,5 @@
+1791844863.043 A picture and sound
+1791844870.911 B sound alone
+1791844878.786 C picture and sound
+1791844886.719 D sound alone
+1791844894.736 end

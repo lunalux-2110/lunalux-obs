@@ -194,6 +194,23 @@ boundary is a repo boundary (ADR 0003).
   `LlSenderConfig::payload_budget`): off by default, a restart, `MAXUDP=8020`
   on the wire, greyed at MTU 1500. `scripts/obs18-large-packets-cpu.sh` is
   its 45 s Display Capture measurement, standard against large.
+- `scripts/obs21-sound-alone.sh` is the sound through Send video on → off →
+  on → off on the real network (OBS-21): this machine's own LunaLux, a
+  scratch group on en5, a pattern started as a Settings row starts one, and
+  the toggles through the test hook. `obs21_wire.py` reads each run of the
+  sound between restarts (SSRC, sequence, port, cadence, timestamps against
+  a reference or the capture clock) and, with `--clock`, where every
+  stream's timestamps sit on the PTP timescale. `--ref` joins a converter's
+  own audio as the clock's reference (only if its sender is enabled);
+  `--wall lab-brat` routes the pattern and the sound to that wall's Tile 1
+  over its IS-05, reads the tile's sound, and puts it back to idle. Found:
+  **the sound alone is the same stream** as the sound beside a picture.
+  Same SSRC, shape and continuous timestamps; a pattern under it is timed
+  as OBS's picture is. Every restart, in either mode, starts the sequence
+  number at the same value and binds a new source port, and a LunaLux
+  receiver counts the jump as `lost`. **`gate_lock_acquire` sets its own
+  EXIT trap**: a script that traps before it must trap again after, or its
+  cleanup never runs (this script's first runs left the owner's OBS changed).
 - `scripts/obs15-acceptance.sh` is a real OBS's own audio thread stalled
   300 ms once, at Normal margin (OBS-15): `LUNALUX_OBS_AUDIO_TEST_STALL_MS`
   holds `output_raw_audio` — libobs's own audio thread — for that long,
@@ -378,8 +395,11 @@ boundary is a repo boundary (ADR 0003).
   timestamps of blocks and frames), and holds copies of OBS's frames, ahead
   of the pack or the codec's fill, for the gap in whole frames. The hold
   moves only after the gap has sat ¾ frame away for 2 s, and each move
-  costs one counted frame. So **the margin's latency is the picture's
-  too**, and LAT-02's budget shows the wait in "output → sender". The sound's
+  costs one counted frame. **At Low the gap sits near half a frame** on
+  prawnstar (6.6 ms in OBS-20's run, 14.8 on bench day 3.5), so one start
+  holds 0 frames and the next 1. Both are right. Details' last Lip-sync line
+  says what the whole frames left (`ll_lipsync_left_ns`, OBS-21). So **the
+  margin's latency is the picture's too**, and LAT-02's budget shows the wait in "output → sender". The sound's
   wait counts the engine's ring *and* `LlSenderStats::audio_lead_mean_ns`
   (about a burst period, ~1 ms, since LAT-03; ~20 ms before, when the
   sender took a frame's worth of sound with the frame).

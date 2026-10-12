@@ -1,0 +1,40 @@
+--- A.sdp, its audio
+m=audio 42244 RTP/AVP 97
+c=IN IP4 239.21.99.21/64
+a=source-filter: incl IN IP4 239.21.99.21 10.0.0.100
+a=rtcp:42245
+a=rtpmap:97 L24/48000/16
+a=ptime:0.125
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+--- B.sdp, its audio
+m=audio 42244 RTP/AVP 97
+c=IN IP4 239.21.99.21/64
+a=source-filter: incl IN IP4 239.21.99.21 10.0.0.100
+a=rtcp:42245
+a=rtpmap:97 L24/48000/16
+a=ptime:0.125
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+--- C.sdp, its audio
+m=audio 42244 RTP/AVP 97
+c=IN IP4 239.21.99.21/64
+a=source-filter: incl IN IP4 239.21.99.21 10.0.0.100
+a=rtcp:42245
+a=rtpmap:97 L24/48000/16
+a=ptime:0.125
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
+--- D.sdp, its audio
+m=audio 42244 RTP/AVP 97
+c=IN IP4 239.21.99.21/64
+a=source-filter: incl IN IP4 239.21.99.21 10.0.0.100
+a=rtcp:42245
+a=rtpmap:97 L24/48000/16
+a=ptime:0.125
+a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127
+a=mediaclk:direct=0
+a=sendonly
