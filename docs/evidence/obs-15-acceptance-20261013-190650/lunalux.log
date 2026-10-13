@@ -1,0 +1,29 @@
+info: [lunalux] loaded version v0.3.1-65-g9e1d105-dirty, built for OBS 32.2.2, engine v0.3.1-479-gda71bfa-dirty (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+info: [lunalux] real-time reservation: granted (400 µs reserved per 500 µs period, constraint 800 µs).
+warning: [lunalux] TEST: OBS's own audio thread will be stalled for 300 ms, 25 s into this transmission (LUNALUX_OBS_AUDIO_TEST_STALL_MS). Unset it for real use.
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 127.0.0.1:5224 on lo0, compressed (ST 2110-22)
+info: [lunalux] packets: standard (1208 bytes of payload)
+info: [lunalux] codec: pyrowave at 4.0 bpp; the encoder has 16.67 ms a frame; it is handed planar 4:4:4 from OBS's I444, in IOSurfaces
+info: [lunalux] sending L24 48000 Hz, 16 channels to 127.0.0.1:5226
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] take: smoothest (queued: every frame, in order).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+warning: [lunalux] TEST: stalling OBS's own audio thread for 300 ms now (LUNALUX_OBS_AUDIO_TEST_STALL_MS).
+info: [lunalux] lip-sync: the picture now waits 1 frame (16.7 ms) for its sound. OBS's sound leaves 53.1 ms after OBS made it, its picture 39.7 ms without the wait [hold_frames=1 gap_ms=13.37 sound_ms=53.09 picture_ms=39.72]
+info: [lunalux] transmission ended: frames from OBS 2427, submitted 2426, sent 2423 | dropped no-buffer 0, queue-full 3, slots skipped 4 | packets 173190, late 0 (worst 0 ns), blocked 0
+info: [lunalux] pyrowave: encode 3.72 ms a frame (worst 8.62), unpack 0.00 ms, refused by the codec 0, 68.3 Mbit/s
+info: [lunalux] frames from OBS: planar 4:4:4 into the codec's frames, 0.619 ms a frame to write [pixels=planar444 from=I444 pixel_ms=0.619 surface=1]
+info: [lunalux] Latency budget: no frame of the latency pattern on the canvas yet.
+info: [lunalux] It is measured when `pattern latency` fills the canvas at its own size.
+info: [lunalux] Lip-sync: OBS's sound reached this output 6.4 ms after OBS made it and waited 46.4 ms more to leave; its picture 23.7 ms, then 16.9 ms in the sender. The picture waited 0.2 frames for its sound (changed 1 times, 0 frames dropped doing it), so the sound left +8.3 ms against its picture (positive: late) [sound_in_ms=6.41 sound_wait_ms=46.35 picture_in_ms=23.66 picture_wait_ms=16.89 hold_frames=0.24 skew_ms=+8.29]
+info: [lunalux] audio ended: sample frames from OBS 1931018, dropped 0, silence 14237, clipped samples 0 | buffer peak 2493 frames (51.9 ms) | programme peak -6.0 dBFS
+info: [lunalux] audio clock over the run: OBS's sound runs +53.22 ppm against the media clock (measured over 18 s); the resampler corrects -12.70 ppm; low-water 20.1 ms, lowest 0.0 ms; OBS's longest wait between blocks 326.3 ms; gaps 14 (13721 frames), lost 0; events set aside 0 (0 frames) [drift_ppm=+53.223 correction_ppm=-12.697 seconds=18 level_ms=20.1 lowest_ms=0.0 obs_wait_ms=326.3 gaps=14 gap_frames=13721 lost=0 events=0 loop_ppm=+4.67 test_ppm=+0.0]
+info: [lunalux] audio clock: that is under a minute of measurement, so it is good to tens of ppm at best; the figures firm up over minutes.
+info: [lunalux] the stream ended at [video_seq=346489 video_port=50784 audio_seq=14055 audio_port=59626]
+info: [lunalux] unloaded

@@ -1,0 +1,30 @@
+lunalux-multiview: OBS-22 difference (opened from the command line; nothing is saved)
+lunalux-multiview: tiles accept video/raw, video/pyrowave
+lunalux-multiview: port 7840 is taken, so the settings page is on 7841
+lunalux-multiview: settings at http://127.0.0.1:7841/
+lunalux-multiview: headless — no window; the wall is its outputs, and its page shows a snapshot
+viewer-dev: rendering headless on Apple M1 (IntegratedGpu, metal backend, driver unreported)
+lunalux-multiview: NMOS: registered with this machine's node. · It is advertised as lab-brat.
+lunalux-multiview: tile Difference · A ← lunalux multiview — MV-32 raw (239.20.32.3:5004 · 10.0.0.99)
+lunalux-multiview: tile Difference · B ← lunalux multiview — MV-32 PyroWave (239.20.32.2:5004 · 10.0.0.99)
+viewer-dev: codec loaded: PyroWave (Metal) (pyrowave) 0.4.0 — video/pyrowave [/Users/engineer/Library/Application Support/LunaLux/codecs/lunalux-codec-pyrowave.dylib]
+lunalux-view: difference tile Difference: NO SIGNAL — A and B have no signal
+lunalux-view: a patch kept 0 tile(s) as they were, started 2 and took off 0
+lunalux-multiview: tile Difference · A ← OBS (239.21.122.1:5004 · 10.0.0.100)
+lunalux-multiview: tile Difference · B ← OBS PyroWave (239.21.122.1:5008 · 10.0.0.100)
+multiview: took off the wall — lunalux multiview — MV-32 raw, lunalux multiview — MV-32 PyroWave
+lunalux-view: a patch kept 0 tile(s) as they were, started 2 and took off 2
+multiview: lunalux multiview — MV-32 raw left the wall — 0 packets, 0 lost, 0 damaged frames
+multiview: lunalux multiview — MV-32 PyroWave left the wall — 0 packets, 0 lost, 0 damaged frames
+lunalux-view: difference tile Difference: NO SIGNAL — A and B share no frame in the last 6
+lunalux-view: difference tile Difference: live, matched by picture, no PSNR yet
+lunalux-view: difference tile Difference: live, matched by picture, PSNR Y 74.7 dB
+lunalux-view: difference tile Difference: live, matched by picture, PSNR Y 74.7 dB
+viewer-dev: wrote wall.png
+lunalux-view: difference tile Difference: live, matched by picture, PSNR Y 74.7 dB
+viewer-dev: GPU ms/frame: tiles 4.13 = 4.13, 25 % of the GPU at 59.9 passes/s (1875 of 2659 passes timed)
+lunalux-multiview: [OBS] 1888 frames ok, 0 damaged, 4 dropped (2 consumer, 0 no buffer); 8157241 packets placed, 0 lost in 1 events; rx 8161940 packets, 0 drops, 0 kernel-tap drops
+lunalux-multiview: [OBS] shown 1807 / repeated 76 / skipped 78; upload 0.00 ms copy + 0.13 ms submit (worst 0.03 / 0.77) over 1807 frames
+lunalux-multiview: [OBS PyroWave] 1890 frames ok, 1 damaged, 3 dropped (3 consumer, 0 no buffer); 270072 packets placed, 0 lost in 0 events; rx 270107 packets, 0 drops, 0 kernel-tap drops
+lunalux-multiview: [OBS PyroWave] decode 1.90 ms mean, 4.55 worst; waited 0.01 ms mean, 0.05 worst; 0 frames dropped, decoder behind
+lunalux-multiview: [OBS PyroWave] shown 1682 / repeated 201 / skipped 204; upload 0.00 ms copy + 0.05 ms submit (worst 0.00 / 0.51) over 1682 frames
