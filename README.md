@@ -6,7 +6,7 @@ sends what OBS is showing — and playing — as ST 2110-20 video and
 ST 2110-30 audio.
 
 To receive: add a **LunaLux 2110 Source** and route a stream to it from
-LunaLux Bench's Connections page, or from any NMOS controller. Nothing to
+LunaLux Settings' Connections page, or from any NMOS controller. Nothing to
 type. Or switch the source to **SDP** and paste a stream description — the
 manual path, which is the whole configuration, because a LunaLux receiver's
 entire configuration *is* an SDP string.
@@ -83,8 +83,8 @@ To remove it, delete
 
 **Stream** is the choice at the top of the panel.
 
-- **NMOS** (the default): a controller routes a stream here — Bench's
-  Connections page, or any NMOS controller.
+- **NMOS** (the default): a controller routes a stream here — LunaLux
+  Settings' Connections page, or any NMOS controller.
 - **SDP**: paste a stream description. A Blackmagic converter shows one in
   its web UI; `lunalux-pattern` prints one at startup. A source in SDP mode
   is off the node, so no controller can route over what you pasted.
@@ -99,16 +99,16 @@ mode and keeps playing it.
   plant can see this source by its OBS name. Rename it and the name
   follows; the identity underneath does not move, so a route survives the
   rename, a quit, and a crash.
-- *Not available*, and why: Bench is not running; a Bench is running but
-  too old to host the node (it names the version — update it); something
-  else is on Bench's port; or the node refused.
+- *Not available*, and why: LunaLux is not running; an older LunaLux is
+  running, too old to host the node (it names the version — update it);
+  something else is on LunaLux's port; or the node refused.
 
-It keeps trying by itself. Start (or update) Bench and the source joins in
+It keeps trying by itself. Start (or update) LunaLux and the source joins in
 a couple of seconds, with no OBS restart. The line redraws if the panel is
 open, and OBS's log gets one line per change.
 
 **Network interface** is which interface to join on. A new source starts on
-this machine's media network — the one Bench's Settings name, or else the
+this machine's media network — the one LunaLux Settings names, or else the
 network with no default route on it. The panel warns when a source would
 join on no interface, or on the one holding the default route (usually the
 management network). The list is editable: type a name or an IPv4 address
@@ -158,7 +158,7 @@ lines to a text file beside the plugin's settings, and shows it in Finder.
 OBS does not let you select the panel's text; the file is how to copy it.
 
 **Versions** is at the bottom of both panels: this plugin, the engine it
-was built with, and the Bench it is attached to. Engine and Bench should
+was built with, and the LunaLux it is attached to. The two should
 match; if they do not, the panel says so in red — update one of them.
 
 **Destination** is an address and a port — a multicast group like
