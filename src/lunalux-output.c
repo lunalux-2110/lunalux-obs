@@ -115,6 +115,7 @@
 #include "repack.h"
 #include "lunalux-source.h"
 #include "interface-name.h"
+#include "group-accept.h"
 #include "codec-choice.h"
 #include "carriage.h"
 #include "report.h"
@@ -138,6 +139,11 @@
 #include <unistd.h>
 
 #define S_DESTINATION "destination"
+/* N-29 (ADR 0037): the destination group this output was last started on,
+ * checked or kept from before N-29, and one the operator chose to use
+ * though somebody else has it. Neither is shown on the panel. */
+#define S_GROUP_ACCEPTED "group_accepted"
+#define S_GROUP_ANYWAY "group_anyway"
 #define S_INTERFACE "interface"
 #define S_LABEL "label"
 #define S_SEND "send"
@@ -487,6 +493,12 @@ struct lunalux_output {
 	 * still says it after the output has gone quiet. Cleared at the next
 	 * start. */
 	char refused[512];
+	/* N-29: the destination group refused at the last start — who has
+	 * it — or a suggestion that could not be made; empty when neither. The
+	 * panel shows it beside the destination, with Use it anyway when it is
+	 * a refusal. */
+	char group_note[384];
+	bool group_refused;
 
 	/* OBS-14: when it last started or stopped, for the panel's "since";
 	 * 0 until it has done either. */
@@ -1776,6 +1788,42 @@ static void log_session_summary(struct lunalux_output *ctx)
 
 static void output_mix_audio(void *param, size_t mix_idx, struct audio_data *frames);
 
+/*
+ * N-29 (ADR 0037): a destination group somebody else on the network has —
+ * another machine's pattern, a converter's input, a group the site reserved
+ * — is refused at the start that would move onto it, naming who, unless the
+ * operator pressed Use it anyway for that group. The group the output is
+ * already on is never re-checked (`ll_group_needs_check`), so a restart, an
+ * OBS relaunch or a controller's activation always goes ahead. With no
+ * engine to ask, nothing is known and the start goes ahead, as before N-29.
+ */
+static bool group_ok(struct lunalux_output *ctx, obs_data_t *settings)
+{
+	const char *destination = obs_data_get_string(settings, S_DESTINATION);
+	ctx->group_note[0] = '\0';
+	ctx->group_refused = false;
+	if (ll_group_needs_check(destination, obs_data_get_string(settings, S_GROUP_ACCEPTED)) &&
+	    strcmp(obs_data_get_string(settings, S_GROUP_ANYWAY), destination) != 0) {
+		char scratch[128];
+		char sentence[256] = {0};
+		const int code = lunalux_group_check(destination,
+						     label_of(settings, scratch, sizeof(scratch)),
+						     sentence, sizeof(sentence));
+		if (code == LL_GROUP_TAKEN) {
+			ll_group_refusal(sentence, ctx->group_note, sizeof(ctx->group_note));
+			ctx->group_refused = true;
+			set_status(ctx, "%s", ctx->group_note);
+			blog(LOG_WARNING, "[lunalux] not sending: %s", sentence);
+			return false;
+		}
+		if (code != LL_OK)
+			blog(LOG_INFO, "[lunalux] the destination group was not checked: %s",
+			     sentence);
+	}
+	obs_data_set_string(settings, S_GROUP_ACCEPTED, destination);
+	return true;
+}
+
 static bool output_start(void *data)
 {
 	struct lunalux_output *ctx = data;
@@ -1819,6 +1867,13 @@ static bool output_start(void *data)
 		obs_output_set_last_error(ctx->output, why);
 		obs_data_release(settings);
 		blog(LOG_WARNING, "[lunalux] cannot send this canvas: %s", why);
+		GIVE_BACK_CLOCK();
+		return false;
+	}
+
+	if (!group_ok(ctx, settings)) {
+		obs_output_set_last_error(ctx->output, ctx->status);
+		obs_data_release(settings);
 		GIVE_BACK_CLOCK();
 		return false;
 	}
@@ -4164,6 +4219,49 @@ static bool start_clicked(obs_properties_t *props, obs_property_t *property, voi
 	return true;
 }
 
+/* N-29: the first free group of the site's pool, as this machine's engine
+ * offers it, into the destination box — for the next start. */
+static bool suggest_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	UNUSED_PARAMETER(data);
+	if (!the_output)
+		return false;
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	char scratch[128];
+	char group[128] = {0};
+	const int code =
+		lunalux_group_suggest(label_of(settings, scratch, sizeof(scratch)), group, sizeof(group));
+	if (the_context) {
+		the_context->group_refused = false;
+		snprintf(the_context->group_note, sizeof(the_context->group_note), "%s",
+			 code == LL_OK ? "" : group);
+	}
+	if (code == LL_OK) {
+		obs_data_set_string(settings, S_DESTINATION, group);
+		apply_settings(settings);
+	}
+	obs_data_release(settings);
+	return true;
+}
+
+/* N-29: the operator read who has the group and means it: start on it. */
+static bool anyway_clicked(obs_properties_t *props, obs_property_t *property, void *data)
+{
+	UNUSED_PARAMETER(props);
+	UNUSED_PARAMETER(property);
+	UNUSED_PARAMETER(data);
+	if (!the_output)
+		return false;
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	obs_data_set_string(settings, S_GROUP_ANYWAY, obs_data_get_string(settings, S_DESTINATION));
+	obs_data_set_bool(settings, S_SEND, true);
+	apply_settings(settings);
+	obs_data_release(settings);
+	return true;
+}
+
 static bool stop_clicked(obs_properties_t *props, obs_property_t *property, void *data)
 {
 	UNUSED_PARAMETER(props);
@@ -4239,6 +4337,23 @@ static obs_properties_t *output_properties(void *data)
 	obs_property_t *destination = obs_properties_add_text(
 		where_group, S_DESTINATION, obs_module_text("Output.Destination"), OBS_TEXT_DEFAULT);
 	obs_property_set_long_description(destination, obs_module_text("Output.Destination.Hint"));
+	/* N-29 (ADR 0037): "on what group am I sending" — the engine offers a
+	 * free one, and says who has a typed one at the next start. */
+	obs_property_t *suggest = obs_properties_add_button2(
+		where_group, "suggest_group", obs_module_text("Output.Suggest"), suggest_clicked, NULL);
+	obs_property_set_long_description(suggest, obs_module_text("Output.Suggest.Hint"));
+	{
+		const bool noted = the_context && the_context->group_note[0];
+		obs_property_t *note = obs_properties_add_text(
+			where_group, "group_note", noted ? the_context->group_note : "", OBS_TEXT_INFO);
+		obs_property_text_set_info_type(note, OBS_TEXT_INFO_WARNING);
+		obs_property_set_visible(note, noted);
+		obs_property_t *anyway = obs_properties_add_button2(where_group, "group_anyway_button",
+								    obs_module_text("Output.UseAnyway"),
+								    anyway_clicked, NULL);
+		obs_property_set_long_description(anyway, obs_module_text("Output.UseAnyway.Hint"));
+		obs_property_set_visible(anyway, noted && the_context->group_refused);
+	}
 
 	/*
 	 * OBS-10: what the picture leaves as. Uncompressed first — it is what
