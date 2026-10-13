@@ -26,6 +26,10 @@ static const struct {
 	{LL_FIELD_PICTURE, LL_EFFECT_RESTARTS, "Picture"},
 	{LL_FIELD_TAKE, LL_EFFECT_RESTARTS, "Take"},
 	{LL_FIELD_BPP, LL_EFFECT_NEXT_START, "Bits per pixel"},
+	/* OBS-22: a second sender beside the first, started and stopped
+	 * alone — nothing on the picture's stream changes. */
+	{LL_FIELD_TWIN, LL_EFFECT_LIVE, "PyroWave twin"},
+	{LL_FIELD_TWIN_BPP, LL_EFFECT_NEXT_START, "PyroWave bits per pixel"},
 	{LL_FIELD_AUDIO, LL_EFFECT_RESTARTS, "Audio"},
 	{LL_FIELD_AUDIO_DESTINATION, LL_EFFECT_NEXT_START, "Audio destination"},
 	{LL_FIELD_CHANNELS, LL_EFFECT_RESTARTS, "Audio channels"},
@@ -65,6 +69,10 @@ unsigned ll_carriage_diff(const struct ll_carriage *running, const struct ll_car
 		if (strcmp(running->take, wanted->take) != 0)
 			diff |= LL_FIELD_TAKE;
 	}
+	if (running->twin != wanted->twin)
+		diff |= LL_FIELD_TWIN;
+	if (running->twin && wanted->twin && running->twin_bpp != wanted->twin_bpp)
+		diff |= LL_FIELD_TWIN_BPP;
 	if (strcmp(running->interface, wanted->interface) != 0)
 		diff |= LL_FIELD_INTERFACE;
 	if (running->audio != wanted->audio)
@@ -162,6 +170,12 @@ static void describe(enum ll_field field, const struct ll_carriage *wanted, char
 	case LL_FIELD_TAKE:
 		snprintf(out, len, "the %s take",
 			 strcmp(wanted->take, "queued") == 0 ? "smoothest" : "lowest-latency");
+		return;
+	case LL_FIELD_TWIN:
+		snprintf(out, len, "the PyroWave twin %s", wanted->twin ? "on" : "off");
+		return;
+	case LL_FIELD_TWIN_BPP:
+		snprintf(out, len, "the PyroWave twin at %.1f bits per pixel", wanted->twin_bpp);
 		return;
 	case LL_FIELD_AUDIO:
 		snprintf(out, len, "audio %s", wanted->audio ? "on" : "off");
