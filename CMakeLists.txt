@@ -108,6 +108,7 @@ add_library(lunalux-obs MODULE
     src/audio-fan.c
     src/audio-drift.c
     src/interface-name.c
+    src/group-accept.c
     src/codec-choice.c
     src/carriage.c
     src/source-state.c
@@ -189,6 +190,11 @@ add_executable(test-repack tests/test_repack.c src/repack.c)
 target_include_directories(test-repack PRIVATE src)
 target_compile_options(test-repack PRIVATE -Wall -Wextra -Werror)
 add_test(NAME repack COMMAND test-repack)
+
+add_executable(test-group-accept tests/test_group_accept.c src/group-accept.c)
+target_include_directories(test-group-accept PRIVATE src)
+target_compile_options(test-group-accept PRIVATE -Wall -Wextra -Werror)
+add_test(NAME group-accept COMMAND test-group-accept)
 
 add_executable(test-interface-name tests/test_interface_name.c src/interface-name.c)
 target_include_directories(test-interface-name PRIVATE src)
