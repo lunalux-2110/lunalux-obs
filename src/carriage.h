@@ -60,6 +60,11 @@ struct ll_carriage {
 	/* OBS-20: "live" (Lowest latency) or "queued" (Smoothest) — the
 	 * picture's take. Means nothing when `video` is false. */
 	char take[8];
+	/* OBS-22: the PyroWave twin beside the picture (`twin.h`). Wanted:
+	 * its box is ticked and the picture is uncompressed. Running: it is on
+	 * the wire. Its bits per pixel mean nothing when it is false. */
+	bool twin;
+	double twin_bpp;
 };
 
 /* The settings, one bit each. The name on the network and Send are not
@@ -77,6 +82,8 @@ enum ll_field {
 	LL_FIELD_VIDEO = 1u << 9,
 	LL_FIELD_LARGE_PACKETS = 1u << 10,
 	LL_FIELD_TAKE = 1u << 11,
+	LL_FIELD_TWIN = 1u << 12,
+	LL_FIELD_TWIN_BPP = 1u << 13,
 };
 
 enum ll_effect {

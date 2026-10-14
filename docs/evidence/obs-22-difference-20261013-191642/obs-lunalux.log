@@ -1,0 +1,18 @@
+info: [lunalux] loaded version v0.3.1-65-g9e1d105-dirty, built for OBS 32.2.2, engine v0.3.1-479-gda71bfa-dirty (ST 2110-20 source and output, arm64 macOS)
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] the output was left on; starting it
+info: [lunalux] real-time reservation: granted (100 µs reserved per 500 µs period, constraint 200 µs).
+info: [lunalux] sending 1920x1080 @ 60/1 BT.709 to 239.21.122.1:5004 on en5, uncompressed (ST 2110-20)
+info: [lunalux] packets: standard (1208 bytes of payload)
+info: [lunalux] sending L24 48000 Hz, 2 channels to 239.21.122.1:5006
+info: [lunalux] audio safety margin: low (~20 ms banked ahead of the wire).
+info: [lunalux] sound: straight from OBS's mix.
+info: [lunalux] OBS's audio buffering: grows at runtime when a source is late, up to 960 ms (Low-latency audio buffering mode is off).
+info: [lunalux] take: lowest latency (live).
+info: [lunalux] the stream description this output is sending:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program.sdp
+info: [lunalux] the PyroWave twin: pyrowave at 1.0 bpp to 239.21.122.1:5008, beside the uncompressed picture
+info: [lunalux] the twin's stream description:
+info: [lunalux] the stream description is in /Users/engineer/Library/Application Support/obs-studio/plugin_config/lunalux-obs/program-pyrowave.sdp
+info: [lunalux] NMOS: registered with this machine's node.
+info: [lunalux] lip-sync: the picture now waits 1 frame (16.7 ms) for its sound. OBS's sound leaves 50.4 ms after OBS made it, its picture 32.0 ms without the wait [hold_frames=1 gap_ms=18.45 sound_ms=50.42 picture_ms=31.97]

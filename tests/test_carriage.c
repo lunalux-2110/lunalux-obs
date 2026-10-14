@@ -275,6 +275,39 @@ static void pending_words(void)
 	CHECK(strcmp(names, "Picture, Audio and Audio shape") == 0);
 }
 
+/* OBS-22: the PyroWave twin is a second sender, started and stopped on its
+ * own — switching it is no restart of the picture's stream; its rate waits
+ * for the next start, and means nothing while it is off. */
+static void the_twin_is_live_and_its_rate_waits(void)
+{
+	struct ll_carriage running = uncompressed();
+	struct ll_carriage settings = running;
+	settings.twin = true;
+	settings.twin_bpp = 1.0;
+	unsigned diff = ll_carriage_diff(&running, &settings);
+	CHECK(diff == LL_FIELD_TWIN);
+	CHECK(ll_field_effect(LL_FIELD_TWIN) == LL_EFFECT_LIVE);
+	CHECK(!ll_carriage_needs_restart(diff));
+	/* A twin that would not start is said, as anything left undone is. */
+	char line[256];
+	ll_pending_line(&running, &settings, line, sizeof(line));
+	CHECK(strcmp(line, "Pending — restart the output to send the PyroWave twin on.") == 0);
+
+	running.twin = true;
+	running.twin_bpp = 4.0;
+	diff = ll_carriage_diff(&running, &settings);
+	CHECK(diff == LL_FIELD_TWIN_BPP);
+	CHECK(ll_field_effect(LL_FIELD_TWIN_BPP) == LL_EFFECT_NEXT_START);
+	CHECK(!ll_carriage_needs_restart(diff));
+	ll_pending_line(&running, &settings, line, sizeof(line));
+	CHECK(strcmp(line, "Pending — restart the output to send the PyroWave twin at 1.0 bits "
+			   "per pixel.") == 0);
+
+	running.twin = false;
+	settings.twin = false;
+	CHECK(ll_carriage_diff(&running, &settings) == 0);
+}
+
 int main(void)
 {
 	codec_change_while_sending();
@@ -284,6 +317,7 @@ int main(void)
 	video_off_while_sending();
 	large_packets_restart_the_stream();
 	pending_words();
+	the_twin_is_live_and_its_rate_waits();
 	if (failures) {
 		fprintf(stderr, "%d failure(s)\n", failures);
 		return 1;

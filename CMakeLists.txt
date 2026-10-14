@@ -117,7 +117,8 @@ add_library(lunalux-obs MODULE
     src/latency-trace.c
     src/lipsync.c
     src/runlog.c
-    src/frame-hold.c)
+    src/frame-hold.c
+    src/twin.c)
 
 target_include_directories(lunalux-obs PRIVATE
     "${CMAKE_CURRENT_BINARY_DIR}"
@@ -240,3 +241,11 @@ add_executable(test-lipsync tests/test_lipsync.c src/lipsync.c src/frame-hold.c)
 target_include_directories(test-lipsync PRIVATE src)
 target_compile_options(test-lipsync PRIVATE -Wall -Wextra -Werror)
 add_test(NAME lipsync COMMAND test-lipsync)
+
+# OBS-22: the PyroWave twin's pairing with the picture, and when a restarted
+# stream goes on from where the last one left off. `twin.h` takes the
+# engine's `LlSenderContinuity`, so the test sees the engine's header.
+add_executable(test-twin tests/test_twin.c src/twin.c)
+target_include_directories(test-twin PRIVATE src "${ENGINE_INCLUDE_DIR}")
+target_compile_options(test-twin PRIVATE -Wall -Wextra -Werror)
+add_test(NAME twin COMMAND test-twin)

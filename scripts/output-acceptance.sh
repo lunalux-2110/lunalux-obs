@@ -169,14 +169,17 @@ cleanup() {
 # anywhere could ever soften, and is not particular to this script.
 trap cleanup EXIT INT TERM HUP QUIT
 
-# This machine's senders, as a controller reading IS-04 sees them.
+# This machine's senders, as a controller reading IS-04 sees them. The
+# node leads every label with the machine's name (N-28), so a sender is the
+# label it was given or that with "<host> · " in front.
 sender_id() {
     curl -s --max-time 5 "http://127.0.0.1:$NODE_PORT/x-nmos/node/v1.3/senders" | python3 -c '
 import json, sys
 want = sys.argv[1]
 try:
     for sender in json.load(sys.stdin):
-        if sender.get("label") == want:
+        label = sender.get("label", "")
+        if label == want or label.endswith(" · " + want):
             print(sender["id"])
             break
 except Exception:

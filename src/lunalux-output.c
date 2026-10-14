@@ -123,6 +123,7 @@
 #include "latency-trace.h"
 #include "lipsync.h"
 #include "frame-hold.h"
+#include "twin.h"
 
 #include <obs-frontend-api.h>
 #include <obs-module.h>
@@ -219,6 +220,10 @@
 /* OBS-18 (ADR 0035): an 8000-byte payload budget instead of the standard
  * 1208. Off by default; only LunaLux receivers on a jumbo network take it. */
 #define S_LARGE_PACKETS "large_packets"
+/* OBS-22: Also send PyroWave — a second sender beside an uncompressed
+ * picture, fed the same frames (`twin.h`) — and its own rate. */
+#define S_TWIN "twin"
+#define S_TWIN_BPP "twin_bpp"
 #define LARGE_PACKET_BUDGET 8000
 #define STANDARD_PACKET_BUDGET 1208
 /* RTP (12) + UDP (8) + IPv4 (20) on top of the payload. */
@@ -503,6 +508,47 @@ struct lunalux_output {
 	/* OBS-14: when it last started or stopped, for the panel's "since";
 	 * 0 until it has done either. */
 	time_t since;
+
+	/* OBS-21/22: where the last transmission's flows ended, so the next
+	 * start of the same stream carries each one's sequence (and source
+	 * port) on, and where the twin's did. Written when a sender finishes,
+	 * read when one opens — both on whichever thread starts and stops. */
+	struct ll_stream_end stream_end;
+	struct ll_stream_end twin_end;
+	/* What the picture's sender was opened with, its strings pointed at
+	 * this transmission's own copies above — the twin's configuration is
+	 * built from it, so the two always agree on the canvas, the clock's
+	 * engine, the interface, the take and the packets. */
+	LlSenderConfig running;
+
+	/*
+	 * OBS-22: the PyroWave twin. NULL whenever it is not sending; read on
+	 * libobs's video thread under `frame_lock`, as `sender` is. Opened and
+	 * closed only under `twin_lock`, which `output_start` and
+	 * `output_stop` hold too, so the twin is never opened on a clock engine
+	 * a stop is freeing. Order: `twin_lock`, then `frame_lock` or
+	 * `advert.lock`; never the other way.
+	 */
+	pthread_mutex_t twin_lock;
+	LlSender *twin;
+	LlSenderInfo twin_info;
+	double twin_bpp;
+	char twin_destination[128];
+	uint64_t twin_started_ns;
+	uint64_t twin_frames_in;
+	uint64_t twin_frames_no_buffer;
+	uint64_t twin_frames_unfit;
+	/* The copy into the twin's frame, on libobs's video thread. */
+	uint64_t twin_copy_ns;
+	/* The twin's encoder, judged once a second as the picture's is. */
+	struct ll_encode_watch twin_watch;
+	uint64_t twin_budget_ns;
+	uint64_t twin_next_check_ns;
+	LlCodecInterval twin_interval;
+	bool twin_have_interval;
+	/* Why the twin is not sending though its box is ticked; empty when it
+	 * is, or when nothing was asked of it. */
+	char twin_note[512];
 };
 
 /* ------------------------------------------------------------------ */
@@ -543,6 +589,13 @@ static char *audio_nmos_key = NULL;
  * not offering. */
 static bool audio_advertised = false;
 
+/* OBS-22: the PyroWave twin's identity on the node — the minted key with
+ * `LL_TWIN_KEY_SUFFIX`, as the audio sender's is — and whether it is on the
+ * node now. On the node while its box is ticked beside an uncompressed
+ * picture, sending or not; off it when the box is unticked. */
+static char *twin_nmos_key = NULL;
+static bool twin_advertised = false;
+
 /*
  * OBS-13: what the node is told comes from the transmission, not the
  * settings.
@@ -569,6 +622,9 @@ static struct {
 	/* The running sender's own single-essence descriptions, video then
 	 * audio; the audio one NULL when the transmission carries none. */
 	char *sdp[2];
+	/* OBS-22: the running twin's description, NULL when it is not
+	 * sending. */
+	char *twin_sdp;
 } advert = {.lock = PTHREAD_MUTEX_INITIALIZER};
 
 /* The settings window, guarded because the node thread redraws it while
@@ -608,7 +664,8 @@ static char *config_file(void)
 }
 
 /*
- * Where the running sender's stream description is written.
+ * Where the running sender's stream description is written: `sdp` into the
+ * file `name` beside the settings, or the file removed when `sdp` is NULL.
  *
  * The far end needs an SDP, and "copy it out of the OBS log" is not a path
  * an operator should be asked to walk. This is a file, beside the output's
@@ -617,14 +674,9 @@ static char *config_file(void)
  * machine sending?". The manual path is first-class here, not a fallback
  * for when NMOS is missing.
  */
-static char *sdp_file(void)
+static void write_description(const char *name, const char *sdp)
 {
-	return obs_module_config_path("program.sdp");
-}
-
-static void write_sdp_file(const char *sdp)
-{
-	char *path = sdp_file();
+	char *path = obs_module_config_path(name);
 	if (!path)
 		return;
 	if (!sdp) {
@@ -642,6 +694,18 @@ static void write_sdp_file(const char *sdp)
 	else
 		blog(LOG_WARNING, "[lunalux] could not write the stream description to %s", path);
 	bfree(path);
+}
+
+static void write_sdp_file(const char *sdp)
+{
+	write_description("program.sdp", sdp);
+}
+
+/* OBS-22: the twin's own description, beside the picture's, while it
+ * sends — the manual path to it, as `program.sdp` is to the picture. */
+static void write_twin_sdp_file(const char *sdp)
+{
+	write_description("program-pyrowave.sdp", sdp);
 }
 
 static obs_data_t *load_settings(void)
@@ -719,6 +783,9 @@ static void output_defaults(obs_data_t *settings)
 	obs_data_set_default_double(settings, S_BPP, 4.0);
 	/* OBS-18: standard-size packets, which every receiver takes. */
 	obs_data_set_default_bool(settings, S_LARGE_PACKETS, false);
+	/* OBS-22: one picture unless somebody asks for the twin. */
+	obs_data_set_default_bool(settings, S_TWIN, false);
+	obs_data_set_default_double(settings, S_TWIN_BPP, 4.0);
 }
 
 /* The codec the settings name, or NULL for uncompressed. */
@@ -730,20 +797,36 @@ static const char *codec_of(obs_data_t *settings)
 	return codec;
 }
 
+/* This machine's name without its domain, or "" when it has none.
+ * `prawnstar.local` reads as a machine; `prawnstar` reads as a name. A
+ * controller's routing grid wants the second. */
+static void short_host(char *out, size_t len)
+{
+	char host[128] = {0};
+	if (gethostname(host, sizeof(host) - 1) != 0)
+		host[0] = '\0';
+	char *domain = strchr(host, '.');
+	if (domain)
+		*domain = '\0';
+	snprintf(out, len, "%s", host);
+}
+
 /* The name this output is advertised by when nobody has chosen one. */
 static void default_label(char *out, size_t len)
 {
-	char host[128] = {0};
-	if (gethostname(host, sizeof(host) - 1) == 0 && host[0]) {
-		/* `prawnstar.local` reads as a machine; `prawnstar` reads as a
-		 * name. A controller's routing grid wants the second. */
-		char *domain = strchr(host, '.');
-		if (domain)
-			*domain = '\0';
+	char host[128];
+	short_host(host, sizeof(host));
+	if (host[0])
 		snprintf(out, len, "%s — OBS", host);
-	} else {
+	else
 		snprintf(out, len, "OBS Program");
-	}
+}
+
+/* OBS-22: the twin's rate, 4 bpp when the settings say nothing usable. */
+static double twin_bpp_of(obs_data_t *settings)
+{
+	const double bpp = obs_data_get_double(settings, S_TWIN_BPP);
+	return bpp > 0.0 ? bpp : 4.0;
 }
 
 static const char *label_of(obs_data_t *settings, char *scratch, size_t len)
@@ -1297,6 +1380,40 @@ static void carriage_of(obs_data_t *settings, struct ll_carriage *out)
 	snprintf(out->margin, sizeof(out->margin), "%s", margin ? margin : "");
 	snprintf(out->take, sizeof(out->take), "%s",
 		 take_wanted(settings) == LL_TAKE_QUEUED ? TAKE_QUEUED : TAKE_LIVE);
+	/* OBS-22: only beside an uncompressed picture. */
+	out->twin = ll_twin_goes(obs_data_get_bool(settings, S_TWIN), out->video, out->codec);
+	out->twin_bpp = twin_bpp_of(settings);
+}
+
+/*
+ * OBS-22: the twin's configuration, from the picture's — the same canvas,
+ * clock, interface, take and packets, PyroWave at `bpp`, no sound, and
+ * `LL_TWIN_PORT_OFFSET` ports along the picture's group. `destination` is
+ * the caller's buffer the configuration points into. False when the
+ * picture's destination has no port that far along.
+ *
+ * Pixel groups, not planar: libobs gives an output one format, and the
+ * picture beside it is uncompressed, so the twin takes a copy of the
+ * picture's own packed frame and its session unpacks it (OBS-10's path).
+ */
+static bool twin_config_of(const LlSenderConfig *picture, double bpp, char *destination,
+			   size_t destination_len, LlSenderConfig *out)
+{
+	if (!ll_twin_destination(picture->destination, destination, destination_len))
+		return false;
+	*out = *picture;
+	out->name = "OBS PyroWave";
+	out->destination = destination;
+	out->audio_destination = NULL;
+	out->audio_channels = 0;
+	out->audio_packet_time_us = 0;
+	out->audio_only = 0;
+	out->codec = LL_TWIN_CODEC;
+	out->codec_dir = ll_codec_dir();
+	out->frames = LL_FRAMES_PGROUPS;
+	out->bpp_x1000 = (uint32_t)llround(bpp * 1000.0);
+	out->continue_from = NULL;
+	return true;
 }
 
 /*
@@ -1434,6 +1551,73 @@ static void advertise_video_off(obs_data_t *settings, const struct ll_carriage *
 }
 
 /*
+ * OBS-22: the twin on the node — a standing sender while its box is ticked
+ * beside an uncompressed picture, described by the running twin's own
+ * description while it sends and by what it would send otherwise, and off
+ * the node when the box is unticked. Not controllable: it starts and stops
+ * with the output and its own box, and a controller's enable that did
+ * nothing would be worse than an honest refusal
+ * (`lunalux_node_register_sender`). Under `advert.lock`.
+ */
+static void advertise_twin(obs_data_t *settings, const struct ll_carriage *wanted,
+			   const struct ll_carriage *carriage, bool sending)
+{
+	if (!twin_nmos_key || !lunalux_node())
+		return;
+	const char *running = sending ? advert.twin_sdp : NULL;
+	if (!wanted->twin && !running) {
+		if (twin_advertised)
+			lunalux_node_remove(lunalux_node(), twin_nmos_key);
+		twin_advertised = false;
+		return;
+	}
+	char *described = NULL;
+	if (!running) {
+		struct obs_video_info ovi;
+		LlSenderConfig picture;
+		char iface_scratch[64];
+		char audio[128];
+		char why[384];
+		if (!config_from(settings, &ovi, &picture, iface_scratch, sizeof(iface_scratch), audio,
+				 sizeof(audio), why, sizeof(why)))
+			return;
+		LlSenderConfig config;
+		char destination[128];
+		if (!twin_config_of(&picture, twin_bpp_of(settings), destination, sizeof(destination),
+				    &config))
+			return;
+		bool owned = false;
+		char clock_why[96];
+		LlEngine *clock = clock_engine(&owned, clock_why, sizeof(clock_why));
+		described = lunalux_sender_describe(clock, &config, LlEssence_Video);
+		if (owned)
+			lunalux_engine_free(clock);
+		if (!described) {
+			blog(LOG_WARNING, "[lunalux] not advertising the PyroWave twin: %s",
+			     lunalux_last_error());
+			return;
+		}
+	}
+	char host[128];
+	short_host(host, sizeof(host));
+	char label[224];
+	ll_twin_label(obs_data_get_string(settings, S_LABEL), host, label, sizeof(label));
+	const char *iface = carriage->interface;
+	const int rc = lunalux_node_register_sender(
+		lunalux_node(), twin_nmos_key, label,
+		"What OBS is showing on this machine, compressed beside the uncompressed picture, "
+		"as ST 2110-22",
+		running ? running : described, iface[0] ? iface : NULL, 0);
+	if (rc != LL_OK)
+		blog(LOG_WARNING, "[lunalux] could not advertise the PyroWave twin: %s",
+		     lunalux_last_error());
+	twin_advertised = rc == LL_OK;
+	if (twin_advertised)
+		lunalux_node_sender_transmitting(lunalux_node(), twin_nmos_key, running ? 1 : 0);
+	lunalux_string_free(described);
+}
+
+/*
  * Advertise both essences.
  *
  * While a transmission runs, each essence is advertised with the running
@@ -1476,6 +1660,7 @@ static void advertise(obs_data_t *settings)
 		}
 		advertise_essence(settings, carriage, sdp, essences[i]);
 	}
+	advertise_twin(settings, &wanted, carriage, sending);
 	pthread_mutex_unlock(&advert.lock);
 }
 
@@ -1559,6 +1744,7 @@ static void *output_create(obs_data_t *settings, obs_output_t *output)
 {
 	struct lunalux_output *ctx = bzalloc(sizeof(struct lunalux_output));
 	pthread_mutex_init(&ctx->frame_lock, NULL);
+	pthread_mutex_init(&ctx->twin_lock, NULL);
 	ctx->output = output;
 	ctx->destination = bstrdup(obs_data_get_string(settings, S_DESTINATION));
 	char iface_scratch[64];
@@ -1824,9 +2010,11 @@ static bool group_ok(struct lunalux_output *ctx, obs_data_t *settings)
 	return true;
 }
 
-static bool output_start(void *data)
+static void twin_open_locked(struct lunalux_output *ctx);
+static void twin_close_locked(struct lunalux_output *ctx);
+
+static bool output_start_locked(struct lunalux_output *ctx)
 {
-	struct lunalux_output *ctx = data;
 	/* Taken now so no failure below can leave it for a later start. */
 	char restart_note[sizeof(ctx->restart_note)];
 	snprintf(restart_note, sizeof(restart_note), "%s", ctx->restart_note);
@@ -1902,6 +2090,25 @@ static bool output_start(void *data)
 		margin_of(obs_data_get_string(settings, S_AUDIO_MARGIN));
 	obs_data_release(settings);
 
+	/* OBS-21/22: the same stream as the last transmission — a margin,
+	 * take or packet-size restart — goes on from where that one's flows
+	 * ended, so a receiver routed to it counts no loss. */
+	LlSenderContinuity from_scratch;
+	config.continue_from = ll_stream_end_continue(
+		&ctx->stream_end, config.audio_only ? "" : config.destination,
+		config.codec ? config.codec : "",
+		config.audio_destination ? config.audio_destination : "", &from_scratch);
+	if (config.continue_from)
+		blog(LOG_INFO,
+		     "[lunalux] the stream goes on from where it ended: picture %s, sound %s "
+		     "[video_seq=%" PRIu32 " video_port=%u audio_seq=%u audio_port=%u]",
+		     config.continue_from->video ? "on" : "fresh",
+		     config.continue_from->audio ? "on" : "fresh",
+		     config.continue_from->video_next_sequence,
+		     (unsigned)config.continue_from->video_source_port,
+		     (unsigned)config.continue_from->audio_next_sequence,
+		     (unsigned)config.continue_from->audio_source_port);
+
 	LlSender *sender = NULL;
 	int rc = lunalux_sender_open(engine, &config, &sender);
 	if (rc != LL_OK) {
@@ -1921,6 +2128,13 @@ static bool output_start(void *data)
 	}
 	ctx->audio_channels = ctx->info.audio_channels;
 	ctx->video_on = config.audio_only == 0;
+	/* OBS-22: what the twin is built from — pointed at this
+	 * transmission's own copies, which outlive `settings`. */
+	ctx->running = config;
+	ctx->running.destination = ctx->destination;
+	ctx->running.interface = ctx->iface[0] ? ctx->iface : NULL;
+	ctx->running.audio_destination = NULL;
+	ctx->running.continue_from = NULL;
 	/* OBS-15: whether the sender's own thread actually got a real-time
 	 * scheduling reservation inside this OBS process. A refusal is not a
 	 * fatal error — this machine sent before real-time reservations
@@ -2421,6 +2635,20 @@ static bool output_start(void *data)
 
 	ctx->since = time(NULL);
 
+	/* OBS-22: the twin, once the picture is going — a codec that takes a
+	 * moment to load must not hold up the programme. */
+	{
+		obs_data_t *twin_settings = obs_output_get_settings(ctx->output);
+		const bool twin_wanted = ll_twin_goes(obs_data_get_bool(twin_settings, S_TWIN),
+						      ctx->video_on, ctx->codec);
+		obs_data_release(twin_settings);
+		ctx->twin_note[0] = '\0';
+		if (twin_wanted)
+			twin_open_locked(ctx);
+		carriage.twin = ctx->twin != NULL;
+		carriage.twin_bpp = ctx->twin_bpp;
+	}
+
 	/* Re-advertised with the real description, then reported as being on
 	 * the wire — in that order, so a controller that reads the node
 	 * between the two finds a sender it can route from rather than one
@@ -2438,10 +2666,20 @@ static bool output_start(void *data)
 	return true;
 }
 
-static void output_stop(void *data, uint64_t ts)
+static bool output_start(void *data)
 {
-	UNUSED_PARAMETER(ts);
 	struct lunalux_output *ctx = data;
+	pthread_mutex_lock(&ctx->twin_lock);
+	const bool started = output_start_locked(ctx);
+	pthread_mutex_unlock(&ctx->twin_lock);
+	return started;
+}
+
+static void output_stop_locked(struct lunalux_output *ctx)
+{
+	/* OBS-22: the twin first, while the clock engine it was opened on is
+	 * still there. */
+	twin_close_locked(ctx);
 
 	pthread_mutex_lock(&ctx->frame_lock);
 	ctx->drift_frozen = true;
@@ -2472,7 +2710,20 @@ static void output_stop(void *data, uint64_t ts)
 	const bool drift_on = ctx->drift_on;
 	ctx->drift_on = false;
 	pthread_mutex_unlock(&ctx->frame_lock);
-	lunalux_sender_free(sender);
+	/* OBS-21/22: where each flow ended, for the next start of the same
+	 * stream to go on from. */
+	{
+		LlSenderContinuity ended;
+		lunalux_sender_finish(sender, &ended);
+		ll_stream_end_record(&ctx->stream_end, ctx->video_on ? ctx->destination : "",
+				     ctx->codec, ctx->audio_channels ? ctx->audio_destination : "",
+				     &ended);
+		blog(LOG_INFO,
+		     "[lunalux] the stream ended at [video_seq=%" PRIu32
+		     " video_port=%u audio_seq=%u audio_port=%u]",
+		     ended.video_next_sequence, (unsigned)ended.video_source_port,
+		     (unsigned)ended.audio_next_sequence, (unsigned)ended.audio_source_port);
+	}
 	bfree(fan);
 	/* Past the lock with the sender gone, `raw_audio` returns before it
 	 * reaches the loop. */
@@ -2513,6 +2764,174 @@ static void output_stop(void *data, uint64_t ts)
 	advert_set_running(NULL, NULL);
 	advertise_current();
 	panel_redraw_due = true;
+}
+
+static void output_stop(void *data, uint64_t ts)
+{
+	UNUSED_PARAMETER(ts);
+	struct lunalux_output *ctx = data;
+	pthread_mutex_lock(&ctx->twin_lock);
+	output_stop_locked(ctx);
+	pthread_mutex_unlock(&ctx->twin_lock);
+}
+
+/*
+ * OBS-22: start the PyroWave twin beside the running, uncompressed picture.
+ * Under `twin_lock`. Opened on the picture's own engine, so both read one
+ * clock and their descriptions say the same `ts-refclk`; from the twin's
+ * last sender's end, when it is the same stream again. A twin that will
+ * not start leaves the picture as it was and says why (`twin_note`).
+ */
+static void twin_open_locked(struct lunalux_output *ctx)
+{
+	if (ctx->twin || !ctx->sender || !ctx->video_on || ctx->codec[0])
+		return;
+	obs_data_t *settings = obs_output_get_settings(ctx->output);
+	const double bpp = twin_bpp_of(settings);
+	obs_data_release(settings);
+
+	LlSenderConfig config;
+	char destination[128];
+	if (!twin_config_of(&ctx->running, bpp, destination, sizeof(destination), &config)) {
+		snprintf(ctx->twin_note, sizeof(ctx->twin_note),
+			 "The PyroWave twin did not start: %s has no port %d along.", ctx->destination,
+			 LL_TWIN_PORT_OFFSET);
+		blog(LOG_WARNING, "[lunalux] %s", ctx->twin_note);
+		return;
+	}
+	LlSenderContinuity from_scratch;
+	config.continue_from = ll_stream_end_continue(&ctx->twin_end, destination, LL_TWIN_CODEC,
+						      "", &from_scratch);
+	LlEngine *engine = ctx->clock_engine ? ctx->clock_engine : lunalux_engine();
+	LlSender *twin = NULL;
+	if (!engine || lunalux_sender_open(engine, &config, &twin) != LL_OK) {
+		snprintf(ctx->twin_note, sizeof(ctx->twin_note),
+			 "The PyroWave twin did not start: %s",
+			 engine ? lunalux_last_error() : "the LunaLux engine is not running.");
+		blog(LOG_WARNING, "[lunalux] %s", ctx->twin_note);
+		return;
+	}
+	LlSenderInfo info = {0};
+	lunalux_sender_info(twin, &info);
+	char *sdp = lunalux_sender_sdp(twin, LlEssence_Video);
+
+	const uint64_t now = os_gettime_ns();
+	pthread_mutex_lock(&ctx->frame_lock);
+	ctx->twin = twin;
+	ctx->twin_info = info;
+	ctx->twin_bpp = bpp;
+	snprintf(ctx->twin_destination, sizeof(ctx->twin_destination), "%s", destination);
+	ctx->twin_started_ns = now;
+	ctx->twin_frames_in = 0;
+	ctx->twin_frames_no_buffer = 0;
+	ctx->twin_frames_unfit = 0;
+	ctx->twin_copy_ns = 0;
+	ctx->twin_watch.strikes = 0;
+	ctx->twin_budget_ns = ll_encode_budget_ns(ctx->info.fps_num, ctx->info.fps_den,
+						  LL_ENCODE_BUDGET_FRACTION);
+	{
+		/* The same test hook the picture's codec has, for proving the
+		 * twin's refusal on a machine fast enough never to need it. */
+		const char *test = getenv(ENCODE_BUDGET_ENV);
+		if (test && *test && strtod(test, NULL) > 0.0) {
+			ctx->twin_budget_ns = (uint64_t)(strtod(test, NULL) * 1e6);
+			blog(LOG_WARNING,
+			     "[lunalux] TEST: the PyroWave twin is held to %.2f ms a frame (%s). "
+			     "Unset it for real use.",
+			     (double)ctx->twin_budget_ns / 1e6, ENCODE_BUDGET_ENV);
+		}
+	}
+	ctx->twin_next_check_ns = now + (uint64_t)ENCODE_CHECK_MS * 1000000ULL;
+	ctx->twin_have_interval = false;
+	pthread_mutex_unlock(&ctx->frame_lock);
+	ctx->twin_note[0] = '\0';
+
+	pthread_mutex_lock(&advert.lock);
+	bfree(advert.twin_sdp);
+	advert.twin_sdp = sdp ? bstrdup(sdp) : NULL;
+	advert.carriage.twin = true;
+	advert.carriage.twin_bpp = bpp;
+	pthread_mutex_unlock(&advert.lock);
+
+	blog(LOG_INFO,
+	     "[lunalux] the PyroWave twin: %s at %.1f bpp to %s, beside the uncompressed picture%s",
+	     LL_TWIN_CODEC, bpp, destination,
+	     config.continue_from ? ", going on from where it ended" : "");
+	if (sdp) {
+		blog(LOG_INFO, "[lunalux] the twin's stream description:\n%s", sdp);
+		write_twin_sdp_file(sdp);
+	}
+	lunalux_string_free(sdp);
+}
+
+/*
+ * OBS-22: stop the twin, keeping where it ended. Under `twin_lock`. The
+ * picture is not touched.
+ */
+static void twin_close_locked(struct lunalux_output *ctx)
+{
+	pthread_mutex_lock(&ctx->frame_lock);
+	LlSender *twin = ctx->twin;
+	ctx->twin = NULL;
+	pthread_mutex_unlock(&ctx->frame_lock);
+	if (!twin)
+		return;
+
+	LlSenderStats stats = {0};
+	lunalux_sender_stats(twin, &stats);
+	LlSenderContinuity ended;
+	lunalux_sender_finish(twin, &ended);
+	ll_stream_end_record(&ctx->twin_end, ctx->twin_destination, LL_TWIN_CODEC, "", &ended);
+	blog(LOG_INFO,
+	     "[lunalux] the PyroWave twin ended: frames from OBS %" PRIu64 ", sent %" PRIu64
+	     " | dropped no-buffer %" PRIu64 ", queue-full %" PRIu64 ", slots skipped %" PRIu64
+	     " | encode %.2f ms a frame (worst %.2f), unpack %.2f ms, copy %.2f ms | packets %" PRIu64
+	     ", late %" PRIu64 " [twin_video_seq=%" PRIu32 " twin_video_port=%u]",
+	     ctx->twin_frames_in, stats.frames_sent, ctx->twin_frames_no_buffer,
+	     stats.frames_dropped_queue_full, stats.slots_skipped,
+	     (double)stats.encode_mean_ns / 1e6, (double)stats.encode_worst_ns / 1e6,
+	     (double)stats.unpack_mean_ns / 1e6,
+	     ctx->twin_frames_in ? (double)ctx->twin_copy_ns / (double)ctx->twin_frames_in / 1e6
+				 : 0.0,
+	     stats.packets_sent, stats.packets_late, ended.video_next_sequence,
+	     (unsigned)ended.video_source_port);
+
+	pthread_mutex_lock(&advert.lock);
+	bfree(advert.twin_sdp);
+	advert.twin_sdp = NULL;
+	advert.carriage.twin = false;
+	pthread_mutex_unlock(&advert.lock);
+	write_twin_sdp_file(NULL);
+	if (lunalux_node() && twin_nmos_key && twin_advertised)
+		lunalux_node_sender_transmitting(lunalux_node(), twin_nmos_key, 0);
+}
+
+/*
+ * OBS-22: Also send PyroWave, applied now — the twin started or stopped
+ * alone beside a running picture, which goes on untouched. Nothing to do
+ * while stopped: the next start reads the box.
+ */
+static void twin_follow(obs_data_t *settings)
+{
+	struct lunalux_output *ctx = the_context;
+	if (!ctx)
+		return;
+	pthread_mutex_lock(&ctx->twin_lock);
+	/* `sender` and `twin` change only under `twin_lock`, which is held. */
+	const bool wanted = ctx->sender && ll_twin_goes(obs_data_get_bool(settings, S_TWIN),
+							ctx->video_on, ctx->codec);
+	const bool running = ctx->twin != NULL;
+	if (wanted && !running)
+		twin_open_locked(ctx);
+	else if (!wanted && running)
+		twin_close_locked(ctx);
+	if (!obs_data_get_bool(settings, S_TWIN))
+		ctx->twin_note[0] = '\0';
+	pthread_mutex_unlock(&ctx->twin_lock);
+	if (wanted != running) {
+		advertise_current();
+		panel_redraw_due = true;
+	}
 }
 
 /*
@@ -2617,6 +3036,36 @@ static void trace_canvas(const struct lunalux_output *ctx, const struct video_da
 }
 
 /*
+ * OBS-22: the picture's packed frame, copied into the twin's. Under
+ * `frame_lock`, with a twin, before the picture's frame is submitted. The
+ * two frames are the same pgroups, so this is one copy; a twin whose
+ * frames are another size (it cannot be, while the canvas cannot change
+ * under a running output) is counted, not fed.
+ */
+static void send_twin(struct lunalux_output *ctx, const LlSenderFrame *packed)
+{
+	LlSenderFrame out;
+	if (lunalux_sender_acquire(ctx->twin, &out) != LL_OK) {
+		ctx->twin_frames_no_buffer++;
+		return;
+	}
+	if (out.len != packed->len || out.row_bytes != packed->row_bytes) {
+		lunalux_sender_frame_release(&out);
+		if (ctx->twin_frames_unfit++ == 0)
+			blog(LOG_WARNING,
+			     "[lunalux] the PyroWave twin's frames are %zu bytes, the picture's %zu — "
+			     "not feeding it; stop and start the output",
+			     out.len, packed->len);
+		return;
+	}
+	const uint64_t began = os_gettime_ns();
+	memcpy(out.data, packed->data, out.len);
+	ctx->twin_copy_ns += os_gettime_ns() - began;
+	ctx->twin_frames_in++;
+	lunalux_sender_submit(ctx->twin, &out);
+}
+
+/*
  * One frame to the sender: packed into pgroups, or written into the
  * codec's planes. Under `frame_lock`, with a sender. `seen_ns` is when
  * libobs handed it over, for LAT-02's budget: a frame the picture held
@@ -2659,6 +3108,9 @@ static void send_frame(struct lunalux_output *ctx, struct video_data *frame, uin
 
 	ctx->pixel_ns += os_gettime_ns() - began;
 	ctx->pixel_frames++;
+	/* OBS-22: one canvas frame feeds both senders. */
+	if (ctx->twin)
+		send_twin(ctx, &out);
 	lunalux_sender_submit(ctx->sender, &out);
 	trace_canvas(ctx, frame, seen_ns);
 }
@@ -3020,6 +3472,8 @@ static void output_update(void *data, obs_data_t *settings)
 static void output_destroy(void *data)
 {
 	struct lunalux_output *ctx = data;
+	lunalux_sender_free(ctx->twin);
+	ctx->twin = NULL;
 	lunalux_sender_free(ctx->sender);
 	ctx->sender = NULL;
 	/* After the sender, for the same reason `stop` does it in that
@@ -3033,6 +3487,7 @@ static void output_destroy(void *data)
 	ctx->drift_on = false;
 	ll_frame_hold_free(&ctx->held);
 	pthread_mutex_destroy(&ctx->frame_lock);
+	pthread_mutex_destroy(&ctx->twin_lock);
 	bfree(ctx->destination);
 	bfree(ctx->audio_destination);
 	bfree(ctx->iface);
@@ -3378,6 +3833,73 @@ static void watch_encoder(void)
 	stop_sending();
 }
 
+/*
+ * OBS-22: the twin held to the frame rate as the picture's codec is — but
+ * a twin that cannot keep up stops alone. The uncompressed picture is the
+ * programme; the twin is a comparison beside it, and is never the reason
+ * the programme stops. The box is unticked so the next start does not do
+ * the same again. On the node thread.
+ */
+static void watch_twin(void)
+{
+	struct lunalux_output *ctx = the_context;
+	if (!ctx)
+		return;
+	const uint64_t now = os_gettime_ns();
+	pthread_mutex_lock(&ctx->frame_lock);
+	if (!ctx->twin || now < ctx->twin_next_check_ns) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+	ctx->twin_next_check_ns = now + (uint64_t)ENCODE_CHECK_MS * 1000000ULL;
+	LlCodecInterval interval;
+	if (lunalux_sender_take_interval(ctx->twin, &interval) != LL_OK) {
+		pthread_mutex_unlock(&ctx->frame_lock);
+		return;
+	}
+	if (interval.frames) {
+		ctx->twin_interval = interval;
+		ctx->twin_have_interval = true;
+	}
+	const uint64_t cost = interval.mean_ns + interval.unpack_mean_ns;
+	const enum ll_encode_verdict verdict =
+		ll_encode_watch_step(&ctx->twin_watch, interval.frames, cost, ctx->twin_budget_ns);
+	pthread_mutex_unlock(&ctx->frame_lock);
+
+	if (verdict == LL_ENCODE_BEHIND)
+		blog(LOG_WARNING,
+		     "[lunalux] the PyroWave twin is behind: %.2f ms a frame against %.2f ms (%d of %d)",
+		     (double)cost / 1e6, (double)ctx->twin_budget_ns / 1e6, ctx->twin_watch.strikes,
+		     LL_ENCODE_STRIKES);
+	if (verdict != LL_ENCODE_REFUSE)
+		return;
+
+	char note[sizeof(ctx->twin_note)];
+	snprintf(note, sizeof(note),
+		 "Stopped the PyroWave twin: it cannot keep up with this canvas.\n"
+		 "Each frame took %.1f ms to encode (%.1f ms of it unpacking), and a frame has "
+		 "%.1f ms.\n"
+		 "The uncompressed picture goes on.\n"
+		 "Lower the resolution or frame rate, then tick Also send PyroWave again.",
+		 (double)cost / 1e6, (double)interval.unpack_mean_ns / 1e6,
+		 (double)ctx->twin_budget_ns / 1e6);
+	blog(LOG_WARNING, "[lunalux] %s", note);
+	obs_data_t *settings = obs_output_get_settings(the_output);
+	if (settings) {
+		obs_data_set_bool(settings, S_TWIN, false);
+		persist_settings(settings);
+	}
+	pthread_mutex_lock(&ctx->twin_lock);
+	twin_close_locked(ctx);
+	snprintf(ctx->twin_note, sizeof(ctx->twin_note), "%s", note);
+	pthread_mutex_unlock(&ctx->twin_lock);
+	if (settings) {
+		advertise(settings);
+		obs_data_release(settings);
+	}
+	panel_redraw_due = true;
+}
+
 #define PANEL_TEXT_BYTES 8192
 static void panel_text(char *out, size_t len);
 static bool save_output_report(bool reveal, char *path, size_t path_len);
@@ -3527,6 +4049,7 @@ static void *node_loop(void *unused)
 	while (!node_thread_stop) {
 		pump_node();
 		watch_encoder();
+		watch_twin();
 		redraw_panel();
 		watch_test_settings();
 		os_sleep_ms(NODE_POLL_MS);
@@ -3720,6 +4243,10 @@ struct what {
 	double bpp;
 	/* OBS-18: large packets are on the wire. */
 	bool large_packets;
+	/* OBS-22: the PyroWave twin's rate when it is beside the picture, 0
+	 * when it is not; and its box ticked with no twin sending. */
+	double twin_bpp;
+	bool twin_missing;
 	bool audio;
 	/* The mix's channels, and how it is carved onto the wire. */
 	long mix;
@@ -3739,6 +4266,14 @@ static void what_line(const struct what *w, char *out, size_t len)
 	if (w->large_packets) {
 		const size_t used = strlen(picture);
 		snprintf(picture + used, sizeof(picture) - used, ", large packets");
+	}
+	if (w->twin_bpp > 0.0 || w->twin_missing) {
+		const size_t used = strlen(picture);
+		if (w->twin_missing)
+			snprintf(picture + used, sizeof(picture) - used, " + PyroWave twin NOT SENDING");
+		else
+			snprintf(picture + used, sizeof(picture) - used, " + PyroWave at %.1f bpp",
+				 w->twin_bpp);
 	}
 	char sound[128];
 	if (!w->audio)
@@ -3825,6 +4360,8 @@ static void output_top(struct ll_panel_top *top)
 			.codec = ctx->codec,
 			.bpp = ctx->bpp,
 			.large_packets = ctx->payload_budget != 0,
+			.twin_bpp = running.twin ? running.twin_bpp : 0.0,
+			.twin_missing = !running.twin && wanted.twin && ctx->video_on && !ctx->codec[0],
 			.audio = ctx->audio_channels != 0,
 			.mix = ctx->source_channels,
 			.embed = ctx->audio_channels && ctx->source_channels != ctx->audio_channels,
@@ -3868,6 +4405,7 @@ static void output_top(struct ll_panel_top *top)
 			.video = wanted.video,
 			.codec = wanted.codec,
 			.bpp = wanted.bpp,
+			.twin_bpp = wanted.twin ? wanted.twin_bpp : 0.0,
 			.audio = wanted.audio,
 			.mix = wanted.mix,
 			.embed = embedding(settings),
@@ -3877,6 +4415,57 @@ static void output_top(struct ll_panel_top *top)
 		where_line(name, &wanted, top->where, sizeof(top->where));
 	}
 	obs_data_release(settings);
+}
+
+/*
+ * OBS-22: the twin's paragraph in Details — "" when nothing was asked of it.
+ * Read under `frame_lock`, which the twin is freed under.
+ */
+static void twin_details(struct lunalux_output *ctx, char *out, size_t len)
+{
+	out[0] = '\0';
+	pthread_mutex_lock(&ctx->frame_lock);
+	LlSenderStats stats = {0};
+	const bool running = ctx->twin && lunalux_sender_stats(ctx->twin, &stats) == LL_OK;
+	if (running) {
+		const uint64_t now = os_gettime_ns();
+		const double seconds = now > ctx->twin_started_ns
+					       ? (double)(now - ctx->twin_started_ns) / 1e9
+					       : 0.0;
+		char second[160] = {0};
+		if (ctx->twin_have_interval)
+			snprintf(second, sizeof(second), "\nLast second: %.2f ms a frame, of %.2f ms.",
+				 (double)(ctx->twin_interval.mean_ns +
+					  ctx->twin_interval.unpack_mean_ns) / 1e6,
+				 (double)ctx->twin_budget_ns / 1e6);
+		char host[128];
+		short_host(host, sizeof(host));
+		char label[224];
+		obs_data_t *settings = obs_output_get_settings(ctx->output);
+		ll_twin_label(settings ? obs_data_get_string(settings, S_LABEL) : "", host, label,
+			      sizeof(label));
+		obs_data_release(settings);
+		snprintf(out, len,
+			 "\n\nPyroWave twin: %.1f bpp to %s, as \"%s\".\n"
+			 "The same frames as the picture, compressed.\n"
+			 "Frames %" PRIu64 " sent of %" PRIu64 " from OBS, dropped for want of a "
+			 "buffer %" PRIu64 ", slots skipped %" PRIu64 ".\n"
+			 "Encode %.2f ms a frame (worst %.2f), unpack %.2f ms, copy %.2f ms.%s\n"
+			 "On the wire: %.1f Mbit/s. Packets %" PRIu64 ", late %" PRIu64 ".",
+			 ctx->twin_bpp, ctx->twin_destination, label, stats.frames_sent,
+			 ctx->twin_frames_in, ctx->twin_frames_no_buffer, stats.slots_skipped,
+			 (double)stats.encode_mean_ns / 1e6, (double)stats.encode_worst_ns / 1e6,
+			 (double)stats.unpack_mean_ns / 1e6,
+			 ctx->twin_frames_in
+				 ? (double)ctx->twin_copy_ns / (double)ctx->twin_frames_in / 1e6
+				 : 0.0,
+			 second,
+			 seconds > 0.0 ? (double)stats.payload_bytes * 8.0 / seconds / 1e6 : 0.0,
+			 stats.packets_sent, stats.packets_late);
+	} else if (ctx->twin_note[0]) {
+		snprintf(out, len, "\n\n%s", ctx->twin_note);
+	}
+	pthread_mutex_unlock(&ctx->frame_lock);
 }
 
 /* The NMOS sentence, whole, for Details. */
@@ -4074,14 +4663,19 @@ static void details_text(char *out, size_t len)
 	char latency[2048];
 	latency_text(ctx, &stats, latency, sizeof(latency));
 
+	/* OBS-22: the twin, beside the picture — what it is, where it goes,
+	 * and what it is costing; or why it is not sending. */
+	char twin[1024] = {0};
+	twin_details(ctx, twin, sizeof(twin));
+
 	snprintf(out, len,
 		 "%s\n\n"
 		 "Frames sent %" PRIu64 ", dropped for want of a buffer %" PRIu64 ".\n"
 		 "Packets %" PRIu64 ", late %" PRIu64 " (worst %" PRIu64 " ns), refused by the "
-		 "kernel %" PRIu64 ".%s%s%s%s%s\n\n%s\n\n%s",
+		 "kernel %" PRIu64 ".%s%s%s%s%s%s\n\n%s\n\n%s",
 		 ctx->status, stats.frames_sent, ctx->frames_no_buffer, stats.packets_sent,
-		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, take, encode, sound,
-		 lipsync, reservation, latency, nmos);
+		 stats.packets_late, stats.late_ns_max, stats.drops_send_blocked, twin, take, encode,
+		 sound, lipsync, reservation, latency, nmos);
 }
 
 /* The whole panel as text: the four lines, then Details. What the test
@@ -4150,11 +4744,45 @@ static bool canvas_is_planar_444(void)
 	return planar_format_for(ovi.output_format) == ovi.output_format;
 }
 
+/*
+ * OBS-22: Also send PyroWave's rate only while it is ticked, and the line
+ * under it — why there is no twin to send (PyroWave not installed, or the
+ * picture PyroWave already), or why the twin stopped.
+ */
+static void twin_availability(obs_properties_t *props, obs_data_t *settings)
+{
+	const bool ticked = obs_data_get_bool(settings, S_TWIN);
+	char *listing = lunalux_codec_list(ll_codec_dir());
+	const bool installed = ll_codec_can_encode(listing, LL_TWIN_CODEC);
+	lunalux_string_free(listing);
+	obs_property_set_enabled(obs_properties_get(props, S_TWIN), installed || ticked);
+	obs_property_set_visible(obs_properties_get(props, S_TWIN_BPP), ticked);
+	const char *why = NULL;
+	if (!installed)
+		why = obs_module_text("Output.Twin.NotInstalled");
+	else if (ticked && codec_of(settings))
+		why = obs_module_text("Output.Twin.NotRaw");
+	else if (ticked && the_context && the_context->twin_note[0])
+		why = the_context->twin_note;
+	obs_property_t *line = obs_properties_get(props, "twin_why");
+	obs_property_set_visible(line, why != NULL);
+	if (why)
+		obs_property_set_description(line, why);
+}
+
+static bool twin_modified(obs_properties_t *props, obs_property_t *property, obs_data_t *settings)
+{
+	UNUSED_PARAMETER(property);
+	twin_availability(props, settings);
+	return true;
+}
+
 /* Show the rate only for a compressed choice, and mark a chosen codec this
  * machine does not have. */
 static bool codec_modified(obs_properties_t *props, obs_property_t *property,
 			   obs_data_t *settings)
 {
+	twin_availability(props, settings);
 	const char *chosen = codec_of(settings);
 	obs_property_set_visible(obs_properties_get(props, S_BPP), chosen != NULL);
 	/* OBS-14's line beside Picture, always shown with a codec since OBS-17
@@ -4384,6 +5012,19 @@ static obs_properties_t *output_properties(void *data)
 		video_group, S_BPP, obs_module_text("Output.Bpp"), 0.5, 12.0, 0.1);
 	obs_property_set_long_description(bpp, obs_module_text("Output.Bpp.Hint"));
 
+	/* OBS-22: the PyroWave twin, beside the codec setting — a second
+	 * sender of the same canvas, for a difference tile's A and B. */
+	obs_property_t *twin = obs_properties_add_bool(video_group, S_TWIN,
+						       obs_module_text("Output.Twin"));
+	obs_property_set_long_description(twin, obs_module_text("Output.Twin.Hint"));
+	obs_property_set_modified_callback(twin, twin_modified);
+	obs_property_t *twin_bpp = obs_properties_add_float_slider(
+		video_group, S_TWIN_BPP, obs_module_text("Output.TwinBpp"), 0.5, 12.0, 0.1);
+	obs_property_set_long_description(twin_bpp, obs_module_text("Output.TwinBpp.Hint"));
+	obs_property_t *twin_why = obs_properties_add_text(video_group, "twin_why", "", OBS_TEXT_INFO);
+	obs_property_text_set_info_type(twin_why, OBS_TEXT_INFO_WARNING);
+	obs_property_set_visible(twin_why, false);
+
 	/* OBS-20: the take (LAT-03). The live take sends the newest frame as
 	 * late as it can; the queued one every frame, in order. */
 	obs_property_t *take = obs_properties_add_list(video_group, S_TAKE,
@@ -4610,6 +5251,8 @@ static void apply_settings(obs_data_t *settings)
 		stop_sending();
 	else if (active)
 		restart_for(settings);
+	/* OBS-22: the twin's box applies now, on its own. */
+	twin_follow(settings);
 }
 
 /* ------------------------------------------------------------------ */
@@ -4792,6 +5435,12 @@ void lunalux_output_load(void)
 	dstr_cat(&audio_key, "-audio");
 	audio_nmos_key = bstrdup(audio_key.array);
 	dstr_free(&audio_key);
+	/* OBS-22: the twin's, the same way. */
+	struct dstr twin_key;
+	dstr_init_copy(&twin_key, nmos_key);
+	dstr_cat(&twin_key, LL_TWIN_KEY_SUFFIX);
+	twin_nmos_key = bstrdup(twin_key.array);
+	dstr_free(&twin_key);
 	obs_data_release(settings);
 
 	obs_frontend_add_event_callback(frontend_event, NULL);
@@ -4828,8 +5477,11 @@ void lunalux_output_unload(void)
 			lunalux_node_leave(lunalux_node(), nmos_key);
 		if (audio_nmos_key && audio_advertised)
 			lunalux_node_leave(lunalux_node(), audio_nmos_key);
+		if (twin_nmos_key && twin_advertised)
+			lunalux_node_leave(lunalux_node(), twin_nmos_key);
 	}
 	audio_advertised = false;
+	twin_advertised = false;
 
 	pthread_mutex_lock(&window_lock);
 	obs_source_t *window = settings_window;
@@ -4842,4 +5494,6 @@ void lunalux_output_unload(void)
 	nmos_key = NULL;
 	bfree(audio_nmos_key);
 	audio_nmos_key = NULL;
+	bfree(twin_nmos_key);
+	twin_nmos_key = NULL;
 }

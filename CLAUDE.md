@@ -222,6 +222,19 @@ boundary is a repo boundary (ADR 0003).
   models this exact case and measures the same. `--margin` picks the margin
   (Low by default since OBS-20): at Low the 300 ms stall costs ~275 ms of
   silence in ~14 counted gaps, nothing lost.
+- `scripts/obs22-acceptance.sh` is the PyroWave twin and every flow running
+  on across a restart (OBS-22): one OBS on loopback (a sink on every port,
+  its own Bench and node on scratch settings), the twin ticked and unticked
+  and three restarts (margin, take, large packets) through the test hook,
+  and `obs22_wire.py` reading each flow's sequence and source port at every
+  cut. `scripts/obs22-difference.sh` is MV-32's look with OBS: raw and
+  twin on en5 into a one-tile difference wall on lab-brat, PSNR from the
+  wall's log. **lab-brat's Bench reached no other node** on 2026-10-13
+  ("No route to host" to every LAN node while `curl` from lab-brat got 200:
+  which looks like macOS refusing it Local Network access), so the script routes through lab-brat's own
+  IS-05 with OBS's descriptions when Connections cannot see OBS. **The node
+  leads every label with the host** (N-28): find a sender by its label or
+  "<host> · <label>", as `output-acceptance.sh` now does.
 - **Codec plugins come from `~/Library/Application Support/LunaLux/codecs`**,
   or `LUNALUX_CODEC_DIR` for a run or a dev build (`codec-choice.c`). The
   output's picker lists what that directory can encode; a source advertises
@@ -290,7 +303,22 @@ boundary is a repo boundary (ADR 0003).
   (`obs_source_update_properties`) only on a change. Without it the panel
   said what was true when it opened, which read as "never retried".
 
-## Eleven things about the output that are not obvious
+## Twelve things about the output that are not obvious
+- **Also send PyroWave is a second sender, and a restart goes on from the
+  last** (OBS-22, `twin.c`). Beside an uncompressed picture, the twin takes
+  a copy of each packed frame (`send_twin`, ~0.05 ms at 720p) — libobs gives
+  an output one format, so the twin is fed pgroups and its session unpacks
+  them. It goes four ports along the picture's group, is its own NMOS
+  sender (`<key>-pyrowave`, not controllable), stays on the node while its
+  box is ticked and leaves it when unticked. The box applies now
+  (`twin_follow`): the twin starts and stops alone, the picture untouched.
+  Opening and closing it is under `twin_lock`, which `output_start` and
+  `output_stop` hold too, so it is never opened on a clock engine a stop is
+  freeing. A twin that cannot keep up stops alone (`watch_twin`).
+  Every sender is ended with `lunalux_sender_finish`, and the next start of
+  the same stream (same destination and codec, `ll_stream_end_continue`)
+  passes that record as `continue_from`: each flow's sequence runs on by
+  one from the same source port, so a receiver counts no loss (OBS-21).
 - **The node is told what the wire carries, never what the settings say**
   (OBS-13). While sending, both NMOS senders are registered from the
   running sender's own descriptions and what it was started with
