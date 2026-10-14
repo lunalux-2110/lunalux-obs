@@ -13,7 +13,7 @@
 #
 #   A. Bench running: the report's Versions block is three lines — Plugin,
 #      Engine, Bench at localhost:<port> — the engine and Bench the same
-#      string, that string the one Bench's /api/status reports, and no
+#      string, that string the one Bench's /api/v1/status reports, and no
 #      "differ" line. The load line in OBS's log says the same plugin and
 #      engine.
 #   B. Bench stopped: the Bench line says "not attached".
@@ -157,10 +157,10 @@ PY
 "$BENCH" --config "$LUNALUX_CONFIG" > "$WORK/bench.log" 2>&1 &
 BENCH_PID=$!
 for _ in $(seq 1 40); do nc -z 127.0.0.1 "$BENCH_PORT" 2>/dev/null && break; sleep 0.25; done
-BENCH_STATUS=$(curl -s "http://127.0.0.1:$BENCH_PORT/api/status" |
+BENCH_STATUS=$(curl -s "http://127.0.0.1:$BENCH_PORT/api/v1/status" |
     python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])' 2>/dev/null)
-[ -n "$BENCH_STATUS" ] || { echo "error: Bench never answered /api/status" >&2; exit 1; }
-echo "  Bench /api/status says $BENCH_STATUS, on port $BENCH_PORT"
+[ -n "$BENCH_STATUS" ] || { echo "error: LunaLux never answered /api/v1/status" >&2; exit 1; }
+echo "  Bench /api/v1/status says $BENCH_STATUS, on port $BENCH_PORT"
 python3 "$REPO/scripts/wire_probe.py" --make-bars "$WORK/bars.png" --size "1280x720" || exit 1
 
 note "2. OBS configuration and plugin (both put back on exit)"
@@ -221,7 +221,7 @@ BENCH_LINE=$(line_of A Bench)
 [ -n "$PLUGIN" ] && [ "$PLUGIN" = "$(git -C "$REPO" describe --tags --always --dirty)" ]
 check $? "Plugin is this repo's git describe ($PLUGIN)"
 [ -n "$ENGINE_V" ] && [ "$ENGINE_V" = "$BENCH_STATUS" ]
-check $? "Engine is the string Bench's /api/status reports ($ENGINE_V)"
+check $? "Engine is the string Bench's /api/v1/status reports ($ENGINE_V)"
 [ "$BENCH_LINE" = "$BENCH_STATUS at localhost:$BENCH_PORT" ]
 check $? "Bench is that same string, at localhost:$BENCH_PORT"
 ! grep -q "differ" "$WORK/report-A.txt"

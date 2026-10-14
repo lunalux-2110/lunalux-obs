@@ -80,13 +80,13 @@ static void test_fallback_state(void)
 	ll_fallback_state("Receiving since 14:32:05.", 1830000, 9570000,
 			  "BPF unavailable: all 4 group-accessible BPF devices are in use, and "
 			  "/dev/bpf4 is not group-accessible. Run once: sudo bash '/Applications/"
-			  "LunaLux Bench.app/x. y/setup-macos-bpf-capture.sh' (it provisions 32 "
+			  "LunaLux.app/x. y/setup-macos-bpf-capture.sh' (it provisions 32 "
 			  "group-accessible devices). Receiving on the UDP socket path instead.",
 			  out, sizeof(out));
 	CHECK(strcmp(out, "Receiving since 14:32:05. 84% of packets lost.\n"
 			  "BPF unavailable: all 4 group-accessible BPF devices are in use, and "
 			  "/dev/bpf4 is not group-accessible.\n"
-			  "Run once: sudo bash '/Applications/LunaLux Bench.app/x. "
+			  "Run once: sudo bash '/Applications/LunaLux.app/x. "
 			  "y/setup-macos-bpf-capture.sh' (it provisions 32 group-accessible "
 			  "devices).\n"
 			  "Receiving on the UDP socket path instead.") == 0);
@@ -137,10 +137,10 @@ static void test_one_line(void)
 static void test_brief(void)
 {
 	char out[256];
-	ll_brief("Waiting for a stream.\nRoute one here from Bench's Connections page,\n"
+	ll_brief("Waiting for a stream.\nRoute one here from LunaLux Settings' Connections page,\n"
 		 "or from any NMOS controller.",
 		 160, out, sizeof(out));
-	CHECK(strcmp(out, "Waiting for a stream. Route one here from Bench's Connections page, "
+	CHECK(strcmp(out, "Waiting for a stream. Route one here from LunaLux Settings' Connections page, "
 			  "or from any NMOS controller.") == 0);
 	/* Too long for one line: the first line, and where the rest is. */
 	ll_brief("Stopped: pyrowave cannot keep up with this canvas.\n"
@@ -160,10 +160,10 @@ static void test_presence_brief(void)
 	ll_presence_brief("NMOS: registered with this machine's node.\nIt is advertised as x.", true,
 			  out, sizeof(out));
 	CHECK(strcmp(out, "on NMOS") == 0);
-	ll_presence_brief("NMOS: not available.\nLunaLux Bench is not running.\nIt hosts this "
+	ll_presence_brief("NMOS: not available.\nLunaLux is not running.\nIt hosts this "
 			  "machine's node.\nThis keeps trying, and joins by itself.",
 			  false, out, sizeof(out));
-	CHECK(strcmp(out, "not on NMOS (LunaLux Bench is not running)") == 0);
+	CHECK(strcmp(out, "not on NMOS (LunaLux is not running)") == 0);
 	ll_presence_brief(NULL, false, out, sizeof(out));
 	CHECK(strcmp(out, "not on NMOS") == 0);
 	/* No client, whatever `attached` says. */

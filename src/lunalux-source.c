@@ -850,7 +850,7 @@ static void open_video(struct lunalux_source *ctx)
 					"A converter or `lunalux-pattern` will give you one.");
 		else
 			set_status(ctx, "Waiting for a stream.\n"
-					"Route one here from Bench's Connections page,\n"
+					"Route one here from LunaLux Settings' Connections page,\n"
 					"or from any NMOS controller.");
 		return;
 	}
