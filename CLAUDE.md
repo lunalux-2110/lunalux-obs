@@ -95,9 +95,13 @@ boundary is a repo boundary (ADR 0003).
   (`--codec-dir`, default `../lunalux-codec-pyrowave/build`) and LAT-01's
   pattern and wall (`LUNALUX_LAT_ENGINE`). Everything shares one GPU on one
   Mac, so read its latency with the sender's skipped-slot count beside it.
+- **Which machine is "Mac A", "Mac B" and "the Linux box"** is the engine's
+  `scripts/fleet.env` (template `scripts/fleet.env.example`); the bench is
+  described once, in the engine's `docs/bench.md`. Scripts here read it via
+  `scripts/lib/fleet.sh`.
 - `scripts/lat02-budget.sh` is OBS's latency, machine to machine (LAT-02):
-  the latency pattern on the-brain (`--ptp`: without it the-brain's pattern
-  skipped slots), OBS here, a `latency-pair` wall on lab-brat in a held ssh
+  the latency pattern on the Linux box (`--ptp`: without it the Linux box's pattern
+  skipped slots), OBS here, a `latency-pair` wall on Mac B in a held ssh
   session, three snapshot looks read by the engine's `lat01-read-wall.py`,
   and OBS's own budget beside them. It takes the machine's gate lock and
   waits for no cargo/rustc, because a build beside OBS wrecks the numbers.
@@ -106,11 +110,11 @@ boundary is a repo boundary (ADR 0003).
   `LUNALUX_OBS_SOURCE_PULL_ON_TICK`, LAT-03's `LUNALUX_OBS_TAKE=queued`).
   The quiet-machine wait is the engine's `scripts/lib-quiet-mac.sh` (OBS-20):
   no build, no test binary, Spotlight settled, said every 30 s. `obs10-latency-look.sh --wall-on
-  lab-brat [--pattern-on the-brain]` is the same for a person's eyes.
+  Mac B [--pattern-on the Linux box]` is the same for a person's eyes.
 - `scripts/obs19-output-sync.sh` is lip-sync through the output, by
-  content, machine to machine (OBS-19): `pattern sync-test` on the-brain
+  content, machine to machine (OBS-19): `pattern sync-test` on the Linux box
   into this Mac's source, the output with its sound at each margin, and
-  the engine's `probe live --sync-test` on lab-brat pairing every flash
+  the engine's `probe live --sync-test` on Mac B pairing every flash
   with its beep, by RTP timestamp and by arrival. The reader is this
   engine worktree's own release probe, copied to a scratch folder there.
   `--pattern-on local` is OBS-09's loopback arrangement; `--env` as in
@@ -119,7 +123,7 @@ boundary is a repo boundary (ADR 0003).
   `--out pyrowave` reads the flash off the decoded picture (OBS-20);
   `--low-latency-audio` turns on OBS's Low-latency audio buffering mode for
   the run (`scripts/lib/obs-low-latency-audio.sh`). It holds
-  the gate lock here and on the-brain. Each run's `obs-<margin>.log` has
+  the gate lock here and on the Linux box. Each run's `obs-<margin>.log` has
   the output's own `Lip-sync:` line: how old each essence is on OBS's clock
   when libobs hands it over, how long each then waits, and the picture's
   wait for its sound. `output-acceptance.sh`'s skew compares stamps with
@@ -202,7 +206,7 @@ boundary is a repo boundary (ADR 0003).
   a reference or the capture clock) and, with `--clock`, where every
   stream's timestamps sit on the PTP timescale. `--ref` joins a converter's
   own audio as the clock's reference (only if its sender is enabled);
-  `--wall lab-brat` routes the pattern and the sound to that wall's Tile 1
+  `--wall Mac B` routes the pattern and the sound to that wall's Tile 1
   over its IS-05, reads the tile's sound, and puts it back to idle. Found:
   **the sound alone is the same stream** as the sound beside a picture.
   Same SSRC, shape and continuous timestamps; a pattern under it is timed
@@ -228,10 +232,10 @@ boundary is a repo boundary (ADR 0003).
   and three restarts (margin, take, large packets) through the test hook,
   and `obs22_wire.py` reading each flow's sequence and source port at every
   cut. `scripts/obs22-difference.sh` is MV-32's look with OBS: raw and
-  twin on en5 into a one-tile difference wall on lab-brat, PSNR from the
+  twin on en5 into a one-tile difference wall on Mac B, PSNR from the
   wall's log. **lab-brat's Bench reached no other node** on 2026-10-13
-  ("No route to host" to every LAN node while `curl` from lab-brat got 200:
-  which looks like macOS refusing it Local Network access), so the script routes through lab-brat's own
+  ("No route to host" to every LAN node while `curl` from Mac B got 200:
+  which looks like macOS refusing it Local Network access), so the script routes through Mac B's own
   IS-05 with OBS's descriptions when Connections cannot see OBS. **The node
   leads every label with the host** (N-28): find a sender by its label or
   "<host> · <label>", as `output-acceptance.sh` now does.
@@ -406,7 +410,7 @@ boundary is a repo boundary (ADR 0003).
   sweep). **The operator chooses** (OBS-20): Video → *Take* — *Lowest
   latency* (live) or *Smoothest* (queued, every frame in order, about a frame
   more delay). `LUNALUX_OBS_TAKE=queued` overrides it for a comparison.
-  On prawnstar a live take skipped ~1–2 slots per 1,000 frames, about what a
+  On Mac A a live take skipped ~1–2 slots per 1,000 frames, about what a
   queued take skips to OBS's own stalls; Details says which take and how many
   frames it passed over. Past the margin, a stall still costs one
   counted, honest hole — raising it changes how much is absorbed, not

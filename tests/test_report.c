@@ -175,7 +175,7 @@ static void test_presence_brief(void)
 static void test_sdp_destination(void)
 {
 	static const char both[] = "v=0\r\n"
-				   "o=- 1 1 IN IP4 10.0.0.100\r\n"
+				   "o=- 1 1 IN IP4 10.0.0.10\r\n"
 				   "s=OBS\r\n"
 				   "t=0 0\r\n"
 				   "m=video 5004 RTP/AVP 96\r\n"

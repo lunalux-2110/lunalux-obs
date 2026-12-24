@@ -230,7 +230,7 @@ def check_not_blank(width, height, pixel):
     return [] if len(seen) > 1 else ["the picture is one flat colour"]
 
 
-#: An entry in the interface picker looks like `en5 — 10.0.0.100 · MTU 1500
+#: An entry in the interface picker looks like `en5 — 10.0.0.10 · MTU 1500
 #: · up`, and one that cannot carry media is marked. Both halves matter: the
 #: address is what tells an operator which network this is (N-02), and the
 #: mark is what stops them choosing a NIC that will never see a packet.

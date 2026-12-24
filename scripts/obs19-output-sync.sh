@@ -7,10 +7,10 @@
 #                                [--pattern-on HOST] [--reader-on HOST]
 #                                [--label TEXT] [--env NAME=VALUE ...]
 #
-#   HOST (the-brain): lunalux-pattern sync-test ──▶ this Mac's OBS source
+#   HOST (the Linux box): lunalux-pattern sync-test ──▶ this Mac's OBS source
 #                     (a circle lights on the       ─▶ canvas + mix
 #                      frame its beep starts)        ─▶ OBS output (raw + audio)
-#                                                    ─▶ READER (lab-brat):
+#                                                    ─▶ READER (Mac B):
 #                                                       probe live --sync-test
 #
 # One OBS launch per audio safety margin, the output carrying both essences;
@@ -56,11 +56,12 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 MARGINS="low normal high"
 SECONDS_EACH=30
-PATTERN_HOST=the-brain
-READER_HOST=lab-brat
+PATTERN_HOST=${LUNALUX_LINUX}
+READER_HOST=${LUNALUX_MAC_B}
 LABEL=""
 OUT_CODEC=raw
 LOW_LATENCY_AUDIO=""
@@ -156,7 +157,7 @@ fi
 R_DIR=$(lat02_remote_dir "$READER_HOST" "$REMOTE")
 R_IFACE=$(lat02_remote_iface "$READER_HOST")
 [ -n "$P_IFACE" ] && [ -n "$R_IFACE" ] ||
-    { echo "obs19: no 10.0.0.x interface on $PATTERN_HOST or $READER_HOST" >&2; exit 2; }
+    { echo "obs19: no media-network interface on $PATTERN_HOST or $READER_HOST" >&2; exit 2; }
 
 OBS_PID=""
 PATTERN_SSH=""
@@ -308,7 +309,7 @@ PY
     # near end says it is going (R-50).
     sleep 5
     scp -q "$OUT/obs-output-$margin.sdp" "$READER_HOST:$R_DIR/" || exit 1
-    # Held: lab-brat refuses multicast to a process whose session is gone.
+    # Held: Mac B refuses multicast to a process whose session is gone.
     "${SSH[@]}" "$READER_HOST" "~/$R_DIR/probe live ~/$R_DIR/obs-output-$margin.sdp --iface $R_IFACE \
         --duration $SECONDS_EACH --interval 5 --sync-test --sync-out ~/$R_DIR/sync-$margin.jsonl" \
         > "$OUT/reader-$margin.log" 2>&1

@@ -1745,7 +1745,7 @@ static char *next_field(char **cursor)
  * kernel's-choice entry.
  *
  * Every interface is listed and each is described the way Bench's Settings
- * picker describes it — `en5 — 10.0.0.100 · MTU 9000 · up` — because `en5`
+ * picker describes it — `en5 — 10.0.0.10 · MTU 9000 · up` — because `en5`
  * on its own does not answer the question the operator is actually asking,
  * which is which of these is the media network (N-02, and R-26 before it).
  * The two pickers share one sentence, built in the engine; the only thing

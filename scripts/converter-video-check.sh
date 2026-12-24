@@ -1,7 +1,7 @@
 #!/bin/bash
 # OBS-FIX-03's bisection, as a re-runnable check against a real converter.
 #
-#   scripts/converter-video-check.sh [--device 10.0.0.2] [--receiver "SDI 1"]
+#   scripts/converter-video-check.sh [--device ADDR] [--receiver "SDI 1"]
 #
 # The finding: a Blackmagic 2110 converter's SDI receiver refuses any
 # transport file with no `a=ts-refclk` — `setRxPeerSDP Failed: SDP parsing`,
@@ -31,6 +31,7 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 
 DEVICE=""
 RECEIVER="SDI 1"

@@ -156,7 +156,7 @@ static const char *CONVERTER_VIDEO =
 	"c=IN IP4 239.10.10.1/255\r\n"
 	"a=source-filter:incl IN IP4 239.10.10.1 10.0.0.2\r\n"
 	"a=rtpmap:96 raw/90000\r\n"
-	"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+	"a=ts-refclk:ptp=IEEE1588-2008:00-11-22-FF-FE-33-44-55:127\r\n"
 	"a=mediaclk:direct=0\r\n";
 
 static const char *CONVERTER_AUDIO =
@@ -169,7 +169,7 @@ static const char *CONVERTER_AUDIO =
 	"a=source-filter:incl IN IP4 239.10.10.2 10.0.0.2\r\n"
 	"a=rtpmap:97 L24/48000/16\r\n"
 	"a=ptime:0.125\r\n"
-	"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+	"a=ts-refclk:ptp=IEEE1588-2008:00-11-22-FF-FE-33-44-55:127\r\n"
 	"a=mediaclk:direct=0\r\n";
 
 static void two_routed_descriptions_join_into_one(void)
@@ -184,14 +184,14 @@ static void two_routed_descriptions_join_into_one(void)
 		"c=IN IP4 239.10.10.1/255\r\n"
 		"a=source-filter:incl IN IP4 239.10.10.1 10.0.0.2\r\n"
 		"a=rtpmap:96 raw/90000\r\n"
-		"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+		"a=ts-refclk:ptp=IEEE1588-2008:00-11-22-FF-FE-33-44-55:127\r\n"
 		"a=mediaclk:direct=0\r\n"
 		"m=audio 5004 RTP/AVP 97\r\n"
 		"c=IN IP4 239.10.10.2/255\r\n"
 		"a=source-filter:incl IN IP4 239.10.10.2 10.0.0.2\r\n"
 		"a=rtpmap:97 L24/48000/16\r\n"
 		"a=ptime:0.125\r\n"
-		"a=ts-refclk:ptp=IEEE1588-2008:7C-2E-0D-FF-FE-1B-A4-74:127\r\n"
+		"a=ts-refclk:ptp=IEEE1588-2008:00-11-22-FF-FE-33-44-55:127\r\n"
 		"a=mediaclk:direct=0\r\n";
 	CHECK(joined && strcmp(joined, expected) == 0, "the converter's pair:\n%s",
 	      joined ? joined : "(null)");
@@ -234,7 +234,7 @@ static void the_sounds_session_lines_move_into_its_section(void)
 static void the_routed_sound_replaces_the_pictures_own(void)
 {
 	const char *pattern = "v=0\r\n"
-			      "o=- 1 1 IN IP4 10.0.0.100\r\n"
+			      "o=- 1 1 IN IP4 10.0.0.10\r\n"
 			      "s=Pattern\r\n"
 			      "c=IN IP4 239.21.10.1/64\r\n"
 			      "t=0 0\r\n"

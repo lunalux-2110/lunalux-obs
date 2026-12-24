@@ -22,7 +22,7 @@
 # the machine ran out.
 #
 # **Machine to machine (LAT-02): `--wall-on HOST`** puts the wall on another
-# Mac (lab-brat) over ssh, which is the only reading LAT-02 accepts: one M2
+# Mac (Mac B) over ssh, which is the only reading LAT-02 accepts: one M2
 # doing pattern, OBS and wall skews the number. Everything then goes over
 # the media network (en5 here, 239.21.102.x) instead of lo0. The wall
 # opens on HOST's screen: read it there, close it there, and answer the
@@ -38,6 +38,7 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 LAT_ENGINE="${LUNALUX_LAT_ENGINE:-$ENGINE}"
 CODEC_DIR="${LUNALUX_CODEC_DIR:-$REPO/../lunalux-codec-pyrowave/build}"
@@ -92,12 +93,12 @@ if [ -n "$WALL_HOST" ]; then
     W_DIR=$(lat02_remote_dir "$WALL_HOST" "obs10-look-$STAMP")
     W_BIN=$(lat02_remote_bin "$WALL_HOST")
     W_IFACE=$(lat02_remote_iface "$WALL_HOST")
-    [ -n "$W_IFACE" ] || { echo "obs10: $WALL_HOST has no 10.0.0.x interface" >&2; exit 2; }
+    [ -n "$W_IFACE" ] || { echo "obs10: $WALL_HOST has no media-network interface" >&2; exit 2; }
     if [ -n "$PATTERN_HOST" ]; then
         P_DIR=$(lat02_remote_dir "$PATTERN_HOST" "obs10-look-$STAMP")
         P_BIN=$(lat02_remote_bin "$PATTERN_HOST")
         P_IFACE=$(lat02_remote_iface "$PATTERN_HOST")
-        [ -n "$P_IFACE" ] || { echo "obs10: $PATTERN_HOST has no 10.0.0.x interface" >&2; exit 2; }
+        [ -n "$P_IFACE" ] || { echo "obs10: $PATTERN_HOST has no media-network interface" >&2; exit 2; }
     fi
 fi
 
@@ -189,7 +190,7 @@ if [ -n "$WALL_HOST" ]; then
     echo "  The wall is on $WALL_HOST's screen: read it and close it there."
     "${LAT02_SSH[@]}" "$WALL_HOST" "mkdir -p ~/$W_DIR" &&
         scp -q "$OUT/pattern.sdp" "$OUT/obs-output.sdp" "$WALL_HOST:$W_DIR/" || exit 1
-    # Held: lab-brat refuses multicast to a process whose session is gone.
+    # Held: Mac B refuses multicast to a process whose session is gone.
     "${LAT02_SSH[@]}" "$WALL_HOST" "~/$W_BIN/lunalux-multiview --layout latency-pair \
         --tile raw=\$HOME/$W_DIR/pattern.sdp --tile coded=\$HOME/$W_DIR/obs-output.sdp \
         --no-nmos --no-resend-nmos --iface $W_IFACE \
