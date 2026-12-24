@@ -1,1 +1,0 @@
-gaps=13 lost=0 dropped=0 continuity=0

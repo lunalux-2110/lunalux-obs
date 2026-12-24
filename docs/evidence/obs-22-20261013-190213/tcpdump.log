@@ -1,4 +1,0 @@
-tcpdump: listening on lo0, link-type NULL (BSD loopback), snapshot length 64 bytes
-1248508 packets captured
-1264001 packets received by filter
-0 packets dropped by kernel

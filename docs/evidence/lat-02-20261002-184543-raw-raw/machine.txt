@@ -1,9 +1,0 @@
-18:46  up 2 days, 12:49, 2 users, load averages: 4.25 4.78 4.99
- %CPU COMM
- 80.0 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
-  6.5 /usr/libexec/avconferenced
-  5.2 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
-  5.1 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
-  4.5 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.WebContent.xpc/Contents/MacOS/com.apple.WebKit.WebContent
-  4.4 /usr/libexec/PerfPowerServices
-  3.1 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking

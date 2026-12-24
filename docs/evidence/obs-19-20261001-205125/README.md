@@ -19,3 +19,5 @@ Plugin: loaded version v0.3.1-37-g7766445, built for OBS 32.2.2, engine v0.3.1-3
   - audio clock over the run: OBS's sound runs -46.76 ppm against the media clock (measured over 13 s); the resampler corrects -648.49 ppm; low-water 68.9 ms, lowest 23.8 ms; OBS's longest wait between blocks 67.1 ms; gaps 0 (0 frames), lost 0; events set aside 3 (-560 frames)
 - **high**: transmission ended: frames from OBS 2146, submitted 2146, sent 1573 | dropped no-buffer 0, queue-full 570, slots skipped 573 | packets 6822999, late 6490330 (worst 56822793 ns), blocked 0
   - audio clock over the run: OBS's sound runs +65.76 ppm against the media clock (measured over 13 s); the resampler corrects -2000.26 ppm; low-water 102.1 ms, lowest 36.8 ms; OBS's longest wait between blocks 99.3 ms; gaps 0 (0 frames), lost 0; events set aside 0 (0 frames)
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-19-20261001-205125/`.*

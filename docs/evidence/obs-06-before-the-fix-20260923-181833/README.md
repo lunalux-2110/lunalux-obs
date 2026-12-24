@@ -18,3 +18,5 @@ the checks that should fail do. `run.txt` is the transcript.
   bug, fixed later in OBS-06: `make_scene.py` gave the tone source
   `mixers: 0`, which puts it on no audio track. So the "silent" here says
   nothing about the plugin. See `../obs-06-audio-embed-20260923-182606/`.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-06-before-the-fix-20260923-181833/`.*

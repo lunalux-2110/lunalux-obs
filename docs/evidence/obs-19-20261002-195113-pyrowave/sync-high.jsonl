@@ -1,4 +1,0 @@
-{"kind":"sync_pair","blip":1,"elapsed_s":0.749,"position":0,"accent":false,"after_gap":false,"by_rtp_ms":-364.081,"by_arrival_ms":-362.542,"avsync_skew_ms":1.539}
-{"kind":"sync_pair","blip":2,"elapsed_s":10.360,"position":3,"accent":true,"after_gap":false,"by_rtp_ms":100.277,"by_arrival_ms":101.816,"avsync_skew_ms":1.539}
-{"kind":"sync_pair","blip":3,"elapsed_s":22.360,"position":1,"accent":false,"after_gap":false,"by_rtp_ms":132.995,"by_arrival_ms":134.534,"avsync_skew_ms":1.539}
-{"kind":"sync_summary","pairs":3,"after_gap":0,"unpaired_flashes":1,"unpaired_beeps":27,"frames_missed":0,"frame_ms":16.667,"by_rtp":{"count":3,"median_ms":100.277,"mean_ms":-43.603,"min_ms":-364.081,"max_ms":132.995,"within_one_frame":false},"by_arrival":{"count":3,"median_ms":101.816,"mean_ms":-42.064,"min_ms":-362.542,"max_ms":134.534,"within_one_frame":false}}

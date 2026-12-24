@@ -4,3 +4,15 @@
 /build/
 /dist/
 /target/
+
+# Raw evidence lives in the private lunalux-evidence repo, under
+# obs/docs/evidence/<run>/. Only a run's summary is ever tracked, so a
+# future run cannot land in this repo by accident. Add a differently named
+# summary with `git add -f`.
+docs/evidence/**
+!docs/evidence/**/
+!docs/evidence/**/README*.md
+!docs/evidence/**/report*.txt
+!docs/evidence/**/report*.md
+!docs/evidence/**/summary*
+!docs/evidence/*INDEX.md

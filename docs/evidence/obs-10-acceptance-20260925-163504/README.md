@@ -41,3 +41,5 @@ of GPU, and its latency reading is the queue that built, not the path.
 - The owner's reading at the bench — ideally with the wall on a second
   machine, so the receiver is not competing with OBS for the GPU — is the
   latency acceptance.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-10-acceptance-20260925-163504/`.*

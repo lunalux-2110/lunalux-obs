@@ -1,5 +1,0 @@
-snapshot: /Users/engineer/Desktop/Project 2110/lunalux-obs-obs10/build/obs10-acceptance/wall-raw.png
-raw tile (left):         frame 671  (strip at row 727)
-compressed tile (right): frame 664  (strip at row 727)
-the compressed tile is 7 frame(s) behind the raw one
-frames_behind=7

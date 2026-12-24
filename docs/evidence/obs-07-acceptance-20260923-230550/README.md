@@ -52,3 +52,5 @@ two apart; minutes can.
 OBS kept the output waiting up to 33–38 ms between its 21.3 ms blocks in
 every run: OBS is routinely 12–17 ms late on this machine at 1080p60,
 which is what the 20 ms margin is for.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-07-acceptance-20260923-230550/`.*

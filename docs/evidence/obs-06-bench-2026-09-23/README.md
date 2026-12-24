@@ -33,3 +33,5 @@ class 248). The buffer pinned at 100 ms and whole blocks were dropped:
 a ~21 ms gap every few minutes. This is not a silence cause. It is a
 follow-up (asynchronous resampling or drift trimming at the push), noted
 in OBS-06's SESSION-NOTES.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-06-bench-2026-09-23/`.*

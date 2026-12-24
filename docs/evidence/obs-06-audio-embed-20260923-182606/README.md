@@ -23,3 +23,5 @@ timestamp jumps with a continuous sequence. So the capture missed them;
 the sender did not skip. The 2026-09-23 capture on en5 shows 8000
 packets/s with no gaps. The tone check places each sample at its own RTP
 timestamp, so gaps cost precision, not correctness.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-06-audio-embed-20260923-182606/`.*

@@ -1,2 +1,0 @@
-tone: 7.00 s judged, peak 0.500 (-6.0 dBFS), worst second difference 0.00856 against a limit of 0.05140
-{"mode":"tone","seconds":7.00,"peak":0.5,"splices":0,"gaps":0}
