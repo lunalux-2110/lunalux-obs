@@ -65,3 +65,5 @@ The new last line, read at the end of each phase with a picture:
 
 The two starts differ because libobs's own audio buffering differed (73 vs 47 ms).
 `gaps` per transmission: 0, 0, 5, 2. They are start-up priming, in both modes alike.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-21-sound-alone-20261012-184058/`.*

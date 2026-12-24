@@ -12,3 +12,5 @@
 
 RESULT: PASS - both run logs carry stages records
 run log: writing this OBS's stages to /Users/engineer/Desktop/Project 2110/worktrees/TOOL-08-obs/build/tool08-20261002-045048/results/logs/obs/obs-2026-10-02T08-51-44Z.jsonl
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/tool-08-20261002-045048-raw/`.*

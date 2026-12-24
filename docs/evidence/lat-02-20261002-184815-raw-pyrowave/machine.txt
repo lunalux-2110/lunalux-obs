@@ -1,9 +1,0 @@
-18:48  up 2 days, 12:52, 2 users, load averages: 2.79 4.06 4.67
- %CPU COMM
- 79.8 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
- 10.7 /usr/libexec/avconferenced
-  7.9 /System/Library/Frameworks/VideoToolbox.framework/Versions/A/XPCServices/VTEncoderXPCService.xpc/Contents/MacOS/VTEncoderXPCService
-  6.7 /usr/libexec/dasd
-  5.6 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
-  4.5 /System/Library/DriverExtensions/com.apple.DriverKit-AppleBCMWLAN.dext/com.apple.DriverKit-AppleBCMWLAN
-  4.1 /usr/libexec/searchpartyd

@@ -1,4 +1,0 @@
-OBS-05 machine half — 20260922-032053
-machine:   prawnstar.local
-interface: en5   domain: 127
-verdict:   PASS

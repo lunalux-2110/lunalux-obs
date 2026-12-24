@@ -1,8 +1,0 @@
-{"kind":"sync_pair","blip":1,"elapsed_s":1.135,"position":2,"accent":false,"after_gap":false,"by_rtp_ms":191.777,"by_arrival_ms":190.516,"avsync_skew_ms":-1.261}
-{"kind":"sync_pair","blip":2,"elapsed_s":18.164,"position":3,"accent":true,"after_gap":false,"by_rtp_ms":360.586,"by_arrival_ms":366.256,"avsync_skew_ms":5.670}
-{"kind":"sync_pair","blip":3,"elapsed_s":21.146,"position":3,"accent":true,"after_gap":false,"by_rtp_ms":38.122,"by_arrival_ms":35.491,"avsync_skew_ms":-2.630}
-{"kind":"sync_pair","blip":4,"elapsed_s":22.161,"position":0,"accent":false,"after_gap":false,"by_rtp_ms":72.799,"by_arrival_ms":78.953,"avsync_skew_ms":6.154}
-{"kind":"sync_pair","blip":5,"elapsed_s":24.163,"position":2,"accent":false,"after_gap":false,"by_rtp_ms":78.398,"by_arrival_ms":83.664,"avsync_skew_ms":5.266}
-{"kind":"sync_pair","blip":6,"elapsed_s":26.172,"position":0,"accent":false,"after_gap":false,"by_rtp_ms":9.976,"by_arrival_ms":9.897,"avsync_skew_ms":-0.080}
-{"kind":"sync_pair","blip":7,"elapsed_s":29.199,"position":3,"accent":true,"after_gap":false,"by_rtp_ms":-10.436,"by_arrival_ms":1.232,"avsync_skew_ms":11.668}
-{"kind":"sync_summary","pairs":7,"after_gap":0,"unpaired_flashes":7,"unpaired_beeps":9,"frames_missed":0,"frame_ms":16.667,"by_rtp":{"count":7,"median_ms":72.799,"mean_ms":105.889,"min_ms":-10.436,"max_ms":360.586,"within_one_frame":false},"by_arrival":{"count":7,"median_ms":78.953,"mean_ms":109.430,"min_ms":1.232,"max_ms":366.256,"within_one_frame":false}}

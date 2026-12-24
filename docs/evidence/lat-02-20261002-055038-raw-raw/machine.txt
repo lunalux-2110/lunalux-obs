@@ -1,9 +1,0 @@
- 5:51  up 1 day, 23:54, 2 users, load averages: 3.54 4.73 7.70
- %CPU COMM
-108.4 /System/Library/PrivateFrameworks/MediaAnalysis.framework/Versions/A/mediaanalysisd
- 64.9 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
-  4.5 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
-  4.1 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
-  1.9 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper
-  1.0 /usr/libexec/biomesyncd
-  0.9 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking

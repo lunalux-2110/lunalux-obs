@@ -39,3 +39,5 @@ branch `frames=5 segments=4320 repeats=11680 conflicts=0 covered=1 hash=e47ea6e9
 main `frames=5 segments=4320 repeats=11680 conflicts=0 covered=1 hash=e47ea6e93763f1b4d53f971a1c7be29c6ef55c8d3a8416b635b38ee68dc65e14 `
 
 Failures: 0.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-11-acceptance-20260925-205329/`.*

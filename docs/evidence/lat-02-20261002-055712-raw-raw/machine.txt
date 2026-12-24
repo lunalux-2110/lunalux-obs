@@ -1,9 +1,0 @@
- 5:57  up 2 days, 0 sec, 2 users, load averages: 4.03 5.25 7.00
- %CPU COMM
-193.8 /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd
- 70.1 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
-  3.6 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
-  2.9 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
-  2.6 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
-  1.5 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper
-  0.7 /usr/libexec/dasd

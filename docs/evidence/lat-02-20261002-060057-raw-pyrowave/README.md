@@ -21,3 +21,5 @@ Latency 6 taken → slot: 0.67 frames. Of it, encode 0.28 and unpack 0.00.
 Latency total on this machine: 9.34 frames, first packet in to first packet out.
 Latency frames: 2499 read on the canvas, 1246 drawn twice, 1236 never drawn, 3 unmatched, 5 without the strip. Slots deferred 0 of 2325 sent (MV-25). Live take: 8 frames passed over for a newer one (LAT-03).
 ```
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/lat-02-20261002-060057-raw-pyrowave/`.*

@@ -23,3 +23,5 @@ Plugin: loaded version v0.3.1-57-g9b48287, built for OBS 32.2.2, engine v0.3.1-3
   - Lip-sync: OBS's sound reached this output 47.6 ms after OBS made it and waited 179.2 ms more to leave; its picture 3196.0 ms, then 16.4 ms in the sender. The picture waited 0.5 frames for its sound (changed 2 times, 8 frames dropped doing it), so the sound left -2994.0 ms against its picture (positive: late)
   - audio clock over the run: OBS's sound runs +24.84 ppm against the media clock (measured over 13 s); the resampler corrects +209.42 ppm; low-water 153.4 ms, lowest 42.8 ms; OBS's longest wait between blocks 135.5 ms; gaps 0 (0 frames), lost 0; events set aside 0 (0 frames)
   - adding 21 milliseconds of audio buffering, total audio buffering is now 21 milliseconds
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-19-20261002-195113-pyrowave/`.*

@@ -1,7 +1,0 @@
-1791932537.530 A picture and sound
-1791932542.740 B twin on
-1791932547.722 C margin restart
-1791932552.774 D take restart
-1791932557.819 E packet-size restart
-1791932562.856 F twin off
-1791932568.444 end

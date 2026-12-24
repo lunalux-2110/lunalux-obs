@@ -20,3 +20,5 @@ Plugin: loaded version v0.3.1-65-g9e1d105-dirty, built for OBS 32.2.2, engine v0
 - **high**: transmission ended: frames from OBS 2146, submitted 2138, sent 2138 | dropped no-buffer 0, queue-full 0, slots skipped 8 | packets 9272030, late 7950 (worst 4996708 ns), blocked 0
   - Lip-sync: OBS's sound reached this output 4.0 ms after OBS made it and waited 176.3 ms more to leave; its picture 26.2 ms, then 16.3 ms in the sender. The picture waited 7.1 frames for its sound (changed 1 times, 0 frames dropped doing it), so the sound left +19.5 ms against its picture (positive: late)
   - audio clock over the run: OBS's sound runs +7.31 ppm against the media clock (measured over 13 s); the resampler corrects -3.20 ppm; low-water 150.1 ms, lowest 144.7 ms; OBS's longest wait between blocks 34.6 ms; gaps 0 (0 frames), lost 0; events set aside 0 (0 frames)
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-19-20261013-191036/`.*

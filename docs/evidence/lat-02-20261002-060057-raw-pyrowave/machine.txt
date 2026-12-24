@@ -1,9 +1,0 @@
- 6:01  up 2 days, 4 mins, 2 users, load averages: 6.71 5.61 6.72
- %CPU COMM
- 80.3 /Users/engineer/Applications/LunaLux/bin/lunalux-pattern
-  8.4 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer
-  8.2 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer)
-  3.9 /Users/engineer/Desktop/Project 2110/worktrees/N-22/target/debug/lunalux-bench
-  3.2 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper
-  2.4 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking
-  2.3 /System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking

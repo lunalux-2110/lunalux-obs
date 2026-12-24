@@ -4,7 +4,7 @@ Pictures and counters from acceptance runs, committed so a milestone has
 something on file that a reader can look at rather than take on trust.
 Each one names the run it came from and the machine it ran on.
 
-## `o-03-received-from-obs.png`
+## `o-03-received-from-obs.png` (picture in `lunalux-evidence`)
 
 O-03's round trip, **received off the wire**: OBS was showing SMPTE bars on
 a 1280x720 canvas at 30 fps, the LunaLux output sent that canvas as an
@@ -25,3 +25,5 @@ Every frame OBS produced was packetized, nothing was dropped for want of a
 buffer, and not one packet left late. The single skipped slot is the first
 frame period, before OBS had produced anything — the media clock keeps its
 grid rather than waiting, which is the behaviour a receiver wants.
+
+*Raw logs and pictures: `lunalux-evidence`, `obs/docs/evidence/`.*

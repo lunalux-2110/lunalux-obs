@@ -25,3 +25,5 @@ and ITU-R BT.1359's detectability (45 ms early).
 
 The recordings themselves (QuickTime, x264 + 24-bit PCM) are not kept here;
 they are rebuilt by the script in `build/obs09-acceptance/recordings/`.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-09-acceptance-20260924/`.*

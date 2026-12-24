@@ -51,3 +51,5 @@ and it is deliberately not something a session sits on live hardware for.
 `scripts/obs05-embed-check.sh` sets it all up, checks both halves of the
 recipe before it wastes anybody's time, patches the converter, prints a
 table to fill in, and holds until Ctrl-C.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/obs-05-audio-embed-20260922-032053/`.*

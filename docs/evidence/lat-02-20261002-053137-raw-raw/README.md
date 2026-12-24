@@ -21,3 +21,5 @@ Latency 6 taken → slot: 0.30 frames.
 Latency total on this machine: 4.39 frames, first packet in to first packet out.
 Latency frames: 2486 read on the canvas, 3 drawn twice, 3 never drawn, 9 unmatched, 5 without the strip. Live take: 0 frames passed over for a newer one (LAT-03).
 ```
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/lat-02-20261002-053137-raw-raw/`.*

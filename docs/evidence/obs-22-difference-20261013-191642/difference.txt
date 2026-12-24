@@ -1,6 +1,0 @@
-lunalux-view: difference tile Difference: NO SIGNAL — A and B have no signal
-lunalux-view: difference tile Difference: NO SIGNAL — A and B share no frame in the last 6
-lunalux-view: difference tile Difference: live, matched by picture, no PSNR yet
-lunalux-view: difference tile Difference: live, matched by picture, PSNR Y 74.7 dB
-lunalux-view: difference tile Difference: live, matched by picture, PSNR Y 74.7 dB
-lunalux-view: difference tile Difference: live, matched by picture, PSNR Y 74.7 dB

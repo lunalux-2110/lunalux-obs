@@ -16,3 +16,5 @@
   Nothing was lost or filled.
 - `run.log`: the whole run, including the Bench restart (N-07), the OBS
   restart (N-08) and the deletion.
+
+*Raw logs: `lunalux-evidence`, `obs/docs/evidence/n10-acceptance-20260925/`.*
