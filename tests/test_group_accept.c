@@ -50,8 +50,8 @@ int main(void)
 	CHECK(!ll_group_needs_check("10.0.0.5:5004", "239.21.10.9:5004"), "unicast");
 
 	char line[160];
-	ll_group_refusal("239.21.12.1 is in use by the-brain · Pattern 1.", line, sizeof(line));
-	CHECK(strcmp(line, "239.21.12.1 is in use by the-brain · Pattern 1.\n"
+	ll_group_refusal("239.21.12.1 is in use by studio-mac · Pattern 1.", line, sizeof(line));
+	CHECK(strcmp(line, "239.21.12.1 is in use by studio-mac · Pattern 1.\n"
 			   "Pick another group, or press Use it anyway.") == 0,
 	      "the refusal reads: %s", line);
 

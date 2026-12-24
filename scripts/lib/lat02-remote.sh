@@ -8,7 +8,7 @@
 # (10.0.0.0/24). Nothing here installs anything: a run uses each host's
 # installed pattern and wall, from a scratch folder it removes afterwards.
 #
-# lab-brat refuses multicast to a process whose ssh session has gone (its
+# Mac B refuses multicast to a process whose ssh session has gone (its
 # Local Network privacy), so whatever a script starts there runs inside a
 # held ssh session, and it has no python3.
 

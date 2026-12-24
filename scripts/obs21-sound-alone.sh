@@ -3,7 +3,7 @@
 # the wire, against a converter's own audio as the clock's reference.
 #
 #   scripts/obs21-sound-alone.sh [--group 239.21.99.21] [--ref auto|none|GROUP:PORT]
-#                                [--wall lab-brat]
+#                                [--wall Mac B]
 #
 # One OBS launch on this Mac, inside the 45 s cap: a tone and bars, the
 # output raw at Low with the SDI embed shape, sent on $OBS21_IFACE (en5) to
@@ -20,7 +20,7 @@
 # sit against each other.
 #
 # --wall HOST is the LunaLux receiver: the bench-day arrangement on the
-# wall running on HOST (lab-brat) — the pattern's picture on Tile 1 and
+# wall running on HOST (Mac B) — the pattern's picture on Tile 1 and
 # OBS's sound on Tile 1/Audio, routed over HOST's own IS-05, the tile's
 # sound read off the wall's page twice a second through the toggles, and
 # both receivers put back to idle afterwards. It routes only if both are
@@ -35,6 +35,7 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 [ -f "$ENGINE/scripts/lib-gate-lock.sh" ] || ENGINE="$REPO/../../lunalux-engine"
 
@@ -54,7 +55,7 @@ IFACE="${OBS21_IFACE:-en5}"
 GROUP="239.21.99.21"
 REF="auto"
 WALL=""
-CONVERTER_B="${OBS21_CONVERTER:-10.0.0.3}"
+CONVERTER_B="${OBS21_CONVERTER:-${LUNALUX_CONVERTER_B}}"
 PHASE_SECONDS="${OBS21_PHASE_SECONDS:-8}"
 while [ $# -gt 0 ]; do
     case "$1" in

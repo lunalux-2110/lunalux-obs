@@ -19,7 +19,7 @@ const char *lunalux_normalize_interface(const char *raw, char *scratch, size_t l
 
 	/* Every kernel name and every address an operator could type is one
 	 * token with no space in it; the decorated label's first space is
-	 * exactly where the name ends and the note ("— 10.0.0.100 · ...")
+	 * exactly where the name ends and the note ("— 10.0.0.10 · ...")
 	 * begins. */
 	size_t n = strspn(raw, " \t");
 	const char *token = raw + n;

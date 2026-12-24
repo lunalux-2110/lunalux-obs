@@ -49,11 +49,11 @@ static void pairing(void)
 	CHECK(!ll_twin_destination("239.21.10.9:5004", out, 8) && !out[0], "no room");
 
 	/* Named by host, then what it is (name-things-by-host-not-lunalux). */
-	ll_twin_label("", "prawnstar", out, sizeof(out));
-	CHECK(strcmp(out, "prawnstar · OBS · PyroWave") == 0, "%s", out);
-	ll_twin_label(NULL, "prawnstar", out, sizeof(out));
-	CHECK(strcmp(out, "prawnstar · OBS · PyroWave") == 0, "%s", out);
-	ll_twin_label("Studio B programme", "prawnstar", out, sizeof(out));
+	ll_twin_label("", "studio-mac", out, sizeof(out));
+	CHECK(strcmp(out, "studio-mac · OBS · PyroWave") == 0, "%s", out);
+	ll_twin_label(NULL, "studio-mac", out, sizeof(out));
+	CHECK(strcmp(out, "studio-mac · OBS · PyroWave") == 0, "%s", out);
+	ll_twin_label("Studio B programme", "studio-mac", out, sizeof(out));
 	CHECK(strcmp(out, "Studio B programme · PyroWave") == 0, "a chosen name: %s", out);
 
 	/* Beside an uncompressed picture only. */

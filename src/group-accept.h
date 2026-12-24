@@ -33,7 +33,7 @@ bool ll_is_multicast_destination(const char *destination);
 
 /*
  * The panel's line for a refused group: the engine's sentence, then what to
- * do — `239.21.12.1 is in use by the-brain · Pattern 1.` and, on the next
+ * do — `239.21.12.1 is in use by studio-mac · Pattern 1.` and, on the next
  * line, `Pick another group, or press Use it anyway.`
  */
 void ll_group_refusal(const char *sentence, char *out, size_t len);

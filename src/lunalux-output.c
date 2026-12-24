@@ -798,7 +798,7 @@ static const char *codec_of(obs_data_t *settings)
 }
 
 /* This machine's name without its domain, or "" when it has none.
- * `prawnstar.local` reads as a machine; `prawnstar` reads as a name. A
+ * `studio-mac.local` reads as a machine; `studio-mac` reads as a name. A
  * controller's routing grid wants the second. */
 static void short_host(char *out, size_t len)
 {

@@ -3,11 +3,11 @@
 # difference tile on another machine — MV-32's step, with OBS in place of
 # the pattern, unattended.
 #
-#   scripts/obs22-difference.sh [--wall lab-brat] [--bpp 1.0] [--group 239.21.122.1]
+#   scripts/obs22-difference.sh [--wall Mac B] [--bpp 1.0] [--group 239.21.122.1]
 #
 # This Mac's OBS shows bars (with a tone) at 1080p60 and sends them raw on
 # en5 to a scratch group, with Also send PyroWave ticked: the twin four
-# ports along on the same group. On the wall host (lab-brat) a headless
+# ports along on the same group. On the wall host (Mac B) a headless
 # wall of one difference tile runs for 45 s (the bench rule); the output's
 # picture is routed to its A and the twin to its B through the wall host's
 # own Connections (`/api/connections/patch`, the page's call), found by
@@ -27,10 +27,11 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 [ -f "$ENGINE/scripts/lib-gate-lock.sh" ] || ENGINE="$REPO/../../lunalux-engine"
 
-WALL_HOST=lab-brat
+WALL_HOST=${LUNALUX_MAC_B}
 BPP=1.0
 GROUP=239.21.122.1
 while [ $# -gt 0 ]; do
@@ -123,7 +124,7 @@ gate_lock_acquire
 echo "OBS-22 difference tile (obs22-difference.sh, pid $$) since $(date '+%H:%M:%S')" > "$GATE_LOCK_INFO"
 trap cleanup EXIT INT TERM HUP QUIT
 # The wall host's lock, in the mkdir form lib-gate-lock.sh takes on a Mac.
-R 'for i in $(seq 1 120); do mkdir /tmp/lunalux-gate.lock.d 2>/dev/null && echo "OBS-22 from prawnstar since $(date +%T)" > /tmp/lunalux-gate.lock.info && exit 0; sleep 1; done; exit 1' \
+R 'for i in $(seq 1 120); do mkdir /tmp/lunalux-gate.lock.d 2>/dev/null && echo "OBS-22 from '"$LUNALUX_MAC_A"' since $(date +%T)" > /tmp/lunalux-gate.lock.info && exit 0; sleep 1; done; exit 1' \
     || { echo "obs22: $WALL_HOST's gate lock stayed busy" >&2; exit 1; }
 WALL_LOCKED=1
 

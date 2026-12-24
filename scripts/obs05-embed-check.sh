@@ -32,10 +32,11 @@
 # preserving a stream nobody is watching (`reset-bench-to-known-good`).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
+. "$PWD/scripts/lib/fleet.sh" || exit 1
 
 GROUP="${1:-239.21.10.5}"
 IFACE="${2:-en5}"
-BOX="${OBS05_BOX:-http://10.0.0.2:8090}"
+BOX="${OBS05_BOX:-http://${LUNALUX_CONVERTER_A}:${LUNALUX_CONVERTER_A_PORT}}"
 CONN="$BOX/x-nmos/connection/v1.1/single/receivers"
 VID=15ca603c-a351-5d90-86c0-8d965fe6110b   # SDI 1
 AUD=80f27354-3665-54d1-a157-ec3c6337db28   # SDI 1/Audio

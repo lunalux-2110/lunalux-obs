@@ -30,6 +30,7 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 
 MAX=4
@@ -44,7 +45,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-CONVERTERS="${LUNALUX_CONVERTERS:-10.0.0.2:8090 10.0.0.3:8090}"
+CONVERTERS="${LUNALUX_CONVERTERS:-${LUNALUX_CONVERTER_A}:${LUNALUX_CONVERTER_A_PORT} ${LUNALUX_CONVERTER_B}:${LUNALUX_CONVERTER_B_PORT}}"
 REAL_CONFIG="$HOME/Library/Application Support/LunaLux/config.toml"
 
 OBS_DIR="$HOME/Library/Application Support/obs-studio"

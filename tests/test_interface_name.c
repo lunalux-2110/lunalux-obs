@@ -38,7 +38,7 @@ static int failures = 0;
 static void a_decorated_label_resolves_to_the_kernel_name(void)
 {
 	char scratch[64];
-	const char *out = lunalux_normalize_interface("en5 — 10.0.0.100 · MTU 1500 · up", scratch,
+	const char *out = lunalux_normalize_interface("en5 — 10.0.0.10 · MTU 1500 · up", scratch,
 						      sizeof(scratch));
 	CHECK(out && strcmp(out, "en5") == 0, "got %s", out ? out : "(null)");
 }
@@ -62,8 +62,8 @@ static void a_bare_kernel_name_still_works(void)
 static void a_hand_typed_address_still_works(void)
 {
 	char scratch[64];
-	const char *out = lunalux_normalize_interface("10.0.0.100", scratch, sizeof(scratch));
-	CHECK(out && strcmp(out, "10.0.0.100") == 0, "got %s", out ? out : "(null)");
+	const char *out = lunalux_normalize_interface("10.0.0.10", scratch, sizeof(scratch));
+	CHECK(out && strcmp(out, "10.0.0.10") == 0, "got %s", out ? out : "(null)");
 }
 
 static void empty_still_means_let_the_kernel_route(void)

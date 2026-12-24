@@ -7,13 +7,13 @@
 #
 # The 2026-09-26 bench layout, with nobody at the bench:
 #
-#   HOST (the-brain): lunalux-pattern latency ──┬──▶ WALL (lab-brat), left tile
+#   HOST (the Linux box): lunalux-pattern latency ──┬──▶ WALL (Mac B), left tile
 #                     (raw, and with --in        │
 #                      pyrowave its -22 twin)    └──▶ this Mac's OBS source
 #                                                     ─▶ canvas ─▶ OBS output
 #                                                     (--out) ─▶ WALL, right tile
 #
-# The wall runs three times in one held ssh session (lab-brat's Local
+# The wall runs three times in one held ssh session (Mac B's Local
 # Network privacy refuses multicast to a process whose session has gone),
 # 12 s each, and each run snapshots both tiles at 8 s: three machine
 # readings of how far the OBS tile is behind the pattern's own, read off
@@ -35,11 +35,12 @@ set -u
 
 cd "$(dirname "$0")/.."
 REPO="$PWD"
+. "$REPO/scripts/lib/fleet.sh" || exit 1
 ENGINE="${LUNALUX_ENGINE:-$REPO/../lunalux-engine}"
 IN=raw
 OUT_CODEC=raw
-PATTERN_HOST=the-brain
-WALL_HOST=lab-brat
+PATTERN_HOST=${LUNALUX_LINUX}
+WALL_HOST=${LUNALUX_MAC_B}
 LABEL=""
 OBS_ENV=()
 while [ $# -gt 0 ]; do
@@ -121,7 +122,7 @@ P_IFACE=$(lat02_remote_iface "$PATTERN_HOST"); P_CODECS=$(lat02_remote_codecs "$
 W_DIR=$(lat02_remote_dir "$WALL_HOST" "$REMOTE"); W_BIN=$(lat02_remote_bin "$WALL_HOST")
 W_IFACE=$(lat02_remote_iface "$WALL_HOST")
 [ -n "$P_IFACE" ] && [ -n "$W_IFACE" ] ||
-    { echo "lat02: no 10.0.0.x interface on $PATTERN_HOST or $WALL_HOST" >&2; exit 2; }
+    { echo "lat02: no media-network interface on $PATTERN_HOST or $WALL_HOST" >&2; exit 2; }
 
 OBS_PID=""
 PATTERN_SSH=""

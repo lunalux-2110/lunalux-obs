@@ -18,7 +18,7 @@
  * affordance and the reason the combo is editable rather than a plain list.
  * The cost is OBS's own contract for that combo type — it stores whatever
  * text is *showing*, not the chosen item's value — so a picked entry
- * round-trips through settings as `"en5 — 10.0.0.100 · MTU 1500 · up"`, not
+ * round-trips through settings as `"en5 — 10.0.0.10 · MTU 1500 · up"`, not
  * `"en5"`, and the FFI has no interface by that decorated name.
  *
  * This takes the kernel name (or a hand-typed name/address, which has no
